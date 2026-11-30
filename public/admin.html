@@ -182,6 +182,12 @@
 
       const STATUSES = ["New Lead", "Contacted", "Interested", "Meeting", "Won", "Lost", "Deleted"];
 
+      function escapeHtml(value) {
+        return String(value === null || value === undefined ? "" : value).replace(/[&<>"']/g, (ch) => {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+        });
+      }
+
       const el = {
         statsToday: document.getElementById("ysa-stat-today"),
         statsWeek: document.getElementById("ysa-stat-week"),
@@ -305,21 +311,22 @@
         el.empty.hidden = true;
         let html = "";
         for (const lead of pageLeads) {
-          html += `<tr data-row="${lead.rowNumber || ""}">`;
-          html += `<td>${lead.Timestamp ? String(lead.Timestamp).slice(0, 10) : "—"}</td>`;
-          html += `<td>${lead.Name || "—"}</td>`;
-          html += `<td dir="ltr">${lead.Phone || "—"}</td>`;
-          html += `<td>${lead.PropertyType || "—"}</td>`;
-          html += `<td>${lead.Location || "—"}</td>`;
-          html += `<td>${lead.Budget ?? "—"}</td>`;
-          html += `<td>${lead.Score ?? "—"}</td>`;
-          html += `<td>${lead.Classification || "—"}</td>`;
-          html += `<td><span class="ysa-badge">${lead.Status || "—"}</span></td>`;
+          const rowNumber = escapeHtml(lead.rowNumber || "");
+          html += `<tr data-row="${rowNumber}">`;
+          html += `<td>${lead.Timestamp ? escapeHtml(String(lead.Timestamp).slice(0, 10)) : "—"}</td>`;
+          html += `<td>${escapeHtml(lead.Name || "—")}</td>`;
+          html += `<td dir="ltr">${escapeHtml(lead.Phone || "—")}</td>`;
+          html += `<td>${escapeHtml(lead.PropertyType || "—")}</td>`;
+          html += `<td>${escapeHtml(lead.Location || "—")}</td>`;
+          html += `<td>${escapeHtml(lead.Budget ?? "—")}</td>`;
+          html += `<td>${escapeHtml(lead.Score ?? "—")}</td>`;
+          html += `<td>${escapeHtml(lead.Classification || "—")}</td>`;
+          html += `<td><span class="ysa-badge">${escapeHtml(lead.Status || "—")}</span></td>`;
           html += `<td onclick="event.stopPropagation()">
             <div class="ysa-actions">
-              <button type="button" class="ysa-action-btn" data-action="view" data-row="${lead.rowNumber || ""}">View</button>
-              <button type="button" class="ysa-action-btn" data-action="edit" data-row="${lead.rowNumber || ""}">Edit</button>
-              <button type="button" class="ysa-action-btn ysa-action-btn-danger" data-action="delete" data-row="${lead.rowNumber || ""}">Delete</button>
+              <button type="button" class="ysa-action-btn" data-action="view" data-row="${rowNumber}">View</button>
+              <button type="button" class="ysa-action-btn" data-action="edit" data-row="${rowNumber}">Edit</button>
+              <button type="button" class="ysa-action-btn ysa-action-btn-danger" data-action="delete" data-row="${rowNumber}">Delete</button>
             </div>
           </td>`;
           html += `</tr>`;
@@ -401,7 +408,7 @@
         if (!lead) return;
         state.selectedLead = lead;
         el.modalBody.innerHTML = "";
-        const item = (k, v) => `<div class="ysa-detail-item"><span class="k">${k}</span><span class="v">${v ?? "—"}</span></div>`;
+        const item = (k, v) => `<div class="ysa-detail-item"><span class="k">${k}</span><span class="v">${escapeHtml(v ?? "—")}</span></div>`;
         el.modalBody.innerHTML = `
           <div class="ysa-detail-grid">
             ${item("الاسم", lead.Name)}
@@ -417,7 +424,7 @@
           </div>
           <div style="margin-top:14px;">
             <div style="font-weight:900;margin-bottom:8px;">📝 Notes</div>
-            <textarea id="ysa-note-textarea" class="ysa-note-box">${(lead.Notes || "").replace(/</g, "&lt;")}</textarea>
+            <textarea id="ysa-note-textarea" class="ysa-note-box">${escapeHtml(lead.Notes || "")}</textarea>
             <button type="button" id="ysa-note-add" class="ysa-btn">إضافة ملاحظة</button>
           </div>
           <div style="margin-top:14px;">

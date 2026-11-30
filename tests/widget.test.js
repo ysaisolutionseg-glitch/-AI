@@ -12,8 +12,10 @@ vi.mock("../lib/sheets.js", () => ({
 }));
 
 import { app } from "../src/server.js";
-import { getEmbedCode } from "../public/widget/embed.js";
+import { loadEmbed } from "./helpers/load-embed.js";
 import { getTenantConfig } from "../lib/tenant.js";
+
+const { getEmbedCode } = loadEmbed();
 
 let server;
 let baseUrl;

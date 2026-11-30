@@ -73,9 +73,12 @@ describe("lib/security — helmet + cors", () => {
     expect(typeof middleware).toBe("function");
   });
 
-  it("allows localhost and vercel app origins", () => {
+  it("allows localhost and explicitly configured deployment origins", () => {
+    process.env.ALLOWED_ORIGINS = "https://ys-ai-solutions.vercel.app";
     expect(isOriginAllowed("http://localhost:3000")).toBe(true);
     expect(isOriginAllowed("https://ys-ai-solutions.vercel.app")).toBe(true);
+    expect(isOriginAllowed("https://evil.vercel.app")).toBe(false);
+    delete process.env.ALLOWED_ORIGINS;
   });
 
   it("allows extra origins from ALLOWED_ORIGINS", () => {

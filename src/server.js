@@ -10,11 +10,11 @@ import { chatHandler } from "../api/chat.js";
 import { leadHandler } from "../api/lead.js";
 import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
 import { getLeads, getLead, updateLeadRow } from "../lib/sheets.js";
-import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie } from "../lib/admin.js";
+import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie, verifyAdminPassword } from "../lib/admin.js";
 import { securityMiddleware, isOriginAllowed } from "../lib/security.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
 import { getHealth, getPing, logError, logSlowRequest } from "../lib/monitoring.js";
-import { createBackup, restoreBackup } from "../lib/backup.js";
+import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
@@ -23,6 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "..", "public");
 
 export const app = express();
+app.set("trust proxy", 1);
 
 app.use(securityMiddleware());
 app.use(
@@ -48,7 +49,7 @@ const chatRateLimit = rateLimit({
   limit: config.rateLimit.chat.max,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req, res) => `${ipKeyGenerator(req.ip)}:${req.body?.sessionId || "anon"}`,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
   },
@@ -59,7 +60,7 @@ const leadRateLimit = rateLimit({
   limit: config.rateLimit.lead.max,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req, res) => `${ipKeyGenerator(req.ip)}:${req.body?.sessionId || "anon"}`,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
   },
@@ -152,7 +153,7 @@ app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
 
 app.post("/api/admin/login", adminLoginRateLimit, (req, res) => {
   const { password } = req.body || {};
-  if (password !== config.admin.password) {
+  if (!verifyAdminPassword(password)) {
     return res.status(401).json({ error: { code: "INVALID_ADMIN_PASSWORD" } });
   }
   const token = createSessionToken();
@@ -190,9 +191,15 @@ app.post("/api/admin/backup", requireAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/restore", requireAdmin, async (req, res) => {
-  const { filePath } = req.body || {};
-  const result = restoreBackup({ filePath: String(filePath || "") });
-  return res.json({ ok: true, ...result });
+  try {
+    const filePath = resolveBackupFilePath(req.body?.filePath);
+    const result = restoreBackup({ filePath });
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    return res.status(400).json({
+      error: { code: err?.code || "INVALID_BACKUP_PATH", message: err?.message || "مسار النسخة غير صالح" },
+    });
+  }
 });
 
 app.use(express.static(publicDir));

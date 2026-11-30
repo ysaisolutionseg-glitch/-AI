@@ -5,6 +5,7 @@
 
   var DEFAULT_CONFIG = {
     apiUrl: "/api/chat",
+    leadUrl: "/api/lead",
     title: "مساعد YS AI",
     subtitle: "YS AI Solutions",
     greeting: "أهلاً بيك! 👋 معاك المساعد العقاري من YS AI Solutions. هساعدك تلاقي العقار المناسب ليك، نبدأ؟",
@@ -20,11 +21,13 @@
     var script = document.currentScript;
     if (script) {
       var apiUrl = script.getAttribute("data-api-url");
+      var leadUrl = script.getAttribute("data-lead-url");
       var title = script.getAttribute("data-title");
       var subtitle = script.getAttribute("data-subtitle");
       var greeting = script.getAttribute("data-greeting");
       var placeholder = script.getAttribute("data-placeholder");
       if (apiUrl) config.apiUrl = apiUrl;
+      if (leadUrl) config.leadUrl = leadUrl;
       if (title) config.title = title;
       if (subtitle) config.subtitle = subtitle;
       if (greeting) config.greeting = greeting;
@@ -162,6 +165,47 @@
     var messages = [];
     var messagesElRef = messagesEl;
     var typingEl = null;
+    var leadSubmitted = false;
+
+    function normalizeState(next) {
+      var value = next && typeof next === "object" ? next : {};
+      return {
+        step: value.step || "intro",
+        data: value.data && typeof value.data === "object" ? value.data : {},
+        extractedData: value.extractedData && typeof value.extractedData === "object" ? value.extractedData : {},
+      };
+    }
+
+    function setState(next) {
+      state = next;
+      persistState(state);
+    }
+
+    function hasRequiredLeadFields(data) {
+      return Boolean(data && data.name && data.phone && data.propertyType);
+    }
+
+    function submitLead(data) {
+      var payload = {
+        name: data.name,
+        propertyType: data.propertyType,
+        purpose: data.purpose || null,
+        budget: data.budget || null,
+        location: data.location || null,
+        phone: data.phone,
+      };
+      return fetch(config.leadUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+        .then(function (response) {
+          return response.ok;
+        })
+        .catch(function () {
+          return false;
+        });
+    }
 
     function setPanelOpen(open) {
       panel.classList.toggle("open", open);
@@ -272,22 +316,32 @@
           });
         })
         .then(function (result) {
-          window.setTimeout(function () {
-            typing.remove();
-            var replyText = null;
-            var quicks = null;
-            if (result.ok && result.json && typeof result.json.reply === "string") {
-              replyText = result.json.reply;
-              if (Array.isArray(result.json.quickReplies)) quicks = result.json.quickReplies;
-            }
-            if (replyText) {
-              addMessage("bot", replyText, viaQuickReply ? null : quicks);
-            } else {
-              addMessage("bot", ERROR_TEXT, null);
-            }
-            setInputEnabled(true);
-            focusInput();
-          }, 650);
+          var payload = result.json && typeof result.json === "object" ? result.json : {};
+          // The server is the source of truth for the conversation state.
+          if (payload.state) setState(normalizeState(payload.state));
+
+          var replyText = result.ok && typeof payload.reply === "string" ? payload.reply : null;
+          var quicks = result.ok && Array.isArray(payload.quickReplies) ? payload.quickReplies : null;
+          var shouldSubmit =
+            result.ok && payload.isComplete === true && !leadSubmitted && hasRequiredLeadFields(state.data);
+          if (shouldSubmit) leadSubmitted = true;
+          var savedPromise = shouldSubmit ? submitLead(state.data) : Promise.resolve(false);
+
+          return savedPromise.then(function (saved) {
+            window.setTimeout(function () {
+              typing.remove();
+              if (replyText) {
+                addMessage("bot", replyText, viaQuickReply ? null : quicks);
+              } else {
+                addMessage("bot", ERROR_TEXT, null);
+              }
+              if (saved) {
+                addMessage("bot", "تم حفظ بياناتك ✅ هيتواصل معاك فريق المبيعات قريباً.", null);
+              }
+              setInputEnabled(true);
+              focusInput();
+            }, 650);
+          });
         })
         .catch(function () {
           window.setTimeout(function () {
@@ -304,10 +358,7 @@
       state: function () {
         return state;
       },
-      setState: function (next) {
-        state = next;
-        persistState(state);
-      },
+      setState: setState,
       sendMessage: sendMessage,
       setPanelOpen: setPanelOpen,
       getMessagesEl: function () {
