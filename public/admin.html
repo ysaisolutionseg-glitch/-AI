@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YS AI Solutions — لوحة تحكم المبيعات</title>
+    <link rel="stylesheet" href="/chat-widget.css" />
+    <style>
+      :root {
+        --navy: #1a2332;
+        --navy-dark: #121826;
+        --gold: #d4af37;
+        --gold-dark: #b8942a;
+        --ink: #1a2332;
+        --muted: #5b6b82;
+        --line: #e6eaf2;
+        --card: #f8f9fa;
+        --danger: #e74c3c;
+        --success: #27ae60;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif; background: #f8f9fa; color: var(--ink); min-height: 100vh; }
+      .ysa-admin-header { background: var(--navy); color: #ffffff; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 50; }
+      .ysa-admin-header-title { font-size: 18px; font-weight: 900; }
+      .ysa-admin-header-sub { font-size: 12px; color: rgba(255, 255, 255, 0.75); }
+      .ysa-admin-logout { background: transparent; border: 1px solid rgba(255, 255, 255, 0.4); color: #ffffff; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-family: inherit; cursor: pointer; }
+      .ysa-admin-main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+      .ysa-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+      .ysa-stat-card { background: #ffffff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+      .ysa-stat-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+      .ysa-stat-value { font-size: 26px; font-weight: 900; color: var(--navy); }
+      .ysa-stat-icon { font-size: 18px; margin-bottom: 6px; }
+      .ysa-panel { background: #ffffff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 16px; }
+      .ysa-filters { display: grid; gap: 10px; grid-template-columns: 1fr; }
+      .ysa-filters-row { display: flex; gap: 10px; flex-wrap: wrap; }
+      .ysa-input, .ysa-select { flex: 1; min-width: 140px; border: 1px solid #dbe2ea; background: #f8f9fa; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: inherit; color: var(--ink); outline: none; }
+      .ysa-input:focus, .ysa-select:focus { border-color: var(--gold); }
+      .ysa-btn { border: none; border-radius: 10px; background: var(--navy); color: #ffffff; padding: 10px 16px; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; }
+      .ysa-btn-gold { background: var(--gold); color: var(--navy); }
+      .ysa-table-wrap { overflow-x: auto; }
+      table.ysa-table { width: 100%; border-collapse: collapse; min-width: 760px; }
+      .ysa-table th { text-align: right; font-size: 12px; color: var(--muted); padding: 10px 8px; border-bottom: 1px solid var(--line); background: var(--card); }
+      .ysa-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: middle; }
+      .ysa-table tbody tr { cursor: pointer; }
+      .ysa-table tbody tr:hover { background: #f8f9fa; }
+      .ysa-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+      .ysa-badge-hot { background: #fdecea; color: var(--danger); }
+      .ysa-badge-warm { background: #fff6e5; color: #b8860b; }
+      .ysa-badge-cold { background: #e8f4fd; color: #1f6fb2; }
+      .ysa-badge-unqualified { background: #f0f0f0; color: #5b6b82; }
+      .ysa-status-select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; font-family: inherit; background: #ffffff; color: var(--ink); }
+      .ysa-actions { display: flex; gap: 6px; }
+      .ysa-action-btn { border: 1px solid var(--line); background: #ffffff; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--navy); }
+      .ysa-action-btn-danger { color: var(--danger); }
+      .ysa-skeleton { border-radius: 12px; background: linear-gradient(90deg, #eef1f6 25%, #e2e8f0 50%, #eef1f6 75%); background-size: 200% 100%; animation: ysa-skeleton 1.4s infinite; }
+      @keyframes ysa-skeleton { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+      .ysa-error-banner { background: #fdecea; color: var(--danger); border: 1px solid #f5c6c0; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+      .ysa-empty { background: #ffffff; border: 1px dashed #dbe2ea; border-radius: 16px; padding: 40px 16px; text-align: center; color: var(--muted); font-size: 14px; }
+      .ysa-modal-backdrop { position: fixed; inset: 0; background: rgba(10, 18, 35, 0.55); z-index: 100; display: flex; align-items: flex-end; justify-content: center; }
+      .ysa-modal { background: #ffffff; width: min(100vw - 16px, 560px); max-height: 86vh; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; overflow: hidden; }
+      .ysa-modal-header { background: var(--navy); color: #ffffff; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; font-weight: 900; }
+      .ysa-modal-body { padding: 16px; overflow-y: auto; }
+      .ysa-modal-close { background: transparent; border: none; color: #ffffff; font-size: 22px; cursor: pointer; }
+      .ysa-detail-grid { display: grid; gap: 8px; }
+      .ysa-detail-item { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+      .ysa-detail-item .k { color: var(--muted); }
+      .ysa-detail-item .v { font-weight: 700; color: var(--ink); text-align: left; }
+      .ysa-note-box textarea { width: 100%; min-height: 90px; border: 1px solid #dbe2ea; border-radius: 10px; padding: 10px; font-size: 14px; font-family: inherit; resize: vertical; }
+      .ysa-note-add { margin-top: 8px; }
+      .ysa-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+      @media (min-width: 720px) {
+        .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
+        .ysa-filters { grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end; }
+      }
+    </style>
+    <script type="module" src="/csv.js"></script>
+  </head>
+  <body>
+    <header class="ysa-admin-header">
+      <div>
+        <div class="ysa-admin-header-title">YS AI Solutions</div>
+        <div class="ysa-admin-header-sub">لوحة تحكم المبيعات</div>
+      </div>
+      <button type="button" id="ysa-admin-logout" class="ysa-admin-logout">خروج</button>
+    </header>
+    <main class="ysa-admin-main">
+      <section id="ysa-stats-section">
+        <div class="ysa-stats-grid">
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">📅</div><div class="ysa-stat-label">إجمالي Leads اليوم</div><div class="ysa-stat-value" id="ysa-stat-today">—</div></div>
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">إجمالي Leads الأسبوع</div><div class="ysa-stat-value" id="ysa-stat-week">—</div></div>
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">🔥</div><div class="ysa-stat-label">Hot Leads</div><div class="ysa-stat-value" id="ysa-stat-hot">—</div></div>
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">📈</div><div class="ysa-stat-label">معدل التحويل</div><div class="ysa-stat-value" id="ysa-stat-conversion">—</div></div>
+        </div>
+      </section>
+
+      <section class="ysa-panel">
+        <div class="ysa-filters">
+          <div class="ysa-filters-row">
+            <input id="ysa-search" class="ysa-input" type="search" placeholder="🔍 ابحث بالاسم / رقم الموبايل / المكان" />
+            <select id="ysa-filter-classification" class="ysa-select">
+              <option value="">كل التصنيفات</option>
+              <option value="Hot">Hot 🔥</option>
+              <option value="Warm">Warm 🌤️</option>
+              <option value="Cold">Cold ❄️</option>
+              <option value="Unqualified">Unqualified ⚠️</option>
+            </select>
+            <select id="ysa-filter-status" class="ysa-select">
+              <option value="">كل الحالات</option>
+              <option value="New Lead">New Lead</option>
+              <option value="Contacted">Contacted</option>
+              <option value="Interested">Interested</option>
+              <option value="Meeting">Meeting</option>
+              <option value="Won">Won</option>
+              <option value="Lost">Lost</option>
+              <option value="Deleted">Deleted</option>
+            </select>
+            <input id="ysa-filter-from" class="ysa-input" type="date" />
+            <input id="ysa-filter-to" class="ysa-input" type="date" />
+            <button type="button" id="ysa-export" class="ysa-btn ysa-btn-gold">📥 Export CSV</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="ysa-error-banner" class="ysa-error-banner" hidden>
+        <span>⚠️ حدث خطأ في تحميل البيانات — حاول مرة أخرى</span>
+        <button type="button" id="ysa-error-retry" class="ysa-action-btn">إعادة المحاولة</button>
+      </section>
+
+      <section>
+        <div class="ysa-table-wrap">
+          <table class="ysa-table">
+            <thead>
+              <tr>
+                <th data-sort="date">التاريخ</th>
+                <th>الاسم</th>
+                <th>الموبايل</th>
+                <th>نوع العقار</th>
+                <th>المكان</th>
+                <th>الميزانية</th>
+                <th data-sort="score">Score</th>
+                <th data-sort="classification">التصنيف</th>
+                <th>الحالة</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="ysa-leads-body"></tbody>
+          </table>
+        </div>
+        <div class="ysa-empty" id="ysa-empty" hidden>لا توجد Leads حتى الآن — ابدأ بمشاركة رابط البوت مع العملاء</div>
+      </section>
+
+      <div class="ysa-pagination">
+        <span id="ysa-page-info">0 / 0</span>
+        <div class="ysa-actions">
+          <button type="button" id="ysa-page-prev" class="ysa-action-btn">السابق</button>
+          <button type="button" id="ysa-page-next" class="ysa-action-btn">التالي</button>
+        </div>
+      </div>
+    </main>
+
+    <div id="ysa-modal-backdrop" class="ysa-modal-backdrop" hidden>
+      <div class="ysa-modal" role="dialog" aria-modal="true">
+        <div class="ysa-modal-header">
+          <span>تفاصيل Lead</span>
+          <button type="button" id="ysa-modal-close" class="ysa-modal-close">×</button>
+        </div>
+        <div class="ysa-modal-body" id="ysa-modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module">
+      const state = {
+        leads: [],
+        filters: { search: "", classification: "", status: "", from: "", to: "" },
+        sort: { key: "date", dir: "desc" },
+        page: 1,
+        pageSize: 20,
+        loading: false,
+        error: null,
+        selectedLead: null,
+      };
+
+      const STATUSES = ["New Lead", "Contacted", "Interested", "Meeting", "Won", "Lost", "Deleted"];
+
+      const el = {
+        statsToday: document.getElementById("ysa-stat-today"),
+        statsWeek: document.getElementById("ysa-stat-week"),
+        statsHot: document.getElementById("ysa-stat-hot"),
+        statsConversion: document.getElementById("ysa-stat-conversion"),
+        search: document.getElementById("ysa-search"),
+        filterClassification: document.getElementById("ysa-filter-classification"),
+        filterStatus: document.getElementById("ysa-filter-status"),
+        filterFrom: document.getElementById("ysa-filter-from"),
+        filterTo: document.getElementById("ysa-filter-to"),
+        exportBtn: document.getElementById("ysa-export"),
+        errorBanner: document.getElementById("ysa-error-banner"),
+        errorRetry: document.getElementById("ysa-error-retry"),
+        tbody: document.getElementById("ysa-leads-body"),
+        empty: document.getElementById("ysa-empty"),
+        pageInfo: document.getElementById("ysa-page-info"),
+        pagePrev: document.getElementById("ysa-page-prev"),
+        pageNext: document.getElementById("ysa-page-next"),
+        backdrop: document.getElementById("ysa-modal-backdrop"),
+        modalBody: document.getElementById("ysa-modal-body"),
+        logout: document.getElementById("ysa-admin-logout"),
+        modalClose: document.getElementById("ysa-modal-close"),
+      };
+
+      const authHeaders = { "Content-Type": "application/json" };
+
+      async function ensureAuthed() {
+        const res = await fetch("/api/leads", { credentials: "include", headers: authHeaders });
+        if (res.status === 401) {
+          window.location.href = "/admin-login.html";
+          return false;
+        }
+        if (!res.ok) throw new Error("auth");
+        return true;
+      }
+
+      async function loadLeads() {
+        state.loading = true;
+        state.error = null;
+        renderLoading();
+        try {
+          const params = new URLSearchParams();
+          if (state.filters.classification) params.set("classification", state.filters.classification);
+          if (state.filters.status) params.set("status", state.filters.status);
+          if (state.filters.from) params.set("from", state.filters.from);
+          if (state.filters.to) params.set("to", state.filters.to);
+          if (state.filters.search) params.set("search", state.filters.search);
+          const qs = params.toString();
+          const res = await fetch(`/api/leads${qs ? `?${qs}` : ""}`, { credentials: "include", headers: authHeaders });
+          if (res.status === 401) {
+            window.location.href = "/admin-login.html";
+            return;
+          }
+          if (!res.ok) throw new Error("load");
+          const body = await res.json();
+          state.leads = body.leads || [];
+          render();
+        } catch (e) {
+          state.error = "حدث خطأ في تحميل البيانات — حاول مرة أخرى";
+          el.errorBanner.hidden = false;
+        } finally {
+          state.loading = false;
+          render();
+        }
+      }
+
+      function todayKey() {
+        return new Date().toISOString().slice(0, 10);
+      }
+
+      function computeStats(leads) {
+        const today = todayKey();
+        const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const todayCount = leads.filter((l) => String(l?.Timestamp || "").slice(0, 10) === today).length;
+        const weekCount = leads.filter((l) => String(l?.Timestamp || "").slice(0, 10) >= weekAgo).length;
+        const hotCount = leads.filter((l) => l?.Classification === "Hot").length;
+        const won = leads.filter((l) => l?.Status === "Won").length;
+        const conversion = leads.length ? Math.round((won / leads.length) * 100) : 0;
+        el.statsToday.textContent = String(todayCount);
+        el.statsWeek.textContent = String(weekCount);
+        el.statsHot.textContent = String(hotCount);
+        el.statsConversion.textContent = `${conversion}%`;
+      }
+
+      function sortedLeads() {
+        const leads = [...state.leads];
+        const dir = state.sort.dir === "asc" ? 1 : -1;
+        const key = state.sort.key;
+        leads.sort((a, b) => {
+          const av = a?.[key];
+          const bv = b?.[key];
+          const cmp = String(av ?? "").localeCompare(String(bv ?? ""), "ar");
+          if (cmp !== 0) return state.sort.key === "date" ? -cmp : cmp;
+          return 0;
+        });
+        return leads;
+      }
+
+      function render() {
+        if (state.error) {
+          el.errorBanner.hidden = false;
+        } else {
+          el.errorBanner.hidden = true;
+        }
+        if (state.loading) {
+          el.statsToday.textContent = "…";
+          el.statsWeek.textContent = "…";
+          el.statsHot.textContent = "…";
+          el.statsConversion.textContent = "…";
+        }
+        computeStats(state.leads);
+        const leads = sortedLeads();
+        const start = (state.page - 1) * state.pageSize;
+        const pageLeads = leads.slice(start, start + state.pageSize);
+        if (!state.leads.length) {
+          el.tbody.innerHTML = "";
+          el.empty.hidden = false;
+          el.pageInfo.textContent = "0 / 0";
+          return;
+        }
+        el.empty.hidden = true;
+        let html = "";
+        for (const lead of pageLeads) {
+          html += `<tr data-row="${lead.rowNumber || ""}">`;
+          html += `<td>${lead.Timestamp ? String(lead.Timestamp).slice(0, 10) : "—"}</td>`;
+          html += `<td>${lead.Name || "—"}</td>`;
+          html += `<td dir="ltr">${lead.Phone || "—"}</td>`;
+          html += `<td>${lead.PropertyType || "—"}</td>`;
+          html += `<td>${lead.Location || "—"}</td>`;
+          html += `<td>${lead.Budget ?? "—"}</td>`;
+          html += `<td>${lead.Score ?? "—"}</td>`;
+          html += `<td>${lead.Classification || "—"}</td>`;
+          html += `<td><span class="ysa-badge">${lead.Status || "—"}</span></td>`;
+          html += `<td onclick="event.stopPropagation()">
+            <div class="ysa-actions">
+              <button type="button" class="ysa-action-btn" data-action="view" data-row="${lead.rowNumber || ""}">View</button>
+              <button type="button" class="ysa-action-btn" data-action="edit" data-row="${lead.rowNumber || ""}">Edit</button>
+              <button type="button" class="ysa-action-btn ysa-action-btn-danger" data-action="delete" data-row="${lead.rowNumber || ""}">Delete</button>
+            </div>
+          </td>`;
+          html += `</tr>`;
+        }
+        el.tbody.innerHTML = html;
+        el.pageInfo.textContent = `${start + 1} - ${Math.min(start + state.pageSize, leads.length)} / ${leads.length}`;
+        el.pagePrev.disabled = state.page <= 1;
+        el.pageNext.disabled = state.page * state.pageSize >= leads.length;
+      }
+
+      function renderLoading() {}
+
+      // ---------- table interactions ----------
+      el.tbody.addEventListener("click", async (event) => {
+        const target = event.target;
+        const row = target.closest("tr");
+        if (!row) return;
+        const actionEl = target.closest("[data-action]");
+        const rowNumber = Number(target.closest("[data-action]")?.getAttribute("data-row") || row.getAttribute("data-row") || 0);
+        if (actionEl) {
+          const action = actionEl.getAttribute("data-action");
+          const rowNum = Number(actionEl.getAttribute("data-row") || 0);
+          if (action === "view") {
+            const lead = state.leads.find((l) => String(l?.rowNumber) === String(rowNum)) || null;
+            openLeadModal(lead);
+          } else if (action === "delete") {
+            if (rowNum) {
+              const res = await fetch(`/api/leads/${rowNum}`, { method: "DELETE", credentials: "include", headers: authHeaders });
+              if (res.ok) await loadLeads();
+            }
+          } else if (action === "edit") {
+            const lead = state.leads.find((l) => String(l?.rowNumber) === String(rowNum)) || null;
+            openLeadModal(lead);
+          }
+          return;
+        }
+        await openLeadModal(null, rowNumber);
+      });
+
+      document.querySelectorAll("[data-sort]").forEach((node) => {
+        node.addEventListener("click", () => {
+          const key = node.getAttribute("data-sort");
+          if (!key) return;
+          if (state.sort.key === key) {
+            state.sort.dir = state.sort.dir === "asc" ? "desc" : "asc";
+          } else {
+            state.sort.key = key;
+            state.sort.dir = key === "date" ? "desc" : "asc";
+          }
+          render();
+        });
+      });
+
+      el.pageNext.addEventListener("click", () => {
+        state.page += 1;
+        render();
+      });
+      el.pagePrev.addEventListener("click", () => {
+        state.page = Math.max(1, state.page - 1);
+        render();
+      });
+
+      // ---------- lead modal ----------
+      async function openLeadModal(lead, rowNumber) {
+        if (rowNumber) {
+          const res = await fetch(`/api/leads/${rowNumber}`, { credentials: "include", headers: authHeaders });
+          if (res.status === 401) {
+            window.location.href = "/admin-login.html";
+            return;
+          }
+          const body = await res.json();
+          openLeadModalById(body.lead);
+          return;
+        }
+        if (lead) openLeadModalById(lead);
+      }
+
+      async function openLeadModalById(lead) {
+        if (!lead) return;
+        state.selectedLead = lead;
+        el.modalBody.innerHTML = "";
+        const item = (k, v) => `<div class="ysa-detail-item"><span class="k">${k}</span><span class="v">${v ?? "—"}</span></div>`;
+        el.modalBody.innerHTML = `
+          <div class="ysa-detail-grid">
+            ${item("الاسم", lead.Name)}
+            ${item("الموبايل", lead.Phone)}
+            ${item("نوع العقار", lead.PropertyType)}
+            ${item("الغرض", lead.Purpose)}
+            ${item("الميزانية", lead.Budget)}
+            ${item("المكان", lead.Location)}
+            ${item("Score", lead.Score)}
+            ${item("Classification", lead.Classification)}
+            ${item("Status", lead.Status)}
+            ${item("Summary", lead.Summary)}
+          </div>
+          <div style="margin-top:14px;">
+            <div style="font-weight:900;margin-bottom:8px;">📝 Notes</div>
+            <textarea id="ysa-note-textarea" class="ysa-note-box">${(lead.Notes || "").replace(/</g, "&lt;")}</textarea>
+            <button type="button" id="ysa-note-add" class="ysa-btn">إضافة ملاحظة</button>
+          </div>
+          <div style="margin-top:14px;">
+            <div style="font-weight:900;margin-bottom:8px;">🔄 تغيير الحالة</div>
+            <select id="ysa-lead-status" class="ysa-select">
+              ${["New Lead", "Contacted", "Interested", "Meeting", "Won", "Lost", "Deleted"].map((s) => `<option value="${s}" ${s === lead.Status ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+            <button type="button" id="ysa-lead-status-add" class="ysa-btn" style="margin-top:8px;">حفظ الحالة</button>
+          </div>
+        `;
+        el.backdrop.hidden = false;
+        document.getElementById("ysa-note-add").addEventListener("click", async () => {
+          const textarea = document.getElementById("ysa-note-textarea");
+          const notes = textarea.value;
+          await patchLead(lead.rowNumber, { notes });
+        });
+        document.getElementById("ysa-lead-status-add").addEventListener("click", async () => {
+          const select = document.getElementById("ysa-lead-status");
+          await patchLead(lead.rowNumber, { status: select.value });
+        });
+      }
+
+      function closeLeadModal() {
+        state.selectedLead = null;
+        el.backdrop.hidden = true;
+        el.modalBody.innerHTML = "";
+      }
+
+      el.backdrop.addEventListener("click", (event) => {
+        if (event.target === el.backdrop) closeLeadModal();
+      });
+      el.modalClose.addEventListener("click", closeLeadModal);
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeLeadModal();
+      });
+
+      async function patchLead(rowNumber, patch) {
+        const res = await fetch(`/api/leads/${rowNumber}`, {
+          method: "PATCH",
+          headers: authHeaders,
+          body: JSON.stringify(patch),
+        });
+        if (res.ok) {
+          await loadLeads();
+          return true;
+        }
+        return false;
+      }
+
+      // ---------- export CSV ----------
+      el.exportBtn.addEventListener("click", () => {
+        const csv = window.buildLeadsCSV(state.leads);
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ys-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      });
+
+      // ---------- init ----------
+      el.logout.addEventListener("click", async () => {
+        await fetch("/api/admin/logout", { method: "POST", credentials: "include", headers: authHeaders });
+        window.location.href = "/admin-login.html";
+      });
+
+      await ensureAuthed();
+      await loadLeads();
+    </script>
+  </body>
+</html>

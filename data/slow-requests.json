@@ -1,0 +1,50 @@
+[
+  {
+    "timestamp": "2026-11-30T00:28:13.621Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:28:34.434Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:29:16.958Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:32:02.974Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:32:24.074Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:35:04.844Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:35:19.675Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  },
+  {
+    "timestamp": "2026-11-30T00:54:06.838Z",
+    "path": "/api/chat",
+    "method": "POST",
+    "durationMs": 1500
+  }
+]

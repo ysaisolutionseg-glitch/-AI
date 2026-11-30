@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YS AI Solutions — دخول لوحة التحكم</title>
+    <link rel="stylesheet" href="/chat-widget.css" />
+    <style>
+      :root {
+        --navy: #1a2332;
+        --navy-dark: #121826;
+        --gold: #d4af37;
+        --gold-dark: #b8942a;
+        --ink: #1a2332;
+        --muted: #5b6b82;
+        --line: #e6eaf2;
+        --danger: #e74c3c;
+        --success: #27ae60;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif; background: #f8f9fa; color: var(--ink); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+      .ysa-login-card { width: min(100vw - 32px, 420px); background: #ffffff; border: 1px solid var(--line); border-radius: 20px; padding: 28px 22px; box-shadow: 0 18px 50px rgba(10, 18, 35, 0.12); }
+      .ysa-login-logo { width: 56px; height: 56px; border-radius: 50%; background: var(--navy); color: var(--gold); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 20px; margin: 0 auto 14px; }
+      .ysa-login-title { text-align: center; font-size: 22px; font-weight: 900; color: var(--navy); margin: 0 0 4px; }
+      .ysa-login-sub { text-align: center; color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+      .ysa-login-field { margin-bottom: 16px; }
+      .ysa-login-field label { display: block; font-size: 14px; font-weight: 700; color: var(--navy); margin-bottom: 6px; }
+      .ysa-login-field input { width: 100%; border: 1px solid #dbe2ea; background: #f8f9fa; border-radius: 12px; padding: 12px 14px; font-size: 16px; font-family: inherit; color: var(--ink); outline: none; }
+      .ysa-login-field input:focus { border-color: var(--gold); }
+      .ysa-login-btn { width: 100%; border: none; border-radius: 12px; background: var(--gold); color: var(--navy); font-size: 16px; font-weight: 900; padding: 13px; font-family: inherit; cursor: pointer; margin-top: 6px; }
+      .ysa-login-error { background: #fdecea; color: var(--danger); border: 1px solid #f5c6c0; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 14px; text-align: center; }
+      .ysa-login-hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="ysa-login-card">
+      <div class="ysa-login-logo">YS</div>
+      <h1 class="ysa-login-title">YS AI Solutions</h1>
+      <p class="ysa-login-sub">لوحة تحكم المبيعات — دخول المشرف</p>
+      <div id="ysa-login-error" class="ysa-login-error" hidden>كلمة المرور غير صحيحة</div>
+      <form id="ysa-login-form" class="ysa-login-form">
+        <div class="ysa-login-field">
+          <label for="ysa-login-password">كلمة المرور</label>
+          <input id="ysa-login-password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="ysa-login-btn">دخول</button>
+      </form>
+      <p class="ysa-login-hint">YS AI Solutions — لوحة تحكم المبيعات</p>
+    </div>
+    <script type="module">
+      document.getElementById("ysa-login-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const password = document.getElementById("ysa-login-password").value;
+        const errorBox = document.getElementById("ysa-login-error");
+        errorBox.hidden = true;
+        try {
+          const res = await fetch("/api/admin/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password }),
+            credentials: "include",
+          });
+          if (res.ok) {
+            window.location.href = "/admin.html";
+            return;
+          }
+          errorBox.hidden = false;
+        } catch (e) {
+          errorBox.hidden = false;
+        }
+      });
+    </script>
+  </body>
+</html>

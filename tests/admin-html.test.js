@@ -1,0 +1,50 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { app } from "../src/server.js";
+
+let server;
+let baseUrl;
+
+beforeAll(async () => {
+  server = app.listen(0);
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  baseUrl = `http://127.0.0.1:${port}`;
+});
+
+afterAll(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+describe("Phase 4 admin pages", () => {
+  it("serves /admin.html as an RTL Arabic admin dashboard", async () => {
+    const res = await fetch(`${baseUrl}/admin.html`);
+    expect(res.status).toBe(200);
+    const contentType = res.headers.get("content-type") || "";
+    expect(contentType).toContain("text/html");
+    const body = await res.text();
+    expect(body).toContain("لوحة تحكم المبيعات");
+    expect(body).toContain('lang="ar"');
+    expect(body).toContain('dir="rtl"');
+  });
+
+  it("serves /admin-login.html as the admin login page", async () => {
+    const res = await fetch(`${baseUrl}/admin-login.html`);
+    expect(res.status).toBe(200);
+    const contentType = res.headers.get("content-type") || "";
+    expect(contentType).toContain("text/html");
+    const body = await res.text();
+    expect(body).toContain("كلمة المرور");
+  });
+
+  it("serves the chat widget assets used by the dashboard", async () => {
+    const cssRes = await fetch(`${baseUrl}/chat-widget.css`);
+    expect(cssRes.status).toBe(200);
+    expect(cssRes.headers.get("content-type")).toContain("text/css");
+
+    const jsRes = await fetch(`${baseUrl}/chat-widget.js`);
+    expect(jsRes.status).toBe(200);
+    expect(jsRes.headers.get("content-type")).toContain("text/javascript");
+  });
+});

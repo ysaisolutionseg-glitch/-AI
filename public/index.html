@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YS AI Solutions — مساعد ذكاء اصطناعي للمتاجر العقارية</title>
+    <meta name="description" content="YS AI Solutions — نظام استخلاص العملاء الذكي للمتاجر العقارية المصرية. مساعد ذكاء اصطناعي يلتقط العملاء المحتملين تلقائياً." />
+    <link rel="stylesheet" href="/chat-widget.css" />
+    <style>
+      :root {
+        --navy: #1a2332;
+        --navy-dark: #121826;
+        --gold: #d4af37;
+        --gold-dark: #b8942a;
+        --ink: #1a2332;
+        --muted: #5b6b82;
+        --line: #e6eaf2;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif;
+        background: #ffffff;
+        color: var(--ink);
+        line-height: 1.8;
+      }
+
+      .ysa-nav {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .ysa-nav-brand {
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--navy);
+      }
+
+      .ysa-nav-brand span {
+        color: var(--gold-dark);
+      }
+
+      .ysa-nav-links {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+      }
+
+      .ysa-nav-links a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 14px;
+      }
+
+      .ysa-nav-cta {
+        background: var(--gold);
+        color: var(--navy);
+        border: none;
+        border-radius: 999px;
+        padding: 9px 18px;
+        font-size: 14px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+      }
+
+      .ysa-hero {
+        background: linear-gradient(160deg, #1a2332 0%, #121826 100%);
+        color: #ffffff;
+        padding: 64px 16px 72px;
+        text-align: center;
+      }
+
+      .ysa-badge {
+        display: inline-block;
+        background: rgba(212, 175, 55, 0.16);
+        color: #f3d27a;
+        border: 1px solid rgba(212, 175, 55, 0.45);
+        border-radius: 999px;
+        padding: 6px 16px;
+        font-size: 13px;
+        margin-bottom: 18px;
+      }
+
+      .ysa-hero h1 {
+        margin: 0 0 14px;
+        font-size: clamp(26px, 6vw, 42px);
+        line-height: 1.35;
+      }
+
+      .ysa-hero p {
+        margin: 0 auto 26px;
+        max-width: 520px;
+        color: rgba(255, 255, 255, 0.82);
+        font-size: 16px;
+      }
+
+      .ysa-btn {
+        display: inline-block;
+        background: var(--gold);
+        color: var(--navy);
+        border: none;
+        border-radius: 999px;
+        padding: 13px 30px;
+        font-size: 16px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        text-decoration: none;
+      }
+
+      .ysa-btn-outline {
+        background: transparent;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        margin-inline-start: 10px;
+      }
+
+      .ysa-section {
+        padding: 56px 16px;
+        background: #ffffff;
+      }
+
+      .ysa-section-title {
+        font-size: clamp(22px, 4vw, 30px);
+        text-align: center;
+        margin: 0 0 8px;
+        color: var(--navy);
+      }
+
+      .ysa-section-sub {
+        text-align: center;
+        color: var(--muted);
+        max-width: 560px;
+        margin: 0 auto 34px;
+        font-size: 15px;
+      }
+
+      .ysa-steps {
+        display: grid;
+        gap: 16px;
+        max-width: 720px;
+        margin: 0 auto;
+      }
+
+      .ysa-step {
+        background: #f8fafc;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 20px;
+      }
+
+      .ysa-step-num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: var(--gold);
+        color: var(--navy);
+        font-weight: 800;
+        margin-bottom: 10px;
+      }
+
+      .ysa-step h3 {
+        margin: 0 0 6px;
+        font-size: 18px;
+        color: var(--navy);
+      }
+
+      .ysa-step p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .ysa-features {
+        display: grid;
+        gap: 16px;
+        max-width: 720px;
+        margin: 0 auto;
+      }
+
+      .ysa-feature {
+        display: flex;
+        gap: 14px;
+        align-items: flex-start;
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 18px;
+      }
+
+      .ysa-feature h3 {
+        margin: 0 0 4px;
+        font-size: 17px;
+        color: var(--navy);
+      }
+
+      .ysa-feature p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .ysa-cta-final {
+        background: linear-gradient(160deg, #1a2332 0%, #121826 100%);
+        color: #ffffff;
+        text-align: center;
+        padding: 64px 16px;
+      }
+
+      .ysa-cta-final h2 {
+        margin: 0 0 12px;
+        font-size: clamp(24px, 5vw, 34px);
+      }
+
+      .ysa-cta-final p {
+        margin: 0 auto 26px;
+        max-width: 480px;
+        color: rgba(255, 255, 255, 0.82);
+      }
+
+      .ysa-footer {
+        background: var(--navy-dark);
+        color: rgba(255, 255, 255, 0.7);
+        text-align: center;
+        padding: 26px 16px;
+        font-size: 14px;
+      }
+
+      @media (min-width: 720px) {
+        .ysa-nav {
+          padding: 14px 28px;
+        }
+
+        .ysa-hero {
+          padding: 90px 24px 100px;
+        }
+
+        .ysa-section {
+          padding: 80px 24px;
+        }
+
+        .ysa-steps,
+        .ysa-features {
+          grid-template-columns: repeat(3, 1fr);
+          gap: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="ysa-nav">
+      <div class="ysa-nav-brand">YS <span>AI</span> Solutions</div>
+      <nav class="ysa-nav-links">
+        <a href="#how">كيف نشتغل</a>
+        <a href="#features">المميزات</a>
+        <a href="#contact">اتصل بنا</a>
+        <button type="button" class="ysa-nav-cta" data-ys-ai-open-chat>ابدأ المحادثة</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="ysa-hero">
+        <span class="ysa-badge">ذكاء اصطناعي للمتاجر العقارية</span>
+        <h1>حوّل الزحام البريدي لعملائك المحتملين</h1>
+        <p>مساعد ذكاء اصطناعي من YS AI Solutions يستقبل ويفهم احتياجات عملائك من السوق، ويحوّلهم لمقدمي خدمة مبيعات واضحين.</p>
+        <button type="button" class="ysa-btn" data-ys-ai-open-chat>ابدأ المحادثة مع المساعد</button>
+      </section>
+
+      <section class="ysa-section" id="how">
+        <h2 class="ysa-section-title">كيف يعمل؟</h2>
+        <p class="ysa-section-sub">ثلاث خطوات بسيطة تخلّي أي وسيط عقاري يتقاضى عملاء بشكل تلقائي.</p>
+        <div class="ysa-steps">
+          <div class="ysa-step">
+            <span class="ysa-step-num">1</span>
+            <h3>العميل يدخل بياناته</h3>
+            <p>يلتقط العميل تفاصيله (نوع العقار، الميزانية، المكان المفضل) عبر المحادثة.</p>
+          </div>
+          <div class="ysa-step">
+            <span class="ysa-step-num">2</span>
+            <h3>المساعد يفهمه</h3>
+            <p>ذكاء اصطناعي مصري يفهم اللهجة المصرية ويفهم احتياج العميل بدقة.</p>
+          </div>
+          <div class="ysa-step">
+            <span class="ysa-step-num">3</span>
+            <h3>المبيعات يتابع</h3>
+            <p>ينتقل المميز للفريق مع تفاصيل كاملة ومؤهل للتقديم.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="ysa-section" id="features">
+        <h2 class="ysa-section-title">المميزات</h2>
+        <p class="ysa-section-sub">كل اللي تحتاجه لتحصيل العملاء المتساقطين.</p>
+        <div class="ysa-features">
+          <div class="ysa-feature">
+            <div>
+              <h3>استخلاص تلقائي</h3>
+              <p>بيجيب اسم العميل ونوع العقار والميزانية من أول محادثة.</p>
+            </div>
+          </div>
+          <div class="ysa-feature">
+            <div>
+              <h3>تقييم الميزانية</h3>
+              <p>بيفهم تعبيرات مثل «معايا 3 مليون» أو «من 2 لـ 3 مليون».</p>
+            </div>
+          </div>
+          <div class="ysa-feature">
+            <div>
+              <h3>توثيق العمل</h3>
+              <p>بيحفظ كل طلب مؤهل بشكل منظم للفريق.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ysa-cta-final">
+        <h2>جاهز تبدأ تلتقط عملاءك؟</h2>
+        <p>جرّب المساعد الذكاء الاصطناعي على واجهة المحادثة وشوف كيف بيستقبل عملاءك.</p>
+        <button type="button" class="ysa-btn" data-ys-ai-open-chat>ابدأ المحادثة</button>
+      </section>
+    </main>
+
+    <footer class="ysa-footer">
+      <div>YS AI Solutions — مساعد ذكاء اصطناعي للمتاجر العقارية</div>
+    </footer>
+
+    <div id="ys-ai-widget-root"></div>
+    <script src="/chat-widget.js"></script>
+  </body>
+</html>

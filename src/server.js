@@ -1,0 +1,236 @@
+import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
+import { config, validateEnv } from "../lib/config.js";
+import { chatHandler } from "../api/chat.js";
+import { leadHandler } from "../api/lead.js";
+import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
+import { getLeads, getLead, updateLeadRow } from "../lib/sheets.js";
+import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie } from "../lib/admin.js";
+import { securityMiddleware, isOriginAllowed } from "../lib/security.js";
+import { sanitizeRequest } from "../lib/sanitize.js";
+import { getHealth, getPing, logError, logSlowRequest } from "../lib/monitoring.js";
+import { createBackup, restoreBackup } from "../lib/backup.js";
+import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
+
+import { ipKeyGenerator } from "express-rate-limit";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const publicDir = path.join(__dirname, "..", "public");
+
+export const app = express();
+
+app.use(securityMiddleware());
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      const allowed = isOriginAllowed(origin);
+      if (!allowed) {
+        return callback(null, false);
+      }
+      return callback(null, true);
+    },
+    methods: ["GET", "POST", "PATCH", "DELETE"],
+    credentials: true,
+  }),
+);
+app.use(express.json({ limit: "16kb" }));
+app.use(cookieParser());
+
+const RATE_LIMITED_MESSAGE = "أرسلت طلبات كثيرة — انتظر قليلاً وحاول مرة أخرى";
+
+const chatRateLimit = rateLimit({
+  windowMs: config.rateLimit.chat.windowMs,
+  limit: config.rateLimit.chat.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req, res) => `${ipKeyGenerator(req.ip)}:${req.body?.sessionId || "anon"}`,
+  handler: (req, res) => {
+    return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
+  },
+});
+
+const leadRateLimit = rateLimit({
+  windowMs: config.rateLimit.lead.windowMs,
+  limit: config.rateLimit.lead.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req, res) => `${ipKeyGenerator(req.ip)}:${req.body?.sessionId || "anon"}`,
+  handler: (req, res) => {
+    return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
+  },
+});
+
+const leadsRateLimit = rateLimit({
+  windowMs: config.rateLimit.leads.windowMs,
+  limit: config.rateLimit.leads.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const adminLoginRateLimit = rateLimit({
+  windowMs: config.rateLimit.adminLogin.windowMs,
+  limit: config.rateLimit.adminLogin.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
+  },
+});
+
+app.use((req, res, next) => {
+  const startAt = Date.now();
+  res.on("finish", () => {
+    const durationMs = Date.now() - startAt;
+    if (durationMs > 1000) {
+      logSlowRequest({ path: req.path, method: req.method, durationMs });
+    }
+  });
+  next();
+});
+
+app.get("/health", (req, res) => {
+  return res.json(getHealth());
+});
+
+app.get("/ping", (req, res) => {
+  return res.json(getPing());
+});
+
+app.post("/api/chat", chatRateLimit, sanitizeRequest, chatHandler);
+app.post("/api/lead", leadRateLimit, sanitizeRequest, leadHandler);
+app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
+  const { classification, status, from, to, search } = req.query || {};
+  const { leads, count } = await getLeads();
+  let filtered = leads;
+  if (classification) {
+    filtered = filtered.filter((l) => l.Classification === classification);
+  }
+  if (status) {
+    filtered = filtered.filter((l) => l.Status === status);
+  }
+  if (from || to) {
+    filtered = filtered.filter((l) => {
+      const date = String(l?.Timestamp || "").slice(0, 10);
+      if (from && date < String(from)) return false;
+      if (to && date > String(to)) return false;
+      return true;
+    });
+  }
+  if (search) {
+    const q = String(search).trim().toLowerCase();
+    filtered = filtered.filter((l) => {
+      const hay = [l?.Name, l?.Phone, l?.Location, l?.PropertyType, l?.Purpose]
+        .filter(Boolean)
+        .map((v) => String(v))
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  return res.json({ leads: filtered, count: filtered.length, filteredCount: filtered.length });
+});
+
+app.get("/api/analytics", leadsRateLimit, requireAdmin, async (req, res) => {
+  const { leads, count } = await getLeads();
+  const bySource = getLeadsBySource(leads);
+  const byDay = getLeadsByDay(leads, 7);
+  const funnel = getFunnelStats(leads);
+  const topLocations = getTopLocations(leads, 5);
+  return res.json({ leads, count, analytics: { bySource, byDay, funnel, topLocations } });
+});
+
+app.get("/api/widget/:clientId", (req, res) => {
+  return widgetConfigHandler(req, res);
+});
+
+app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
+
+app.post("/api/admin/login", adminLoginRateLimit, (req, res) => {
+  const { password } = req.body || {};
+  if (password !== config.admin.password) {
+    return res.status(401).json({ error: { code: "INVALID_ADMIN_PASSWORD" } });
+  }
+  const token = createSessionToken();
+  setSessionCookie(res, token);
+  return res.json({ ok: true });
+});
+
+app.post("/api/admin/logout", (req, res) => {
+  clearSessionCookie(res);
+  return res.json({ ok: true });
+});
+
+app.patch("/api/leads/:row", requireAdmin, async (req, res) => {
+  const rowNumber = Number(req.params.row);
+  const { status, notes } = req.body || {};
+  const result = await updateLeadRow(rowNumber, { status, notes });
+  return res.json({ success: true, lead: result.lead });
+});
+
+app.delete("/api/leads/:row", requireAdmin, async (req, res) => {
+  const rowNumber = Number(req.params.row);
+  const result = await updateLeadRow(rowNumber, { status: "Deleted" });
+  return res.json({ success: true, lead: result.lead });
+});
+
+app.get("/api/leads/:row", requireAdmin, async (req, res) => {
+  const rowNumber = Number(req.params.row);
+  const { lead } = await getLead(rowNumber);
+  return res.json({ lead });
+});
+
+app.post("/api/admin/backup", requireAdmin, async (req, res) => {
+  const result = createBackup();
+  return res.json({ ok: true, ...result });
+});
+
+app.post("/api/admin/restore", requireAdmin, async (req, res) => {
+  const { filePath } = req.body || {};
+  const result = restoreBackup({ filePath: String(filePath || "") });
+  return res.json({ ok: true, ...result });
+});
+
+app.use(express.static(publicDir));
+
+app.use((req, res) => {
+  res.status(404).json({ error: { code: "NOT_FOUND", message: "المسار مش موجود" } });
+});
+
+// Basic error handling middleware.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = err?.status || 500;
+  if (status >= 500) {
+    logError(err);
+  }
+  res.status(status).json({
+    error: { code: status === 500 ? "INTERNAL_ERROR" : "BAD_REQUEST", message: err?.message || "حدث خطأ غير متوقع" },
+  });
+});
+
+export function start() {
+  validateEnv();
+  const server = app.listen(config.port, () => {
+    console.log(`YS AI Solutions server listening on port ${config.port}`);
+  });
+  const shutdown = (signal) => {
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => {
+      process.exit(0);
+    }, 30_000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  return server;
+}
+
+if (process.env.NODE_ENV !== "test") {
+  start();
+}

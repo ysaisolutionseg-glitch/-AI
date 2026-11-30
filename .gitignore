@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+# google service account key files
+*.pem
+*.key
+credentials.json
+
+# misc
+.DS_Store
+*.log

@@ -1,0 +1,343 @@
+/* YS AI Solutions — Real Estate Lead Qualification Chat Widget (Phase 1 frontend). */
+
+(function () {
+  "use strict";
+
+  var DEFAULT_CONFIG = {
+    apiUrl: "/api/chat",
+    title: "مساعد YS AI",
+    subtitle: "YS AI Solutions",
+    greeting: "أهلاً بيك! 👋 معاك المساعد العقاري من YS AI Solutions. هساعدك تلاقي العقار المناسب ليك، نبدأ؟",
+    placeholder: "اكتب رسالتك هنا...",
+    quickReplies: ["شقة", "فيلا", "مكتب"],
+  };
+
+  var ERROR_TEXT = "عايزين نتكلم أكتر؟ حاول تاني تاني تاني — وش أخبارك؟";
+
+  function readConfig() {
+    var source = window.YS_AI_WIDGET || window.YS_AI || {};
+    var config = Object.assign({}, DEFAULT_CONFIG, source);
+    var script = document.currentScript;
+    if (script) {
+      var apiUrl = script.getAttribute("data-api-url");
+      var title = script.getAttribute("data-title");
+      var subtitle = script.getAttribute("data-subtitle");
+      var greeting = script.getAttribute("data-greeting");
+      var placeholder = script.getAttribute("data-placeholder");
+      if (apiUrl) config.apiUrl = apiUrl;
+      if (title) config.title = title;
+      if (subtitle) config.subtitle = subtitle;
+      if (greeting) config.greeting = greeting;
+      if (placeholder) config.placeholder = placeholder;
+    }
+    return config;
+  }
+
+  function persistState(state) {
+    try {
+      var raw = JSON.stringify(state);
+      var b64 = btoa(unescape(encodeURIComponent(raw)));
+      document.cookie = "ys_ai_conversation=" + encodeURIComponent(b64) + ";path=/;max-age=86400";
+    } catch (e) {
+      /* cookie storage unavailable — conversation continues in memory */
+    }
+  }
+
+  function loadState() {
+    try {
+      var cookies = document.cookie ? document.cookie.split(";") : [];
+      var found = null;
+      for (var i = 0; i < cookies.length; i += 1) {
+        var cookie = cookies[i].trim();
+        if (cookie.indexOf("ys_ai_conversation=") === 0) {
+          found = cookie;
+          break;
+        }
+      }
+      if (!found) return { step: "intro", data: {} };
+      var b64 = decodeURIComponent(found.split("=").slice(1).join("="));
+      var json = decodeURIComponent(escape(atob(b64)));
+      var parsed = JSON.parse(json);
+      return { step: parsed.step || "intro", data: parsed.data || {} };
+    } catch (e) {
+      return { step: "intro", data: {} };
+    }
+  }
+
+  function createWidget(config) {
+    var host = document.getElementById("ys-ai-widget-root") || document.body;
+    var root = document.createElement("div");
+    root.id = "ys-ai-widget";
+    root.className = "ys-ai-widget";
+
+    var launcher = document.createElement("button");
+    launcher.type = "button";
+    launcher.className = "ys-ai-launcher";
+    launcher.setAttribute("aria-label", "افتح محادثة المساعد العقاري");
+    launcher.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+      '<path d="M12 2C6.48 2 2 6.48 2 12c0 2.2.78 4.18 2.02 5.83L2 22l4.25-1.13C7.14 20.4 9.38 21 12 21c5.52 0 10-4.48 10-10S17.52 2 12 2zm5.5 14.5c-.28.75-1.66.82-2.03.41l-5.5-3.2-2.68 1.02c-.75.28-.74.75-.75.75l.99-2.57 5.13-4.63c.35-.32.83-.04 1.04.55z"/>' +
+      "</svg>";
+    launcher.addEventListener("click", function () {
+      togglePanel();
+    });
+    root.appendChild(launcher);
+
+    var panel = document.createElement("div");
+    panel.className = "ys-ai-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "محادثة المساعد العقاري من YS AI Solutions");
+    panel.setAttribute("aria-live", "polite");
+
+    var header = document.createElement("div");
+    header.className = "ys-ai-header";
+    var avatar = document.createElement("div");
+    avatar.className = "ys-ai-avatar";
+    avatar.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 2.2.78 4.18 2.02 5.83L2 22l4.25-1.13C7.14 20.4 9.38 21 12 21c5.52 0 10-4.48 10-10S17.52 2 12 2zm5.5 14.5c-.28.75-1.66.82-2.03.41l-5.5-3.2-2.68 1.02c-.75.28-.74.75-.75.75l.99-2.57 5.13-4.63c.35-.32.83-.04 1.04.55z"/></svg>';
+    var headerText = document.createElement("div");
+    headerText.className = "ys-ai-header-text";
+    var headerTitle = document.createElement("div");
+    headerTitle.className = "ys-ai-header-title";
+    headerTitle.textContent = config.title;
+    var headerSubtitle = document.createElement("div");
+    headerSubtitle.className = "ys-ai-header-subtitle";
+    headerSubtitle.textContent = config.subtitle;
+    headerText.appendChild(headerTitle);
+    headerText.appendChild(headerSubtitle);
+    var closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ys-ai-close";
+    closeBtn.setAttribute("aria-label", "إغلاق المحادثة");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", function () {
+      setPanelOpen(false);
+    });
+    header.appendChild(avatar);
+    header.appendChild(headerText);
+    header.appendChild(closeBtn);
+    panel.appendChild(header);
+
+    var messagesEl = document.createElement("div");
+    messagesEl.className = "ys-ai-messages";
+    panel.appendChild(messagesEl);
+
+    var quickRepliesEl = document.createElement("div");
+    quickRepliesEl.className = "ys-ai-quick-replies";
+    panel.appendChild(quickRepliesEl);
+
+    var form = document.createElement("form");
+    form.className = "ys-ai-input-row";
+    var input = document.createElement("input");
+    input.className = "ys-ai-input";
+    input.type = "text";
+    input.setAttribute("name", "message");
+    input.setAttribute("autocomplete", "off");
+    input.placeholder = config.placeholder;
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        sendMessage(input.value);
+        input.value = "";
+      }
+    });
+    var sendBtn = document.createElement("button");
+    sendBtn.type = "submit";
+    sendBtn.className = "ys-ai-send";
+    sendBtn.setAttribute("aria-label", "إرسال الرسالة");
+    sendBtn.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+    form.appendChild(input);
+    form.appendChild(sendBtn);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      sendMessage(input.value);
+      input.value = "";
+    });
+    panel.appendChild(form);
+
+    root.appendChild(panel);
+    host.appendChild(root);
+
+    var state = loadState();
+    var messages = [];
+    var messagesElRef = messagesEl;
+    var typingEl = null;
+
+    function setPanelOpen(open) {
+      panel.classList.toggle("open", open);
+      var launcher = root.querySelector(".ys-ai-launcher");
+      if (launcher) launcher.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        if (messagesEl.children.length === 0) {
+          addMessage("bot", config.greeting, config.quickReplies);
+        }
+        window.setTimeout(function () {
+          if (input.parentNode) input.focus();
+        }, 60);
+      }
+    }
+
+    function togglePanel() {
+      setPanelOpen(panel.classList.contains("open") ? false : true);
+    }
+
+    function scrollToBottom() {
+      if (messagesElRef.scrollTop + messagesElRef.clientHeight + 80 >= messagesElRef.scrollHeight) {
+        messagesElRef.scrollTop = messagesElRef.scrollHeight;
+      }
+    }
+
+    function addMessage(role, text, quickReplies) {
+      var row = document.createElement("div");
+      row.className = "ys-ai-msg " + role;
+      var bubble = document.createElement("div");
+      bubble.className = "ys-ai-bubble";
+      bubble.textContent = text;
+      row.appendChild(bubble);
+      messagesElRef.appendChild(row);
+      scrollToBottom();
+      if (quickReplies && quickReplies.length) {
+        renderQuickReplies(quickReplies);
+      } else {
+        clearQuickReplies();
+      }
+      return row;
+    }
+
+    function showTyping() {
+      var row = document.createElement("div");
+      row.className = "ys-ai-msg bot";
+      var bubble = document.createElement("div");
+      bubble.className = "ys-ai-bubble ys-ai-typing";
+      var dot1 = document.createElement("span");
+      dot1.textContent = "";
+      var dot2 = document.createElement("span");
+      var dot3 = document.createElement("span");
+      bubble.appendChild(dot1);
+      bubble.appendChild(dot2);
+      bubble.appendChild(dot3);
+      row.appendChild(bubble);
+      messagesElRef.appendChild(row);
+      scrollToBottom();
+      return row;
+    }
+
+    function clearQuickReplies() {
+      var existing = root.querySelector(".ys-ai-quick-replies");
+      if (existing) existing.innerHTML = "";
+    }
+
+    function renderQuickReplies(list) {
+      var container = root.querySelector(".ys-ai-quick-replies");
+      if (!container) return;
+      container.innerHTML = "";
+      list.forEach(function (item) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "ys-ai-quick-reply";
+        button.textContent = item;
+        button.addEventListener("click", function () {
+          sendMessage(item, true);
+        });
+        container.appendChild(button);
+      });
+    }
+
+    function setInputEnabled(enabled) {
+      if (input.parentNode) input.disabled = !enabled;
+      if (sendBtn.parentNode) sendBtn.disabled = !enabled;
+    }
+
+    function focusInput() {
+      if (input.parentNode && document.activeElement !== input) input.focus();
+    }
+
+    function sendMessage(text, viaQuickReply) {
+      var clean = (text || "").trim();
+      if (!clean) return Promise.resolve();
+      addMessage("user", clean);
+      clearQuickReplies();
+      setInputEnabled(false);
+
+      var typing = showTyping();
+
+      return fetch(config.apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: clean, state: state }),
+      })
+        .then(function (response) {
+          return response.json().then(function (json) {
+            return { ok: response.ok, json: json };
+          });
+        })
+        .then(function (result) {
+          window.setTimeout(function () {
+            typing.remove();
+            var replyText = null;
+            var quicks = null;
+            if (result.ok && result.json && typeof result.json.reply === "string") {
+              replyText = result.json.reply;
+              if (Array.isArray(result.json.quickReplies)) quicks = result.json.quickReplies;
+            }
+            if (replyText) {
+              addMessage("bot", replyText, viaQuickReply ? null : quicks);
+            } else {
+              addMessage("bot", ERROR_TEXT, null);
+            }
+            setInputEnabled(true);
+            focusInput();
+          }, 650);
+        })
+        .catch(function () {
+          window.setTimeout(function () {
+            if (typing.parentNode) typing.remove();
+            addMessage("bot", ERROR_TEXT, null);
+            setInputEnabled(true);
+            focusInput();
+          }, 650);
+        });
+    }
+
+    return {
+      root: root,
+      state: function () {
+        return state;
+      },
+      setState: function (next) {
+        state = next;
+        persistState(state);
+      },
+      sendMessage: sendMessage,
+      setPanelOpen: setPanelOpen,
+      getMessagesEl: function () {
+        return messagesElRef;
+      },
+    };
+  }
+
+  function init() {
+    var config = readConfig();
+    var widgetApi = createWidget(config);
+    window.YS_AI_WIDGET_API = widgetApi;
+
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      while (target) {
+        if (target.getAttribute && target.getAttribute("data-ys-ai-open-chat")) {
+          if (window.YS_AI_WIDGET_API && typeof window.YS_AI_WIDGET_API.setPanelOpen === "function") {
+            window.YS_AI_WIDGET_API.setPanelOpen(true);
+          }
+          return;
+        }
+        target = target.parentNode;
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

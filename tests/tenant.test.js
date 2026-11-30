@@ -1,0 +1,41 @@
+import { describe, it, expect } from "vitest";
+import { DEFAULT_TENANT, DEFAULT_TENANT_ID, getTenantByClientId, getTenantById, getTenantBySlug, getTenantConfig, createTenant, listTenants, updateTenant } from "../lib/tenant.js";
+
+describe("lib/tenant — multi-tenant foundation", () => {
+  it("returns the default tenant for the demo client", () => {
+    const tenant = getTenantByClientId(DEFAULT_TENANT_ID);
+    expect(tenant).not.toBeNull();
+    expect(tenant.id).toBe(DEFAULT_TENANT_ID);
+    expect(tenant.name).toBe("YS AI Solutions Demo");
+    expect(tenant.status).toBe("active");
+  });
+
+  it("returns null for unknown client ids", () => {
+    expect(getTenantByClientId("missing-client")).toBeNull();
+  });
+
+  it("resolves tenant by id and slug", () => {
+    expect(getTenantById(DEFAULT_TENANT_ID)?.id).toBe(DEFAULT_TENANT_ID);
+    expect(getTenantBySlug("ys-ai-solutions-demo")?.id).toBe(DEFAULT_TENANT_ID);
+  });
+
+  it("creates and updates a tenant", () => {
+    const created = createTenant({ name: "Test Agency", slug: "test-agency", config: { primaryColor: "#ff0000" }, subscription: "trial" });
+    expect(created.id).toBeTruthy();
+    expect(created.name).toBe("Test Agency");
+    const updated = updateTenant(created.id, { status: "suspended" });
+    expect(updated?.status).toBe("suspended");
+    expect(listTenants().some((t) => t.id === created.id)).toBe(true);
+  });
+
+  it("returns tenant config for the demo tenant", () => {
+    const config = getTenantConfig(DEFAULT_TENANT_ID);
+    expect(config).not.toBeNull();
+    expect(config.primaryColor).toBeTruthy();
+    expect(config.accentColor).toBeTruthy();
+  });
+
+  it("returns null config for unknown client", () => {
+    expect(getTenantConfig("missing-client")).toBeNull();
+  });
+});
