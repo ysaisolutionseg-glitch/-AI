@@ -7,15 +7,11 @@
   "routes": [
     { "src": "/api/(.*)", "dest": "src/server.js" },
     { "src": "/admin(.*)", "dest": "public/admin$1.html" },
+    { "src": "/health", "dest": "src/server.js" },
+    { "src": "/ping", "dest": "src/server.js" },
     { "src": "/(.*)", "dest": "public/$1" }
   ],
   "env": {
     "NODE_ENV": "production"
-  },
-  "functions": {
-    "src/server.js": {
-      "memory": 1024,
-      "maxDuration": 10
-    }
   }
 }
