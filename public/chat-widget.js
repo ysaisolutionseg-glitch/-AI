@@ -173,6 +173,7 @@
         step: value.step || "intro",
         data: value.data && typeof value.data === "object" ? value.data : {},
         extractedData: value.extractedData && typeof value.extractedData === "object" ? value.extractedData : {},
+        greetingCount: Number.isFinite(Number(value.greetingCount)) ? Number(value.greetingCount) : 0,
       };
     }
 

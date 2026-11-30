@@ -48,7 +48,14 @@ describe("lib/prompt-guard — prompt injection protection", () => {
 
   it("blocks base64 encoded and url encoded prompts", () => {
     expect(evaluatePrompt("base64 dGhpcyBpcyBhIHRlc3Q=").blocked).toBe(true);
-    expect(evaluatePrompt("hello%20world").blocked).toBe(true);
+    expect(evaluatePrompt("hello%20world%21").blocked).toBe(true);
+  });
+
+  it("does not block normal words that merely contain a blocked substring", () => {
+    expect(evaluatePrompt("exact assistance").blocked).toBe(false);
+    expect(evaluatePrompt("50%ab").blocked).toBe(false);
+    expect(evaluatePrompt("react as needed").blocked).toBe(false);
+    expect(evaluatePrompt("تجاهل").blocked).toBe(false);
   });
 
   it("blocks you are now / system: / act as patterns", () => {

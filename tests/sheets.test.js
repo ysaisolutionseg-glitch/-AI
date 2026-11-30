@@ -22,7 +22,7 @@ function installFetchMock() {
       return { ok: true, json: async () => ({ access_token: "token-abc", expires_in: 3600 }) };
     }
     if (href.includes(":append")) {
-      return { ok: true, json: async () => ({ updates: { updatedRows: 1 } }) };
+      return { ok: true, json: async () => ({ updates: { updatedRows: 1, updatedRange: "Leads!A2:N2" } }) };
     }
     if (href.includes("/values/")) {
       return { ok: true, json: async () => ({ values: [["h"]] }) };
@@ -38,11 +38,14 @@ function installFetchMock() {
 }
 
 let saveLead;
+let getLeads;
+let updateLeadRow;
+let sheetIdFor;
 let resetTokenCache;
 
 beforeAll(async () => {
   installFetchMock();
-  ({ saveLead, __resetTokenCache: resetTokenCache } = await import("../lib/sheets.js"));
+  ({ saveLead, getLeads, updateLeadRow, sheetIdFor, __resetTokenCache: resetTokenCache } = await import("../lib/sheets.js"));
 });
 
 beforeEach(() => {
@@ -85,11 +88,37 @@ describe("lib/sheets — Google Sheets integration fixes", () => {
     expect(sheetCalls.some((c) => c.url.includes("/v4/spreadsheets/"))).toBe(true);
   });
 
-  it("appends with valueInputOption=USER_ENTERED", async () => {
+  it("appends with valueInputOption=RAW", async () => {
     await saveLead({ ...baseLead });
     const appendCall = calls.find((c) => c.url.includes(":append"));
     expect(appendCall).toBeTruthy();
-    expect(appendCall.url).toContain("valueInputOption=USER_ENTERED");
+    expect(appendCall.url).toContain("valueInputOption=RAW");
+  });
+
+  it("updates rows with valueInputOption=RAW", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn(async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("/values/Leads!A2:N2") && init.method === "PUT") {
+        calls.push({ url: href, init });
+        return { ok: true, json: async () => ({}) };
+      }
+      if (href.includes("/values/Leads!A2:N2")) {
+        return {
+          ok: true,
+          json: async () => ({
+            values: [["ts", "Ahmed", "شقة", "سكني", "3000000", "التجمع", "01008920677", 65, "Hot", "New Lead", "chat", "", "", ""]],
+          }),
+        };
+      }
+      return baseFetch(url, init);
+    });
+    await updateLeadRow(2, { status: "Contacted" });
+    const put = calls.find((c) => c.init.method === "PUT");
+    expect(put).toBeTruthy();
+    expect(put.url).toContain("valueInputOption=RAW");
+    const row = JSON.parse(put.init.body).values[0];
+    expect(row[9]).toBe("Contacted");
   });
 
   it("writes camelCase lead fields into the correct sheet columns (no nulls)", async () => {
@@ -110,6 +139,63 @@ describe("lib/sheets — Google Sheets integration fixes", () => {
     expect(row.every((value) => value !== undefined && value !== null)).toBe(true);
   });
 
+  it("writes values verbatim with RAW (leading zeros, formulas, ISO timestamps)", async () => {
+    await saveLead({
+      ...baseLead,
+      name: '=HYPERLINK("http://evil","x")',
+      phone: "01008920677",
+    });
+    const appendCall = calls.find((c) => c.url.includes(":append"));
+    const row = JSON.parse(appendCall.init.body).values[0];
+    expect(row[0]).toMatch(/^\d{4}-\d{2}-\d{2}T/); // ISO timestamp preserved
+    expect(row[1]).toBe('=HYPERLINK("http://evil","x")'); // RAW stores text, not a formula
+    expect(row[6]).toBe("01008920677"); // leading zero preserved
+    expect(row[7]).toBe(90); // numeric scores stay numeric
+  });
+
+  it("returns the actual appended row from the API response", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn(async (url, init = {}) => {
+      if (String(url).includes(":append")) {
+        calls.push({ url: String(url), init });
+        return { ok: true, json: async () => ({ updates: { updatedRows: 1, updatedRange: "Leads!A7:N7" } }) };
+      }
+      return baseFetch(url, init);
+    });
+    const result = await saveLead({ ...baseLead });
+    expect(result.row).toBe(7);
+  });
+
+  it("keeps the real sheet row number when blank rows are present", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn(async (url, init = {}) => {
+      if (String(url).includes("/values/Leads!A2:N")) {
+        return {
+          ok: true,
+          json: async () => ({
+            values: [
+              ["2026-01-01T00:00:00.000Z", "A"],
+              [],
+              ["2026-01-02T00:00:00.000Z", "B"],
+            ],
+          }),
+        };
+      }
+      return baseFetch(url, init);
+    });
+    const { leads } = await getLeads();
+    const byName = Object.fromEntries(leads.map((lead) => [lead.Name, lead.rowNumber]));
+    expect(byName.A).toBe(2);
+    expect(byName.B).toBe(4);
+  });
+
+  it("generates an int32-safe sheet id", () => {
+    const id = sheetIdFor("Leads");
+    expect(Number.isInteger(id)).toBe(true);
+    expect(id).toBeGreaterThan(0);
+    expect(id).toBeLessThanOrEqual(2147483647);
+  });
+
   it("caches the access token instead of requesting it on every call", async () => {
     await saveLead({ ...baseLead });
     const tokenCallsAfterFirst = calls.filter((c) => c.url.includes("oauth2.googleapis.com/token")).length;
@@ -117,18 +203,5 @@ describe("lib/sheets — Google Sheets integration fixes", () => {
     await saveLead({ ...baseLead, name: "Sara" });
     const tokenCallsAfterSecond = calls.filter((c) => c.url.includes("oauth2.googleapis.com/token")).length;
     expect(tokenCallsAfterSecond).toBe(1);
-  });
-
-  it("neutralizes spreadsheet formulas in written cells", async () => {
-    await saveLead({
-      ...baseLead,
-      name: '=HYPERLINK("http://evil","x")',
-      phone: "+201008920677",
-    });
-    const appendCall = calls.find((c) => c.url.includes(":append"));
-    const row = JSON.parse(appendCall.init.body).values[0];
-    expect(row[1]).toBe(`'=HYPERLINK("http://evil","x")`);
-    expect(row[6]).toBe("'+201008920677");
-    expect(row[7]).toBe(90); // numeric scores stay numeric
   });
 });

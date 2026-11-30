@@ -8,6 +8,10 @@ node_modules/
 *.key
 credentials.json
 
+# local data / runtime state (tests use DATA_DIR instead)
+data/*.json
+data/backups/
+
 # misc
 .DS_Store
 *.log

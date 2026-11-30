@@ -1,16 +1,58 @@
 // Embeddable chat widget loader — floating button + chat panel, Shadow DOM isolated.
 // Loads as a classic <script>; exposes window.YSAWidget.
+//
+// HTML and CSS are inlined so the widget works when served from a different
+// origin (Vercel static assets do not inherit the Express CORS middleware).
 
 (function (global) {
   "use strict";
 
-  var DEFAULT_BASE_URL = "https://ys-ai.vercel.app";
+  var DEFAULT_BASE_URL = "https://ys-ai-solutions.vercel.app";
   var DEFAULTS = {
     primaryColor: "#1a2332",
     accentColor: "#d4af37",
     greeting: "",
     position: "bottom-right",
   };
+
+  var WIDGET_HTML =
+    '<button class="w-fab" id="w-fab" type="button" aria-label="Open chat">💬</button>' +
+    '<div class="w-panel" id="w-panel" hidden>' +
+    '<div class="w-header">' +
+    '<div class="w-title" id="w-title">YS AI Solutions</div>' +
+    '<button class="w-close" id="w-close" type="button" aria-label="Close chat">×</button>' +
+    "</div>" +
+    '<div class="w-messages" id="w-messages"></div>' +
+    '<div class="w-quick" id="w-quick"></div>' +
+    '<div class="w-input">' +
+    '<input class="w-input-field" id="w-input" type="text" placeholder="اكتب رسالتك..." autocomplete="off" />' +
+    '<button class="w-send" id="w-send" type="button">➤</button>' +
+    "</div>" +
+    '<div class="w-powered">Powered by YS AI Solutions</div>' +
+    "</div>";
+
+  var WIDGET_CSS = [
+    ":host { --w-primary: #1a2332; --w-accent: #d4af37; --w-bg: #ffffff; --w-text: #1a2332; --w-muted: #5b6b82; --w-radius: 18px; --w-fab-size: 56px; }",
+    ".w-fab { position: absolute; bottom: 0; right: 0; width: var(--w-fab-size); height: var(--w-fab-size); border-radius: 50%; border: none; background: var(--w-primary); color: #ffffff; font-size: 24px; line-height: 1; cursor: pointer; box-shadow: 0 12px 30px rgba(10, 18, 35, 0.35); z-index: 2; }",
+    ".w-fab::after { content: \"\"; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 0 var(--w-accent); animation: w-pulse 2s infinite; }",
+    "@keyframes w-pulse { 70% { box-shadow: 0 0 0 18px rgba(212, 175, 55, 0); } 100% { box-shadow: 0 0 0 0 rgba(212, 175, 55, 0); } }",
+    ".w-panel { position: absolute; bottom: 76px; right: 0; width: min(400px, calc(100vw - 24px)); height: min(620px, calc(100vh - 110px)); background: var(--w-bg); color: var(--w-text); border-radius: var(--w-radius); box-shadow: 0 24px 70px rgba(10, 18, 35, 0.35); display: flex; flex-direction: column; overflow: hidden; z-index: 3; }",
+    ".w-header { padding: 14px 16px; background: var(--w-primary); color: #ffffff; display: flex; align-items: center; justify-content: space-between; gap: 10px; }",
+    ".w-title { font-size: 15px; font-weight: 800; }",
+    ".w-close { background: transparent; border: none; color: #ffffff; font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; }",
+    ".w-messages { flex: 1; overflow-y: auto; padding: 14px; background: #f8f9fa; display: flex; flex-direction: column; gap: 8px; }",
+    ".w-msg { max-width: 82%; padding: 10px 12px; border-radius: 14px; background: #ffffff; color: var(--w-text); font-size: 14px; line-height: 1.5; box-shadow: 0 2px 8px rgba(10, 18, 35, 0.08); white-space: pre-wrap; word-break: break-word; }",
+    ".w-msg.bot { align-self: flex-start; border-bottom-left-radius: 4px; }",
+    ".w-msg.user { align-self: flex-end; background: var(--w-primary); color: #ffffff; border-bottom-right-radius: 4px; }",
+    ".w-quick { padding: 8px 12px; display: flex; gap: 8px; flex-wrap: wrap; background: #ffffff; border-top: 1px solid #e6eaf2; }",
+    ".w-quick button { border: 1px solid var(--w-accent); color: var(--w-primary); background: #ffffff; border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }",
+    ".w-input { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e6eaf2; background: #ffffff; }",
+    ".w-input input { flex: 1; border: 1px solid #dbe2ea; border-radius: 999px; padding: 10px 14px; font-size: 14px; outline: none; font-family: inherit; }",
+    ".w-send { background: var(--w-accent); color: var(--w-primary); border: none; border-radius: 50%; width: 42px; height: 42px; cursor: pointer; font-size: 16px; }",
+    ".w-powered { text-align: center; font-size: 11px; color: var(--w-muted); padding: 6px; background: #ffffff; }",
+    ".w-pos-left .w-panel { left: 0; right: auto; }",
+    "@media (max-width: 520px) { :host { bottom: 0; right: 0; left: 0; top: 0; width: auto; height: auto; } .w-panel { bottom: 0; right: 0; left: 0; width: auto; height: calc(100vh - 0px); border-radius: 0; } }",
+  ].join("\n");
 
   function normalizeBaseUrl(value) {
     if (!value) return "";
@@ -40,6 +82,23 @@
 
   function greetingsSafe(value) {
     return String(value || "").replace(/"/g, "&quot;");
+  }
+
+  function buildLeadPayload(data, clientId) {
+    var lead = data && typeof data === "object" ? data : {};
+    return {
+      clientId: String(clientId || "demo"),
+      name: lead.name || "",
+      propertyType: lead.propertyType || "",
+      purpose: lead.purpose || null,
+      budget: lead.budget || null,
+      location: lead.location || null,
+      phone: lead.phone || "",
+    };
+  }
+
+  function hasRequiredLeadFields(data) {
+    return Boolean(data && data.name && data.phone && data.propertyType);
   }
 
   function getEmbedCode(botId, options) {
@@ -96,10 +155,6 @@
       document.body.appendChild(host);
     }
     var shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
-    shadow.innerHTML = "";
-
-    var style = document.createElement("style");
-    shadow.appendChild(style);
 
     var refs = {
       fab: null,
@@ -115,6 +170,7 @@
     var clientId = String(botId || "demo");
     var greeted = false;
     var destroyed = false;
+    var leadSubmitted = false;
 
     host.style.setProperty("--w-primary", primaryColor || DEFAULTS.primaryColor);
     host.style.setProperty("--w-accent", accentColor || DEFAULTS.accentColor);
@@ -156,6 +212,26 @@
       }
     }
 
+    function submitLead(data) {
+      var payload = buildLeadPayload(data, clientId);
+      return fetch(baseUrl + "/api/widget/lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error("lead save failed");
+          return res.json();
+        })
+        .then(function () {
+          addMessage("bot", "تم حفظ بياناتك ✅ هيتواصل معاك فريق المبيعات قريباً.");
+        })
+        .catch(function () {
+          leadSubmitted = false;
+          addMessage("bot", "تعذّر حفظ البيانات. جرّب تاني بعد شوية.");
+        });
+    }
+
     function sendMessage(text, quickReply) {
       var payload = {
         message: text,
@@ -182,9 +258,14 @@
           if (data && Array.isArray(data.quickReplies) && data.quickReplies.length) {
             renderQuickReplies(data.quickReplies);
           }
+          if (data && data.isComplete === true && !leadSubmitted && hasRequiredLeadFields(state.data)) {
+            leadSubmitted = true;
+            return submitLead(state.data);
+          }
+          return undefined;
         })
         .catch(function () {
-          addMessage("bot", "حاورنا معاك، خلينا نكمل.");
+          addMessage("bot", "حدث خطأ في الاتصال. جرّب تاني.");
         });
     }
 
@@ -232,34 +313,25 @@
       }
     }
 
-    var ready = Promise.all([
-      fetch(baseUrl + "/widget/widget.css")
-        .then(function (res) {
-          return res.text();
-        })
-        .then(function (css) {
-          style.textContent = css;
-        })
-        .catch(function () {}),
-      fetch(baseUrl + "/widget/widget.html")
-        .then(function (res) {
-          return res.text();
-        })
-        .then(function (html) {
-          if (destroyed) return;
-          shadow.innerHTML = html;
-          refs.fab = shadow.getElementById("w-fab");
-          refs.panel = shadow.getElementById("w-panel");
-          refs.closeBtn = shadow.getElementById("w-close");
-          refs.messagesEl = shadow.getElementById("w-messages");
-          refs.quickEl = shadow.getElementById("w-quick");
-          refs.inputEl = shadow.getElementById("w-input");
-          refs.sendBtn = shadow.getElementById("w-send");
-          refs.titleEl = shadow.getElementById("w-title");
-          wire();
-        })
-        .catch(function () {}),
-    ]);
+    function mount() {
+      if (destroyed) return;
+      // Inline HTML + CSS: no cross-origin fetch and no lost <style> node.
+      shadow.innerHTML = WIDGET_HTML;
+      var style = document.createElement("style");
+      style.textContent = WIDGET_CSS;
+      shadow.appendChild(style);
+      refs.fab = shadow.getElementById("w-fab");
+      refs.panel = shadow.getElementById("w-panel");
+      refs.closeBtn = shadow.getElementById("w-close");
+      refs.messagesEl = shadow.getElementById("w-messages");
+      refs.quickEl = shadow.getElementById("w-quick");
+      refs.inputEl = shadow.getElementById("w-input");
+      refs.sendBtn = shadow.getElementById("w-send");
+      refs.titleEl = shadow.getElementById("w-title");
+      wire();
+    }
+
+    var ready = Promise.resolve().then(mount);
 
     var autoOpenTimer = null;
     if (autoOpen) {
@@ -315,6 +387,9 @@
       createWidget: createWidget,
       initWidgetFromScript: initWidgetFromScript,
       resolveBaseUrl: resolveBaseUrl,
+      buildLeadPayload: buildLeadPayload,
+      hasRequiredLeadFields: hasRequiredLeadFields,
+      DEFAULT_BASE_URL: DEFAULT_BASE_URL,
     };
     if (bootScript) {
       initWidgetFromScript(bootScript);

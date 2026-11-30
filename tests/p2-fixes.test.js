@@ -75,7 +75,7 @@ describe("lib/conversation/engine — Arabic names, skip, and timeout", () => {
     expect(location.extracted.location).toBeNull();
   });
 
-  it("restarts the flow after five minutes of inactivity", async () => {
+  it("does not reset the flow after long inactivity (no 5-minute timeout)", async () => {
     const engine = createConversationEngine();
     const result = await engine.process({
       message: "Ahmed",
@@ -86,9 +86,26 @@ describe("lib/conversation/engine — Arabic names, skip, and timeout", () => {
         lastActivityAt: Date.now() - 6 * 60 * 1000,
       },
     });
-    expect(result.state.step).toBe("intro");
-    expect(result.reply).toContain("نبدأ");
-    expect(result.state.data.name).toBeUndefined();
+    expect(result.state.step).toBe("propertyType");
+    expect(result.extracted.name).toBe("Ahmed");
+    expect(result.state.data.name).toBe("Ahmed");
+  });
+
+  it("accepts Arabic locations as-is instead of mapping them to a default city", async () => {
+    const engine = createConversationEngine();
+    const cairo = await engine.process({
+      message: "القاهرة",
+      state: { step: "location", data: {}, extractedData: {} },
+    });
+    expect(cairo.extracted.location).toBe("القاهرة");
+    expect(cairo.state.step).toBe("phone");
+
+    const other = await engine.process({
+      message: "غير ذلك",
+      state: { step: "location", data: {}, extractedData: {} },
+    });
+    expect(other.extracted.location).toBe("غير ذلك");
+    expect(other.state.step).toBe("phone");
   });
 
   it("records lastActivityAt on every turn", async () => {

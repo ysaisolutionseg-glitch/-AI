@@ -1,6 +1,6 @@
 import "dotenv/config";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -208,17 +208,22 @@ app.use((req, res) => {
   res.status(404).json({ error: { code: "NOT_FOUND", message: "المسار مش موجود" } });
 });
 
-// Basic error handling middleware.
+// Basic error handling middleware. Internal messages are logged server-side
+// only; clients get a generic message so stack/database details never leak.
 // eslint-disable-next-line no-unused-vars
-app.use((err, req, res, next) => {
+export function errorHandler(err, req, res, next) {
   const status = err?.status || 500;
   if (status >= 500) {
     logError(err);
   }
+  const message =
+    status >= 500 ? "حدث خطأ داخلي. حاول مرة أخرى." : err?.message || "طلب غير صالح";
   res.status(status).json({
-    error: { code: status === 500 ? "INTERNAL_ERROR" : "BAD_REQUEST", message: err?.message || "حدث خطأ غير متوقع" },
+    error: { code: status === 500 ? "INTERNAL_ERROR" : "BAD_REQUEST", message },
   });
-});
+}
+
+app.use(errorHandler);
 
 export function start() {
   validateEnv();
@@ -238,6 +243,14 @@ export function start() {
   return server;
 }
 
-if (process.env.NODE_ENV !== "test") {
+// Vercel imports this module and uses the default export; only bind a port
+// when the file is executed directly (local dev / `node src/server.js`).
+export default app;
+
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectRun) {
   start();
 }

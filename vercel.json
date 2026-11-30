@@ -6,10 +6,22 @@
   ],
   "routes": [
     { "src": "/api/(.*)", "dest": "src/server.js" },
-    { "src": "/admin(.*)", "dest": "public/admin$1.html" },
     { "src": "/health", "dest": "src/server.js" },
     { "src": "/ping", "dest": "src/server.js" },
+    { "src": "/admin", "dest": "public/admin.html" },
+    { "src": "/widget/(.*)", "dest": "public/widget/$1" },
+    { "src": "/templates/(.*)", "dest": "public/templates/$1" },
+    { "src": "/", "dest": "public/index.html" },
     { "src": "/(.*)", "dest": "public/$1" }
+  ],
+  "headers": [
+    {
+      "source": "/widget/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
+      ]
+    }
   ],
   "env": {
     "NODE_ENV": "production"
