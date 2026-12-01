@@ -3,7 +3,7 @@
 import { getTenantConfig } from "../lib/tenant.js";
 import { validatePhone } from "../lib/phones.js";
 import { computeLeadScore } from "../lib/scoring.js";
-import { saveLead } from "../lib/sheets.js";
+import { saveLead } from "../lib/db-service.js";
 import { sendLeadWebhook } from "../lib/webhook.js";
 
 /**
@@ -15,23 +15,22 @@ import { sendLeadWebhook } from "../lib/webhook.js";
  */
 export async function widgetConfigHandler(req, res) {
   const clientId = String(req.params?.clientId || "");
-  const config = getTenantConfig(clientId);
-  if (!config) {
+  const tenantConfig = await getTenantConfig(clientId);
+  if (!tenantConfig) {
     return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
   }
   return res.json({
-    clientId: config.clientId,
-    tenantId: config.tenantId,
-    name: config.name,
-    primaryColor: config.primaryColor,
-    accentColor: config.accentColor,
-    greeting: config.greeting,
-    logo: config.logo,
-    phone: config.phone,
-    email: config.email,
-    googleSheetId: config.googleSheetId,
-    status: config.status,
-    subscription: config.subscription,
+    clientId: tenantConfig.clientId,
+    tenantId: tenantConfig.tenantId,
+    name: tenantConfig.name,
+    primaryColor: tenantConfig.primaryColor,
+    accentColor: tenantConfig.accentColor,
+    greeting: tenantConfig.greeting,
+    logo: tenantConfig.logo,
+    phone: tenantConfig.phone,
+    email: tenantConfig.email,
+    status: tenantConfig.status,
+    subscription: tenantConfig.subscription,
   });
 }
 
@@ -58,6 +57,11 @@ export async function widgetLeadHandler(req, res) {
     });
   }
 
+  const tenantConfig = await getTenantConfig(clientId);
+  if (!tenantConfig) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+
   const scoreResult = computeLeadScore({
     budget: lead.budget,
     location: lead.location,
@@ -78,11 +82,12 @@ export async function widgetLeadHandler(req, res) {
     status: "New Lead",
     source: "widget",
     clientId,
+    tenantId: tenantConfig.tenantId,
   };
 
   const saved = await saveLead({ ...savedLead, Timestamp: new Date().toISOString() });
 
-  const tenant = getTenantConfig(clientId);
+  const tenant = tenantConfig;
   const webhookResult = tenant?.webhookUrl
     ? await sendLeadWebhook({ webhookUrl: tenant.webhookUrl, webhookSecret: tenant.webhookSecret, event: "lead.created", lead: savedLead, tenant })
     : { success: true, skipped: true };

@@ -1,11 +1,11 @@
-// Phase 3 real lead capture handler — validation + scoring + Google Sheets save.
+// Phase 3 real lead capture handler — validation + scoring + database save.
 
 import { validatePhone } from "../lib/phones.js";
 import { computeLeadScore } from "../lib/scoring.js";
-import { saveLead } from "../lib/sheets.js";
+import { saveLead } from "../lib/db-service.js";
 
 /**
- * Lead handler — validation, scoring, Google Sheets save.
+ * Lead handler — validation, scoring, database save.
  *
  * @param {object} req
  * @param {object} res

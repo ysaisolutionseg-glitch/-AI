@@ -27,7 +27,7 @@ export async function chatHandler(req, res) {
   }
   const adapter = createAiAdapter();
   const clientId = String(req.body?.clientId || "");
-  const tenantConfig = clientId ? getTenantConfig(clientId) : null;
+  const tenantConfig = clientId ? await getTenantConfig(clientId) : null;
   const aiResult = await adapter.generateReply({ message, quickReply, state, systemPrompt: SYSTEM_PROMPT, tenantConfig });
   return res.json({
     reply: aiResult.reply,

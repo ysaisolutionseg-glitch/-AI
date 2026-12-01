@@ -1,0 +1,77 @@
+// Shared database-service mock for HTTP/server tests.
+//
+// The real lib/db-service.js transparently switches between PostgreSQL and the
+// in-memory store. Unit tests replace it with this in-memory implementation so
+// routes exercise real request/response behavior without a database.
+//
+// Usage:
+//   vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
+
+import { vi } from "vitest";
+import * as memory from "../../lib/memory-store.js";
+
+export const saveLead = vi.fn(async (lead) => {
+  const saved = memory.saveLead(lead);
+  const { lead: stored } = await memory.getLead(saved.id);
+  return { ...saved, lead: stored };
+});
+
+export const getLeads = vi.fn(async (filters = {}) => memory.getLeads(filters));
+
+export const getLead = vi.fn(async (id) => memory.getLead(id));
+
+export const updateLead = vi.fn(async (id, updates = {}) => memory.updateLead(id, updates));
+
+export const deleteLead = vi.fn(async (id) => memory.deleteLead(id));
+
+export const saveConversation = vi.fn(async (leadId, tenantId, role, message) =>
+  memory.saveConversation(leadId, tenantId, role, message),
+);
+
+export const getConversations = vi.fn(async (leadId) => memory.getConversations(leadId));
+
+export const getTenantById = vi.fn(async (id) => memory.getTenantById(id));
+
+export const getTenantBySlug = vi.fn(async (slug) => memory.getTenantBySlug(slug));
+
+export const getTenantByClientId = vi.fn(async (clientId) => memory.getTenantByClientId(clientId));
+
+export const listTenants = vi.fn(async () => memory.listTenants());
+
+export const createTenant = vi.fn(async (tenant) => memory.createTenant(tenant));
+
+export const updateTenant = vi.fn(async (id, patch) => memory.updateTenant(id, patch));
+
+export const getTenantConfig = vi.fn(async (clientId) => {
+  const tenant = memory.getTenantByClientId(clientId);
+  if (!tenant || tenant.status !== "active") return null;
+  return {
+    clientId: tenant.id,
+    tenantId: tenant.id,
+    name: tenant.name,
+    primaryColor: tenant.config?.primaryColor || "#1a2332",
+    accentColor: tenant.config?.accentColor || "#d4af37",
+    greeting: tenant.config?.greeting || "",
+    logo: tenant.config?.logo || "",
+    phone: tenant.config?.phone || "",
+    email: tenant.config?.email || "",
+    googleSheetId: tenant.config?.googleSheetId || "",
+    webhookUrl: tenant.config?.webhookUrl || "",
+    webhookSecret: tenant.config?.webhookSecret || "",
+    status: tenant.status,
+    subscription: tenant.subscription,
+  };
+});
+
+export const getAnalytics = vi.fn(async (tenantId, days = 7) => memory.getAnalytics(tenantId, days));
+
+export const countLeadsToday = vi.fn(async () => memory.countLeadsToday());
+
+export const exportSnapshot = vi.fn(async () => memory.exportSnapshot());
+
+export const restoreSnapshot = vi.fn(async (snapshot) => memory.restoreSnapshot(snapshot));
+
+export function resetMockDb() {
+  memory.resetMemoryStore();
+  vi.clearAllMocks();
+}

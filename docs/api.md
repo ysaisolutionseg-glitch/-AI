@@ -42,7 +42,7 @@ Same as `/api/lead` + client tracking. Body includes `clientId`.
 
 ### GET /api/widget/:clientId
 
-Returns tenant config: `{ clientId, tenantId, name, primaryColor, accentColor, greeting, logo, phone, email, googleSheetId, status, subscription }`. Errors: `404 TENANT_NOT_FOUND`.
+Returns tenant config: `{ clientId, tenantId, name, primaryColor, accentColor, greeting, logo, phone, email, status, subscription }`. Only active tenants are returned. Errors: `404 TENANT_NOT_FOUND`.
 
 ## Leads Admin (protected)
 

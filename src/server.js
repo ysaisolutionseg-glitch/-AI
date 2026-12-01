@@ -9,13 +9,15 @@ import { config, validateEnv } from "../lib/config.js";
 import { chatHandler } from "../api/chat.js";
 import { leadHandler } from "../api/lead.js";
 import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
-import { getLeads, getLead, updateLeadRow } from "../lib/sheets.js";
 import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie, verifyAdminPassword } from "../lib/admin.js";
 import { securityMiddleware, isOriginAllowed } from "../lib/security.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
-import { getHealth, getPing, logError, logSlowRequest } from "../lib/monitoring.js";
+import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
+import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
+import { run as runDatabaseMigration } from "../lib/migrate.js";
+import { getLeads, getLead, updateLead, listTenants } from "../lib/db-service.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 
@@ -94,8 +96,17 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get("/health", (req, res) => {
-  return res.json(getHealth());
+app.get("/health", async (req, res) => {
+  const database = await testConnection();
+  const tenants = (await listTenants())?.length || 0;
+  return res.json({
+    status: "ok",
+    database: database?.connected ? "connected" : "disconnected",
+    tenants,
+    uptime: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+    version: process.env.npm_package_version || "0.0.0",
+  });
 });
 
 app.get("/ping", (req, res) => {
@@ -144,7 +155,6 @@ app.get("/api/analytics", leadsRateLimit, requireAdmin, async (req, res) => {
   const topLocations = getTopLocations(leads, 5);
   return res.json({ leads, count, analytics: { bySource, byDay, funnel, topLocations } });
 });
-
 app.get("/api/widget/:clientId", (req, res) => {
   return widgetConfigHandler(req, res);
 });
@@ -167,33 +177,33 @@ app.post("/api/admin/logout", (req, res) => {
 });
 
 app.patch("/api/leads/:row", requireAdmin, async (req, res) => {
-  const rowNumber = Number(req.params.row);
+  const leadId = String(req.params.row);
   const { status, notes } = req.body || {};
-  const result = await updateLeadRow(rowNumber, { status, notes });
+  const result = await updateLead(leadId, { status, notes });
   return res.json({ success: true, lead: result.lead });
 });
 
 app.delete("/api/leads/:row", requireAdmin, async (req, res) => {
-  const rowNumber = Number(req.params.row);
-  const result = await updateLeadRow(rowNumber, { status: "Deleted" });
+  const leadId = String(req.params.row);
+  const result = await updateLead(leadId, { status: "Deleted" });
   return res.json({ success: true, lead: result.lead });
 });
 
 app.get("/api/leads/:row", requireAdmin, async (req, res) => {
-  const rowNumber = Number(req.params.row);
-  const { lead } = await getLead(rowNumber);
+  const leadId = String(req.params.row);
+  const { lead } = await getLead(leadId);
   return res.json({ lead });
 });
 
 app.post("/api/admin/backup", requireAdmin, async (req, res) => {
-  const result = createBackup();
+  const result = await createBackup();
   return res.json({ ok: true, ...result });
 });
 
 app.post("/api/admin/restore", requireAdmin, async (req, res) => {
   try {
     const filePath = resolveBackupFilePath(req.body?.filePath);
-    const result = restoreBackup({ filePath });
+    const result = await restoreBackup({ filePath });
     return res.json({ ok: true, ...result });
   } catch (err) {
     return res.status(400).json({
@@ -225,7 +235,10 @@ export function errorHandler(err, req, res, next) {
 
 app.use(errorHandler);
 
-export function start() {
+export async function start() {
+  // Auto-migration runs before the listener; when DATABASE_URL is missing it is
+  // skipped and the in-memory fallback store takes over.
+  await runDatabaseMigration();
   validateEnv();
   const server = app.listen(config.port, () => {
     console.log(`YS AI Solutions server listening on port ${config.port}`);
@@ -252,5 +265,8 @@ const isDirectRun =
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (isDirectRun) {
-  start();
+  start().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
 }

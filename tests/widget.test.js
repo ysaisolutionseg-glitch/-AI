@@ -1,15 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
-vi.mock("../lib/sheets.js", () => ({
-  saveLead: vi.fn(async () => ({ success: true, row: 2 })),
-  getLeads: vi.fn(async () => ({ leads: [], count: 0 })),
-  getLead: vi.fn(async () => ({ lead: null })),
-  updateLeadRow: vi.fn(async () => ({ success: true, lead: {} })),
-  updateLeadStatus: vi.fn(async () => ({ success: true })),
-  appendConversation: vi.fn(async () => ({ success: true })),
-  LEADS_SHEET: "Leads",
-  CONVERSATIONS_SHEET: "Conversations",
-}));
+vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
 import { loadEmbed } from "./helpers/load-embed.js";
@@ -88,8 +79,8 @@ describe("Phase 6 embeddable widget API", () => {
     expect(code).toContain("data-accent-color=\"#abcdef\"");
   });
 
-  it("resolves tenant config through lib/tenant", () => {
-    const config = getTenantConfig("demo");
+  it("resolves tenant config through lib/tenant", async () => {
+    const config = await getTenantConfig("demo");
     expect(config).not.toBeNull();
     expect(config.clientId).toBe("demo");
   });

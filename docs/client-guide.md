@@ -69,11 +69,9 @@ Server: `http://localhost:3000` — health: `GET /health` — ping: `GET /ping`.
 | `PORT` | Server port (default 3000) |
 | `NODE_ENV` | development / production / test |
 | `APP_URL` | Public app URL |
-| `ADMIN_PASSWORD` | Admin login password (default `admin`) |
-| `ADMIN_SESSION_SECRET` | HMAC session secret (dev default: insecure) |
-| `GOOGLE_SHEETS_CLIENT_EMAIL` / `GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL` | Service account email |
-| `GOOGLE_SHEETS_PRIVATE_KEY` / `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key |
-| `GOOGLE_SHEETS_ID` | Spreadsheet ID |
+| `ADMIN_PASSWORD` | Admin login password (required in production) |
+| `ADMIN_SESSION_SECRET` | HMAC session secret (required in production) |
+| `DATABASE_URL` | Neon PostgreSQL pooled connection string |
 | `LLM_PROVIDER` / `AI_PROVIDER` | `mock` or `openai` |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | OpenAI-compatible config |
 | `CHAT_RATE_LIMIT_MAX` / `CHAT_RATE_LIMIT_WINDOW_MS` | Chat rate limit (default 30 / 1h) |
@@ -86,11 +84,11 @@ Server: `http://localhost:3000` — health: `GET /health` — ping: `GET /ping`.
 
 `vercel.json` configures: `@vercel/node` for `src/server.js`, `@vercel/static` for `public/**`, routes for `/api`, `/admin`, static; env `NODE_ENV=production`; function memory 1024 / maxDuration 10.
 
-Post-deployment checklist: health 200, widget loads on external site, admin dashboard accessible, Sheets connected (or fallback), rate limiting active, HTTPS enforced.
+Post-deployment checklist: health 200, widget loads on external site, admin dashboard accessible, database connected, rate limiting active, HTTPS enforced.
 
-## 8. Google Sheets Setup
+## 8. Database Setup (Neon PostgreSQL)
 
-Create a Google Cloud service account with Sheets API enabled and share the spreadsheet with the service account email. Leads sheet columns: Timestamp, Name, PropertyType, Purpose, Budget, Location, Phone, Score, Classification, Status, Source, Transcript, Summary.
+Set `DATABASE_URL` to your Neon pooled connection string. On startup the app runs the schema migration automatically (`CREATE TABLE IF NOT EXISTS` + indexes + the default `demo` tenant) and logs `Database migration completed successfully`. Without `DATABASE_URL` it falls back to an in-memory store for development.
 
 ## 9. Embedding the Widget
 
@@ -102,16 +100,16 @@ Options: `data-primary-color`, `data-accent-color`, `data-greeting`, `data-posit
 
 ## 10. Multi-Tenant Setup
 
-Tenants stored in `data/tenants.json`; default tenant `YS AI Solutions Demo`. Config per tenant: primaryColor, accentColor, greeting, logo, phone, email, googleSheetId, webhookUrl, webhookSecret.
+Tenants are stored in PostgreSQL; the default tenant is `demo` (`ys-demo`). Config per tenant: primaryColor, accentColor, greeting, logo, phone, email, webhookUrl, webhookSecret. Only active tenants are served publicly.
 
 ## 11. Webhook Integration
 
-`POST /api/widget/lead` fires webhook `{ event: 'lead.created', lead, tenant }` to tenant webhook URL with HMAC-SHA256 signature, 3 retries with exponential backoff, 10s timeout; failures logged to `data/webhook-errors.json`.
+`POST /api/widget/lead` fires webhook `{ event: 'lead.created', lead, tenant }` to tenant webhook URL with HMAC-SHA256 signature, 3 retries with exponential backoff, a 5s timeout; only public `https://` targets are allowed (loopback and private ranges are blocked). Failures are logged to `data/webhook-errors.json`.
 
 ## 12. Security
 
 - helmet: CSP (self + Google Fonts + Botpress), COEP off, HSTS in production, nosniff, noSniff, dnsPrefetchControl.
-- CORS: localhost:3000, `*.vercel.app`, `ALLOWED_ORIGINS`.
+- CORS: localhost, the configured `APP_URL`, and explicit `ALLOWED_ORIGINS`.
 - Sanitization: HTML strip, field limits (name 50, location 100, propertyType 50, purpose 50, status 50, message 1000), phone sanitize, 400 SANITIZATION_FAILED.
 - Prompt injection guard: blocks ignore/system/act-as/base64/URL-encoded patterns; friendly Arabic reply + log.
 - Rate limits: chat 30/hr, lead 5/hr, leads 60/min, admin login 5/min; 429 Arabic message.

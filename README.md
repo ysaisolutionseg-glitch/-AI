@@ -14,7 +14,7 @@ dashboard manages the pipeline.
 - AI conversation engine (mock provider in dev, OpenAI-compatible in production).
 - Lead validation: Egyptian phone normalization + Arabic budget parsing.
 - Lead scoring: Hot / Warm / Cold / Unqualified.
-- Google Sheets persistence (Leads + Conversations) via REST API v4.
+- PostgreSQL (Neon) persistence for leads, conversations, and tenants via `pg`.
 - Admin auth (HMAC session cookie) + rate limiting.
 - Admin dashboard: stats, filters, sorting, pagination, lead detail, status updates, CSV export.
 - Embeddable chat widget (Shadow DOM, customizable colors/greeting, auto-open, mobile full-screen).
@@ -23,7 +23,7 @@ dashboard manages the pipeline.
 - Landing page template (RTL Arabic, hero, property highlights, embedded widget, contact form fallback).
 - Analytics (source breakdown, daily counts, funnel, top locations).
 - Monitoring (health, ping, error log, slow request log, daily summary).
-- Backup (ZIP of local data JSON, restore, sheets CSV backup).
+- Backup (ZIP snapshot of PostgreSQL, restore; local JSON files when no database).
 - Security hardening (helmet, CSP, CORS allowlist, sanitization, prompt injection guard, rate limits).
 
 ## 3. Tech Stack
@@ -32,7 +32,7 @@ dashboard manages the pipeline.
 - Express 5
 - helmet, cors, cookie-parser, express-rate-limit, dotenv
 - Vitest (testing)
-- Google Sheets REST API v4 (via fetch)
+- Neon PostgreSQL (`pg`) with an in-memory fallback for local runs without a database
 
 ## 4. Architecture
 
@@ -45,7 +45,7 @@ API (api/chat.js, api/lead.js, api/widget.js)
         ▼
 lib (ai, conversation, phones, budget, scoring, sanitize, prompt-guard, security,
     tenant, webhook, monitoring, backup, analytics)
-        │  save → Google Sheets / Local JSON
+        │  save → PostgreSQL (Neon) / in-memory fallback
         ▼
 Admin Dashboard (public/admin.html) ← GET /api/leads, PATCH /api/leads/:row, POST /api/admin/*
 ```
@@ -67,11 +67,9 @@ Server: `http://localhost:3000` — health: `GET /health` — ping: `GET /ping`.
 | `PORT` | Server port (default 3000) |
 | `NODE_ENV` | development / production / test |
 | `APP_URL` | Public app URL |
-| `ADMIN_PASSWORD` | Admin login password (default `admin`) |
-| `ADMIN_SESSION_SECRET` | HMAC session secret (dev default: insecure) |
-| `GOOGLE_SHEETS_CLIENT_EMAIL` / `GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL` | Service account email |
-| `GOOGLE_SHEETS_PRIVATE_KEY` / `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key |
-| `GOOGLE_SHEETS_ID` | Spreadsheet ID |
+| `ADMIN_PASSWORD` | Admin login password (required in production) |
+| `ADMIN_SESSION_SECRET` | HMAC session secret (required in production) |
+| `DATABASE_URL` | Neon PostgreSQL pooled connection string (`postgresql://user:pass@host/dbname`) |
 | `LLM_PROVIDER` / `AI_PROVIDER` | `mock` or `openai` |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | OpenAI-compatible config |
 | `CHAT_RATE_LIMIT_MAX` / `CHAT_RATE_LIMIT_WINDOW_MS` | Chat rate limit (default 30 / 1h) |
@@ -86,13 +84,25 @@ Server: `http://localhost:3000` — health: `GET /health` — ping: `GET /ping`.
 routes for `/api`, `/admin`, static; env `NODE_ENV=production`; function memory 1024 / maxDuration 10.
 
 Post-deployment checklist: health 200, widget loads on external site, admin dashboard accessible,
-Sheets connected (or fallback), rate limiting active, HTTPS enforced.
+database connected, rate limiting active, HTTPS enforced.
 
-## 8. Google Sheets Setup
+## 8. Database Setup (Neon PostgreSQL)
 
-Create a Google Cloud service account with Sheets API enabled and share the spreadsheet with the
-service account email. Leads sheet columns: Timestamp, Name, PropertyType, Purpose, Budget, Location,
-Phone, Score, Classification, Status, Source, Transcript, Summary.
+The app auto-migrates on startup: `lib/migrate.js` runs `CREATE TABLE IF NOT EXISTS` for `tenants`,
+`leads`, and `conversations`, creates indexes, and seeds the `demo` / `ys-demo` tenant. When
+`DATABASE_URL` is not set it logs a warning and uses the in-memory fallback store (development only).
+
+1. Create a Neon project and copy the **pooled** connection string.
+2. Put it in `.env` as `DATABASE_URL` (never commit `.env`).
+3. On Vercel, add `DATABASE_URL`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` for Production and Preview.
+4. Start the app once to apply the migration; `GET /health` reports `database: "connected"`.
+
+You can also apply the schema manually: `psql "$DATABASE_URL" -f lib/schema.sql`.
+
+## 9. Google Sheets Setup (retired)
+
+Google Sheets persistence was replaced by PostgreSQL in this release. The `GOOGLE_*` environment
+variables are no longer read.
 
 ## 9. Embedding the Widget
 
@@ -105,19 +115,21 @@ Options: `data-primary-color`, `data-accent-color`, `data-greeting`, `data-posit
 
 ## 10. Multi-Tenant Setup
 
-Tenants stored in `data/tenants.json`; default tenant `YS AI Solutions Demo`. Config per tenant:
-primaryColor, accentColor, greeting, logo, phone, email, googleSheetId, webhookUrl, webhookSecret.
+Tenants are stored in the `tenants` table; the default tenant is `demo` (`ys-demo`). Config per tenant:
+primaryColor, accentColor, greeting, logo, phone, email, webhookUrl, webhookSecret. Only tenants with
+`status = 'active'` are served by the public widget API.
 
 ## 11. Webhook Integration
 
 `POST /api/widget/lead` fires webhook `{ event: 'lead.created', lead, tenant }` to tenant webhook URL
-with HMAC-SHA256 signature, 3 retries with exponential backoff, 10s timeout; failures logged to
-`data/webhook-errors.json`.
+with HMAC-SHA256 signature, 3 retries with exponential backoff, 5s timeout. Webhook targets must be
+public `https://` URLs: loopback, private ranges (`10.*`, `127.*`, `192.168.*`, `172.16–31.*`,
+`169.254.*`) and non-https schemes are rejected. Failures are logged to `data/webhook-errors.json`.
 
 ## 12. Security
 
 - helmet: CSP (self + Google Fonts + Botpress), COEP off, HSTS in production, nosniff, noSniff, dnsPrefetchControl.
-- CORS: localhost:3000, `*.vercel.app`, `ALLOWED_ORIGINS`.
+- CORS: localhost, the configured `APP_URL`, and explicit `ALLOWED_ORIGINS` (no wildcard `*.vercel.app`).
 - Sanitization: HTML strip, field limits (name 50, location 100, propertyType 50, purpose 50, status 50, message 1000), phone sanitize, 400 SANITIZATION_FAILED.
 - Prompt injection guard: blocks ignore/system/act-as/base64/URL-encoded patterns; friendly Arabic reply + log.
 - Rate limits: chat 30/hr, lead 5/hr, leads 60/min, admin login 5/min; 429 Arabic message.
@@ -125,7 +137,7 @@ with HMAC-SHA256 signature, 3 retries with exponential backoff, 10s timeout; fai
 ## 13. Troubleshooting
 
 - AI provider not configured → mock used.
-- Sheets not configured → fallback.
+- `DATABASE_URL` not set → in-memory fallback (data is lost on restart).
 - Admin lockout → reset `ADMIN_PASSWORD`.
 
 ## 14–16. Contributing / License / Contact

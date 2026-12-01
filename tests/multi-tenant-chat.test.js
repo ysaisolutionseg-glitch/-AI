@@ -1,15 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
-vi.mock("../lib/sheets.js", () => ({
-  saveLead: vi.fn(async () => ({ success: true, row: 2 })),
-  getLeads: vi.fn(async () => ({ leads: [], count: 0 })),
-  getLead: vi.fn(async () => ({ lead: null })),
-  updateLeadRow: vi.fn(async () => ({ success: true, lead: {} })),
-  updateLeadStatus: vi.fn(async () => ({ success: true })),
-  appendConversation: vi.fn(async () => ({ success: true })),
-  LEADS_SHEET: "Leads",
-  CONVERSATIONS_SHEET: "Conversations",
-}));
+vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
 import { createTenant } from "../lib/tenant.js";
@@ -44,7 +35,7 @@ describe("Phase 6 multi-tenant chat", () => {
   });
 
   it("applies custom greeting from created tenant", async () => {
-    const tenant = createTenant({
+    const tenant = await createTenant({
       name: "Custom Agency",
       slug: "custom-agency-phase6",
       config: { greeting: "مرحباً في وكالة العقار!" },

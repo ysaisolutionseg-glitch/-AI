@@ -14,6 +14,22 @@ fs.mkdirSync(dataDir, { recursive: true });
 process.env.DATA_DIR = dataDir;
 process.env.NODE_ENV = "test";
 
+// Never let dotenv/config pick up the developer's real .env during tests.
+process.env.DOTENV_CONFIG_PATH = path.join(dataDir, "no.env");
+
+// Deterministic admin credentials for tests. Production has no defaults.
+process.env.ADMIN_PASSWORD = "admin";
+process.env.ADMIN_SESSION_SECRET = "test-session-secret-with-enough-entropy";
+
+// Unit tests run against the in-memory fallback store. To exercise the real
+// Neon integration test, provide YSP_TEST_DATABASE_URL instead of DATABASE_URL
+// so no unit test accidentally talks to production.
+if (process.env.YSP_TEST_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.YSP_TEST_DATABASE_URL;
+} else {
+  delete process.env.DATABASE_URL;
+}
+
 process.on("exit", () => {
   try {
     fs.rmSync(dataDir, { recursive: true, force: true });

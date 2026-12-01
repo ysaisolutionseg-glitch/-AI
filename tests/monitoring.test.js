@@ -6,22 +6,24 @@ describe("lib/monitoring — health, errors, slow requests", () => {
     expect(getPing()).toBe("pong");
   });
 
-  it("returns ok health payload", () => {
-    const health = getHealth();
+  it("returns ok health payload with database status", async () => {
+    const health = await getHealth();
     expect(health.status).toBe("ok");
     expect(typeof health.uptime).toBe("number");
     expect(typeof health.timestamp).toBe("string");
     expect(typeof health.version).toBe("string");
-    expect(["connected", "fallback"]).toContain(health.sheets);
+    expect(["connected", "disconnected"]).toContain(health.database);
+    expect(health.database).toBe("disconnected");
     expect(typeof health.tenants).toBe("number");
   });
 
-  it("logs errors to the error log file", () => {
+  it("logs errors to the error log file", async () => {
     logError(new Error("Phase 6 monitoring test error"));
-    const summary = getDailySummary();
+    const summary = await getDailySummary();
     expect(summary).toHaveProperty("date");
     expect(summary).toHaveProperty("errorsToday");
     expect(summary).toHaveProperty("slowRequestsToday");
+    expect(summary.errorsToday).toBeGreaterThanOrEqual(1);
   });
 
   it("logs slow requests above one second only", () => {
@@ -29,8 +31,8 @@ describe("lib/monitoring — health, errors, slow requests", () => {
     expect(() => logSlowRequest({ path: "/api/chat", method: "POST", durationMs: 100 })).not.toThrow();
   });
 
-  it("returns a daily summary object", () => {
-    const summary = getDailySummary();
+  it("returns a daily summary object", async () => {
+    const summary = await getDailySummary();
     expect(summary).toHaveProperty("date");
     expect(typeof summary.leadsToday).toBe("number");
     expect(typeof summary.errorsToday).toBe("number");

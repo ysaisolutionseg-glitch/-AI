@@ -1,29 +1,21 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
-vi.mock("../lib/sheets.js", () => ({
-  saveLead: vi.fn(async () => ({ success: true, row: 2 })),
-  getLeads: vi.fn(async () => ({
-    leads: [
-      { rowNumber: 3, Timestamp: "2026-11-29T10:00:00.000Z", Name: "Ahmed", Phone: "01008920677", PropertyType: "شقة", Purpose: "سكني", Budget: 3000000, Location: "التجمع الخامس", Score: 90, Classification: "Hot", Status: "New Lead" },
-      { rowNumber: 2, Timestamp: "2026-11-28T10:00:00.000Z", Name: "Sara", Phone: "01011122233", PropertyType: "فيلا", Purpose: "استثماري", Budget: 5000000, Location: "الشيخ زايد", Score: 70, Classification: "Warm", Status: "Contacted" },
-    ],
-    count: 2,
-  })),
-  getLead: vi.fn(async () => ({ lead: null })),
-  updateLeadRow: vi.fn(async () => ({ success: true, lead: {} })),
-  updateLeadStatus: vi.fn(async () => ({ success: true })),
-  appendConversation: vi.fn(async () => ({ success: true })),
-  LEADS_SHEET: "Leads",
-  CONVERSATIONS_SHEET: "Conversations",
-}));
+vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
+import { getLeads } from "../lib/db-service.js";
+
+const sampleLeads = [
+  { rowNumber: 3, Timestamp: "2026-11-29T10:00:00.000Z", Name: "Ahmed", Phone: "01008920677", PropertyType: "شقة", Purpose: "سكني", Budget: 3000000, Location: "التجمع الخامس", Score: 90, Classification: "Hot", Status: "New Lead" },
+  { rowNumber: 2, Timestamp: "2026-11-28T10:00:00.000Z", Name: "Sara", Phone: "01011122233", PropertyType: "فيلا", Purpose: "استثماري", Budget: 5000000, Location: "الشيخ زايد", Score: 70, Classification: "Warm", Status: "Contacted" },
+];
 
 let server;
 let baseUrl;
 
 beforeAll(async () => {
+  getLeads.mockResolvedValue({ leads: sampleLeads, count: sampleLeads.length });
   server = app.listen(0);
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;

@@ -1,0 +1,70 @@
+-- YS AI Solutions — Neon PostgreSQL schema.
+-- Run with: psql "$DATABASE_URL" -f lib/schema.sql
+-- or:      npm run db:init
+
+CREATE TABLE IF NOT EXISTS tenants (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  slug          TEXT NOT NULL UNIQUE,
+  config        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status        TEXT NOT NULL DEFAULT 'active',
+  subscription  TEXT NOT NULL DEFAULT 'trial',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS leads (
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id         TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name              TEXT NOT NULL,
+  property_type     TEXT,
+  purpose           TEXT,
+  budget_min        NUMERIC,
+  budget_max        NUMERIC,
+  budget_currency   TEXT DEFAULT 'EGP',
+  location          TEXT,
+  phone             TEXT NOT NULL,
+  score             INTEGER DEFAULT 0,
+  classification    TEXT DEFAULT 'Unqualified',
+  status            TEXT DEFAULT 'New Lead',
+  source            TEXT DEFAULT 'chat',
+  utm_source        TEXT,
+  utm_campaign      TEXT,
+  transcript        JSONB,
+  summary           TEXT,
+  notes             TEXT,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  lead_id     UUID REFERENCES leads(id) ON DELETE CASCADE,
+  tenant_id   TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  role        TEXT NOT NULL,
+  message     TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_leads_tenant_id ON leads (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads (created_at);
+CREATE INDEX IF NOT EXISTS idx_leads_classification ON leads (classification);
+CREATE INDEX IF NOT EXISTS idx_leads_status ON leads (status);
+CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads (phone);
+CREATE INDEX IF NOT EXISTS idx_leads_location ON leads (location);
+CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations (lead_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_tenant_id ON conversations (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_created_at ON conversations (created_at);
+
+-- Default demo tenant. id "demo" is also the widget client id, so it must stay
+-- stable across environments.
+INSERT INTO tenants (id, name, slug, config, status, subscription)
+VALUES (
+  'demo',
+  'YS AI Solutions Demo',
+  'ys-demo',
+  '{"primaryColor":"#1a2332","accentColor":"#d4af37","greeting":"","logo":"","phone":"","email":"","webhookUrl":"","webhookSecret":""}'::jsonb,
+  'active',
+  'trial'
+)
+ON CONFLICT (id) DO NOTHING;

@@ -1,17 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
-vi.mock("../lib/sheets.js", () => ({
-  saveLead: vi.fn(async () => ({ success: true, row: 2 })),
-  getLeads: vi.fn(async () => ({ leads: [], count: 0 })),
-  getLead: vi.fn(async () => ({ lead: null })),
-  updateLeadStatus: vi.fn(async () => ({ success: true })),
-  appendConversation: vi.fn(async () => ({ success: true })),
-  LEADS_SHEET: "Leads",
-  CONVERSATIONS_SHEET: "Conversations",
-}));
+vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
-import { getLeads } from "../lib/sheets.js";
+import { getLeads } from "../lib/db-service.js";
 import { createSessionToken } from "../lib/admin.js";
 
 let server;
@@ -39,7 +31,8 @@ describe("YS AI Solutions Phase 3 server", () => {
     expect(body).toHaveProperty("uptime");
     expect(body).toHaveProperty("timestamp");
     expect(body).toHaveProperty("version");
-    expect(body).toHaveProperty("sheets");
+    expect(body).toHaveProperty("database");
+    expect(["connected", "disconnected"]).toContain(body.database);
     expect(body).toHaveProperty("tenants");
   });
 
