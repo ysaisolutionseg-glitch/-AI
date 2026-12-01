@@ -93,9 +93,10 @@ The app auto-migrates on startup: `lib/migrate.js` runs `CREATE TABLE IF NOT EXI
 `DATABASE_URL` is not set it logs a warning and uses the in-memory fallback store (development only).
 
 1. Create a Neon project and copy the **pooled** connection string.
-2. Put it in `.env` as `DATABASE_URL` (never commit `.env`).
-3. On Vercel, add `DATABASE_URL`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` for Production and Preview.
-4. Start the app once to apply the migration; `GET /health` reports `database: "connected"`.
+2. Keep `sslmode=verify-full` in the URL (not `require`) so the certificate is verified.
+3. Put it in `.env` as `DATABASE_URL` (never commit `.env`).
+4. On Vercel, add `DATABASE_URL`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` for Production and Preview.
+5. Start the app once to apply the migration; `GET /health` reports `database: "connected"`.
 
 You can also apply the schema manually: `psql "$DATABASE_URL" -f lib/schema.sql`.
 
