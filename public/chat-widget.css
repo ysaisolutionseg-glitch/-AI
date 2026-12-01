@@ -101,6 +101,11 @@
   flex: 0 0 auto;
 }
 
+.ys-ai-avatar svg {
+  width: 22px;
+  height: 22px;
+}
+
 .ys-ai-header-text {
   flex: 1;
   min-width: 0;
