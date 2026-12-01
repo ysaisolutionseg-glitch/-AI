@@ -1,9 +1,10 @@
 // Phase 2 real AI chat endpoint handler.
 
 import { createAiAdapter } from "../lib/ai/index.js";
-import { SYSTEM_PROMPT } from "../lib/conversation/system-prompt.js";
+import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
 import { getTenantConfig } from "../lib/tenant.js";
+import { getTemplate } from "../lib/templates/index.js";
 
 /**
  * Chat handler — prompt guard, AI adapter, qualification response.
@@ -28,7 +29,15 @@ export async function chatHandler(req, res) {
   const adapter = createAiAdapter();
   const clientId = String(req.body?.clientId || "");
   const tenantConfig = clientId ? await getTenantConfig(clientId) : null;
-  const aiResult = await adapter.generateReply({ message, quickReply, state, systemPrompt: SYSTEM_PROMPT, tenantConfig });
+  const template = getTemplate(tenantConfig?.templateId) || getTemplate("realestate");
+  const aiResult = await adapter.generateReply({
+    message,
+    quickReply,
+    state,
+    systemPrompt: buildSystemPrompt(template),
+    tenantConfig,
+    template,
+  });
   return res.json({
     reply: aiResult.reply,
     quickReplies: aiResult.quickReplies ?? null,
