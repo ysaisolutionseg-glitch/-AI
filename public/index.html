@@ -5,16 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>YS AI Solutions — مساعد ذكاء اصطناعي للمتاجر العقارية</title>
     <meta name="description" content="YS AI Solutions — نظام استخلاص العملاء الذكي للمتاجر العقارية المصرية. مساعد ذكاء اصطناعي يلتقط العملاء المحتملين تلقائياً." />
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/brand-tokens.css" />
     <link rel="stylesheet" href="/chat-widget.css" />
     <style>
       :root {
-        --navy: #1a2332;
-        --navy-dark: #121826;
-        --gold: #d4af37;
-        --gold-dark: #b8942a;
-        --ink: #1a2332;
-        --muted: #5b6b82;
-        --line: #e6eaf2;
+        --navy: var(--ys-midnight);
+        --navy-dark: #070d18;
+        --gold: var(--ys-amber);
+        --gold-dark: var(--ys-amber-strong);
+        --teal: var(--ys-teal);
+        --ink: var(--ys-fg);
+        --muted: var(--ys-fg-muted);
+        --line: var(--ys-border);
       }
 
       * {
@@ -23,7 +26,7 @@
 
       body {
         margin: 0;
-        font-family: "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif;
+        font-family: var(--ys-font-sans);
         background: #ffffff;
         color: var(--ink);
         line-height: 1.8;
@@ -44,13 +47,14 @@
       }
 
       .ysa-nav-brand {
-        font-size: 18px;
-        font-weight: 800;
-        color: var(--navy);
+        display: block;
+        line-height: 0;
       }
 
-      .ysa-nav-brand span {
-        color: var(--gold-dark);
+      .ysa-nav-brand img {
+        height: 44px;
+        width: auto;
+        display: block;
       }
 
       .ysa-nav-links {
@@ -78,7 +82,7 @@
       }
 
       .ysa-hero {
-        background: linear-gradient(160deg, #1a2332 0%, #121826 100%);
+        background: linear-gradient(160deg, var(--ys-midnight) 0%, #070d18 100%);
         color: #ffffff;
         padding: 64px 16px 72px;
         text-align: center;
@@ -86,9 +90,9 @@
 
       .ysa-badge {
         display: inline-block;
-        background: rgba(212, 175, 55, 0.16);
-        color: #f3d27a;
-        border: 1px solid rgba(212, 175, 55, 0.45);
+        background: rgba(20, 184, 166, 0.14);
+        color: #5eead4;
+        border: 1px solid rgba(20, 184, 166, 0.45);
         border-radius: 999px;
         padding: 6px 16px;
         font-size: 13px;
@@ -218,7 +222,7 @@
       }
 
       .ysa-cta-final {
-        background: linear-gradient(160deg, #1a2332 0%, #121826 100%);
+        background: linear-gradient(160deg, var(--ys-midnight) 0%, #070d18 100%);
         color: #ffffff;
         text-align: center;
         padding: 64px 16px;
@@ -266,7 +270,7 @@
   </head>
   <body>
     <header class="ysa-nav">
-      <div class="ysa-nav-brand">YS <span>AI</span> Solutions</div>
+      <div class="ysa-nav-brand"><img src="/assets/logo-full-dark.svg" alt="YS AI Solutions" /></div>
       <nav class="ysa-nav-links">
         <a href="#how">كيف نشتغل</a>
         <a href="#features">المميزات</a>

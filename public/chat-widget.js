@@ -79,7 +79,7 @@
     launcher.setAttribute("aria-label", "افتح محادثة المساعد العقاري");
     launcher.innerHTML =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-      '<path d="M12 2C6.48 2 2 6.48 2 12c0 2.2.78 4.18 2.02 5.83L2 22l4.25-1.13C7.14 20.4 9.38 21 12 21c5.52 0 10-4.48 10-10S17.52 2 12 2zm5.5 14.5c-.28.75-1.66.82-2.03.41l-5.5-3.2-2.68 1.02c-.75.28-.74.75-.75.75l.99-2.57 5.13-4.63c.35-.32.83-.04 1.04.55z"/>' +
+      '<path d="M12 3C6.99 3 3 6.58 3 11c0 2.07.92 3.96 2.44 5.4L4 21l4.9-1.5c.97.27 2 .4 3.1.4 5.01 0 9-3.58 9-8s-3.99-8-9-8z"/>' +
       "</svg>";
     launcher.addEventListener("click", function () {
       togglePanel();
@@ -96,7 +96,7 @@
     header.className = "ys-ai-header";
     var avatar = document.createElement("div");
     avatar.className = "ys-ai-avatar";
-    avatar.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 2.2.78 4.18 2.02 5.83L2 22l4.25-1.13C7.14 20.4 9.38 21 12 21c5.52 0 10-4.48 10-10S17.52 2 12 2zm5.5 14.5c-.28.75-1.66.82-2.03.41l-5.5-3.2-2.68 1.02c-.75.28-.74.75-.75.75l.99-2.57 5.13-4.63c.35-.32.83-.04 1.04.55z"/></svg>';
+    avatar.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.99 3 3 6.58 3 11c0 2.07.92 3.96 2.44 5.4L4 21l4.9-1.5c.97.27 2 .4 3.1.4 5.01 0 9-3.58 9-8s-3.99-8-9-8z"/></svg>';
     var headerText = document.createElement("div");
     headerText.className = "ys-ai-header-text";
     var headerTitle = document.createElement("div");
@@ -148,7 +148,7 @@
     sendBtn.className = "ys-ai-send";
     sendBtn.setAttribute("aria-label", "إرسال الرسالة");
     sendBtn.innerHTML =
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path transform="scale(-1,1) translate(-24,0)" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
     form.appendChild(input);
     form.appendChild(sendBtn);
     form.addEventListener("submit", function (event) {

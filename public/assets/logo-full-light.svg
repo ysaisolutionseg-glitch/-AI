@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 80" width="300" height="80" role="img" aria-labelledby="ysLogoLightTitle">
+  <title id="ysLogoLightTitle">YS AI Solutions</title>
+  <!-- Light artwork: use on dark backgrounds. Clear space around the lockup
+       equals half the monogram height (40 / 2 = 20), already baked into the
+       viewBox padding. -->
+  <rect
+    x="20"
+    y="20"
+    width="40"
+    height="40"
+    rx="11"
+    fill="#111A2E"
+    stroke="#14B8A6"
+    stroke-width="1.5"
+    stroke-opacity="0.55"
+  />
+  <text
+    x="40"
+    y="46"
+    text-anchor="middle"
+    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
+    font-size="16"
+    font-weight="700"
+    fill="#F1F5F9"
+  >YS</text>
+  <circle cx="51" cy="29" r="2.4" fill="#14B8A6" />
+  <text
+    x="72"
+    y="46"
+    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
+    font-size="22"
+    font-weight="700"
+    fill="#F1F5F9"
+  >YS AI Solutions</text>
+</svg>

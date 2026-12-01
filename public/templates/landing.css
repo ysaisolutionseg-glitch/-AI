@@ -1,11 +1,11 @@
 :root {
-  --ysa-navy: #1a2332;
-  --ysa-gold: #d4af37;
-  --ysa-bg: #f8f9fa;
+  --ysa-navy: var(--ys-midnight);
+  --ysa-gold: var(--ys-amber);
+  --ysa-bg: var(--ys-mist);
   --ysa-card: #ffffff;
-  --ysa-text: #1a2332;
-  --ysa-muted: #5b6b82;
-  --ysa-line: #e6eaf2;
+  --ysa-text: var(--ys-fg);
+  --ysa-muted: var(--ys-fg-muted);
+  --ysa-line: var(--ys-border);
 }
 
 * {
@@ -14,14 +14,14 @@
 
 body {
   margin: 0;
-  font-family: "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--ys-font-sans);
   background: var(--ysa-bg);
   color: var(--ysa-text);
 }
 
 .ysa-hero {
-  background: linear-gradient(180deg, #1a2332 0%, #121826 100%);
-  color: #ffffff;
+  background: linear-gradient(180deg, var(--ys-midnight) 0%, #070d18 100%);
+  color: var(--ys-mist);
   padding: 72px 16px;
   text-align: center;
 }
@@ -33,9 +33,10 @@ body {
 
 .ysa-hero-badge {
   display: inline-block;
-  border: 1px solid var(--ysa-gold);
-  color: var(--ysa-gold);
-  border-radius: 999px;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+  background: rgba(20, 184, 166, 0.14);
+  color: #5eead4;
+  border-radius: var(--ys-radius-pill);
   padding: 6px 14px;
   font-size: 13px;
   margin-bottom: 18px;
@@ -43,32 +44,36 @@ body {
 
 .ysa-hero-title {
   font-size: clamp(28px, 6vw, 44px);
-  font-weight: 900;
-  line-height: 1.25;
+  font-weight: 700;
+  line-height: 1.35;
   margin: 0 0 14px;
 }
 
 .ysa-hero-sub {
   font-size: clamp(15px, 3vw, 18px);
-  color: rgba(255, 255, 255, 0.85);
-  line-height: 1.7;
+  color: rgba(241, 245, 249, 0.82);
+  line-height: 1.8;
   margin: 0 0 26px;
 }
 
 .ysa-hero-cta {
   display: inline-block;
-  background: var(--ysa-gold);
-  color: var(--ysa-navy);
-  font-weight: 800;
+  background: var(--ys-amber);
+  color: var(--ys-midnight);
+  font-weight: 700;
   padding: 14px 28px;
-  border-radius: 12px;
+  border-radius: var(--ys-radius-button);
   text-decoration: none;
   font-size: 16px;
 }
 
+.ysa-hero-cta:hover {
+  background: var(--ys-amber-strong);
+}
+
 .ysa-section-title {
   font-size: 26px;
-  font-weight: 900;
+  font-weight: 700;
   text-align: center;
   margin: 48px 16px 20px;
 }
@@ -91,13 +96,13 @@ body {
 .ysa-property-card {
   background: var(--ysa-card);
   border: 1px solid var(--ysa-line);
-  border-radius: 16px;
+  border-radius: var(--ys-radius-card);
   overflow: hidden;
 }
 
 .ysa-property-image {
   height: 150px;
-  background: #e6eaf2;
+  background: var(--ys-teal-soft);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -114,8 +119,8 @@ body {
 }
 
 .ysa-property-price {
-  font-weight: 900;
-  color: var(--ysa-navy);
+  font-weight: 700;
+  color: var(--ys-fg);
   margin-bottom: 6px;
 }
 
@@ -124,7 +129,7 @@ body {
 }
 
 .ysa-property-title {
-  font-weight: 800;
+  font-weight: 700;
   margin-bottom: 8px;
 }
 
@@ -154,14 +159,14 @@ body {
   gap: 12px;
   background: var(--ysa-card);
   border: 1px solid var(--ysa-line);
-  border-radius: 16px;
+  border-radius: var(--ys-radius-card);
   padding: 20px;
 }
 
 .ysa-input {
-  border: 1px solid #dbe2ea;
+  border: 1px solid var(--ys-border-strong);
   background: var(--ysa-bg);
-  border-radius: 12px;
+  border-radius: var(--ys-radius-button);
   padding: 12px 14px;
   font-size: 15px;
   font-family: inherit;
@@ -171,19 +176,25 @@ body {
 }
 
 .ysa-input:focus {
-  border-color: var(--ysa-gold);
+  border-color: var(--ys-teal);
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2);
 }
 
 .ysa-submit {
-  background: var(--ysa-navy);
-  color: #ffffff;
+  background: var(--ys-amber);
+  color: var(--ys-midnight);
   border: none;
-  border-radius: 12px;
+  border-radius: var(--ys-radius-button);
   padding: 14px;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
   font-family: inherit;
+  transition: background var(--ys-duration) ease;
+}
+
+.ysa-submit:hover {
+  background: var(--ys-amber-strong);
 }
 
 .ysa-fallback-note {

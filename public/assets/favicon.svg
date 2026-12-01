@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-labelledby="ysFaviconTitle">
+  <title id="ysFaviconTitle">YS AI Solutions</title>
+  <rect x="0" y="0" width="32" height="32" rx="9" fill="#0B1220" />
+  <text
+    x="16"
+    y="22"
+    text-anchor="middle"
+    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
+    font-size="14"
+    font-weight="700"
+    fill="#F1F5F9"
+  >YS</text>
+  <circle cx="24" cy="8" r="2.4" fill="#14B8A6" />
+</svg>

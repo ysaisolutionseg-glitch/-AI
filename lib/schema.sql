@@ -63,8 +63,19 @@ VALUES (
   'demo',
   'YS AI Solutions Demo',
   'ys-demo',
-  '{"primaryColor":"#1a2332","accentColor":"#d4af37","greeting":"","logo":"","phone":"","email":"","webhookUrl":"","webhookSecret":""}'::jsonb,
+  '{"primaryColor":"#14b8a6","accentColor":"#f59e0b","greeting":"","logo":"","phone":"","email":"","webhookUrl":"","webhookSecret":""}'::jsonb,
   'active',
   'trial'
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- Brand rollout: tenants still on the legacy navy/gold palette move to the
+-- brand palette. Tenants that customised either colour keep their values.
+UPDATE tenants
+SET config = jsonb_set(
+      jsonb_set(config, '{primaryColor}', '"#14b8a6"'),
+      '{accentColor}', '"#f59e0b"'
+    ),
+    updated_at = now()
+WHERE config->>'primaryColor' = '#1a2332'
+  AND config->>'accentColor' = '#d4af37';

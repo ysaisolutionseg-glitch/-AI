@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="ysMonogramTitle">
+  <title id="ysMonogramTitle">YS AI Solutions monogram</title>
+  <rect x="2" y="2" width="60" height="60" rx="18" fill="#0B1220" />
+  <text
+    x="32"
+    y="43"
+    text-anchor="middle"
+    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
+    font-size="25"
+    font-weight="700"
+    letter-spacing="0.5"
+    fill="#F1F5F9"
+  >YS</text>
+  <circle cx="48" cy="16" r="3.5" fill="#14B8A6" />
+  <path d="M44 16 H38.5" stroke="#14B8A6" stroke-width="1.6" stroke-linecap="round" opacity="0.55" />
+</svg>

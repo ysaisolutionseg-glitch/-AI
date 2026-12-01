@@ -9,8 +9,8 @@
 
   var DEFAULT_BASE_URL = "https://ys-ai-solutions.vercel.app";
   var DEFAULTS = {
-    primaryColor: "#1a2332",
-    accentColor: "#d4af37",
+    primaryColor: "#14b8a6",
+    accentColor: "#f59e0b",
     greeting: "",
     position: "bottom-right",
   };
@@ -32,24 +32,33 @@
     "</div>";
 
   var WIDGET_CSS = [
-    ":host { --w-primary: #1a2332; --w-accent: #d4af37; --w-bg: #ffffff; --w-text: #1a2332; --w-muted: #5b6b82; --w-radius: 18px; --w-fab-size: 56px; }",
-    ".w-fab { position: absolute; bottom: 0; right: 0; width: var(--w-fab-size); height: var(--w-fab-size); border-radius: 50%; border: none; background: var(--w-primary); color: #ffffff; font-size: 24px; line-height: 1; cursor: pointer; box-shadow: 0 12px 30px rgba(10, 18, 35, 0.35); z-index: 2; }",
-    ".w-fab::after { content: \"\"; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 0 var(--w-accent); animation: w-pulse 2s infinite; }",
-    "@keyframes w-pulse { 70% { box-shadow: 0 0 0 18px rgba(212, 175, 55, 0); } 100% { box-shadow: 0 0 0 0 rgba(212, 175, 55, 0); } }",
-    ".w-panel { position: absolute; bottom: 76px; right: 0; width: min(400px, calc(100vw - 24px)); height: min(620px, calc(100vh - 110px)); background: var(--w-bg); color: var(--w-text); border-radius: var(--w-radius); box-shadow: 0 24px 70px rgba(10, 18, 35, 0.35); display: flex; flex-direction: column; overflow: hidden; z-index: 3; }",
-    ".w-header { padding: 14px 16px; background: var(--w-primary); color: #ffffff; display: flex; align-items: center; justify-content: space-between; gap: 10px; }",
-    ".w-title { font-size: 15px; font-weight: 800; }",
-    ".w-close { background: transparent; border: none; color: #ffffff; font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; }",
-    ".w-messages { flex: 1; overflow-y: auto; padding: 14px; background: #f8f9fa; display: flex; flex-direction: column; gap: 8px; }",
-    ".w-msg { max-width: 82%; padding: 10px 12px; border-radius: 14px; background: #ffffff; color: var(--w-text); font-size: 14px; line-height: 1.5; box-shadow: 0 2px 8px rgba(10, 18, 35, 0.08); white-space: pre-wrap; word-break: break-word; }",
+    ":host { --w-primary: #14b8a6; --w-accent: #f59e0b; --w-header-bg: #0b1220; --w-surface: #111a2e; --w-bg: #ffffff; --w-messages-bg: #f1f5f9; --w-bot-bubble: #e6f7f5; --w-text: #0b1220; --w-text-inverse: #f1f5f9; --w-muted: #5b6b82; --w-border: #cbd5e1; --w-radius: 20px; --w-radius-bubble: 16px; --w-radius-button: 12px; --w-fab-size: 56px; --w-font: \"IBM Plex Sans Arabic\", \"Segoe UI\", Tahoma, \"Helvetica Neue\", Arial, sans-serif; font-family: var(--w-font); }",
+    ".w-fab { position: absolute; bottom: 0; right: 0; width: var(--w-fab-size); height: var(--w-fab-size); border-radius: 50%; border: none; background: var(--w-primary); color: var(--w-header-bg); font-family: var(--w-font); font-size: 24px; line-height: 1; cursor: pointer; box-shadow: 0 12px 30px rgba(11, 18, 32, 0.35); z-index: 2; transition: transform 200ms cubic-bezier(0.2, 0, 0.2, 1), background 200ms ease; }",
+    ".w-fab:hover { transform: scale(1.06); }",
+    ".w-fab:focus-visible { outline: 3px solid rgba(20, 184, 166, 0.55); outline-offset: 3px; }",
+    ".w-fab::after { content: \"\"; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); animation: w-pulse 2.4s ease-out infinite; }",
+    "@keyframes w-pulse { 70% { box-shadow: 0 0 0 12px rgba(245, 158, 11, 0); } 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); } }",
+    ".w-panel { position: absolute; bottom: 76px; right: 0; width: min(400px, calc(100vw - 24px)); height: min(620px, calc(100vh - 110px)); background: var(--w-bg); color: var(--w-text); font-family: var(--w-font); border: 1px solid rgba(11, 18, 32, 0.08); border-radius: var(--w-radius); box-shadow: 0 24px 70px rgba(11, 18, 32, 0.35); display: flex; flex-direction: column; overflow: hidden; z-index: 3; }",
+    ".w-panel[hidden] { display: none; }",
+    ".w-header { padding: 14px 16px; background: var(--w-header-bg); color: var(--w-text-inverse); border-bottom: 1px solid rgba(241, 245, 249, 0.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; }",
+    ".w-title { font-size: 15px; font-weight: 700; line-height: 1.3; }",
+    ".w-close { background: transparent; border: none; color: var(--w-text-inverse); font-family: var(--w-font); font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; border-radius: 8px; }",
+    ".w-close:hover { background: rgba(241, 245, 249, 0.12); }",
+    ".w-messages { flex: 1; overflow-y: auto; padding: 14px; background: var(--w-messages-bg); display: flex; flex-direction: column; gap: 8px; }",
+    ".w-msg { max-width: 82%; padding: 10px 12px; border-radius: var(--w-radius-bubble); background: var(--w-bot-bubble); color: var(--w-text); border: 1px solid rgba(20, 184, 166, 0.24); font-size: 14px; line-height: 1.6; box-shadow: 0 1px 2px rgba(11, 18, 32, 0.06); white-space: pre-wrap; word-break: break-word; }",
     ".w-msg.bot { align-self: flex-start; border-bottom-left-radius: 4px; }",
-    ".w-msg.user { align-self: flex-end; background: var(--w-primary); color: #ffffff; border-bottom-right-radius: 4px; }",
-    ".w-quick { padding: 8px 12px; display: flex; gap: 8px; flex-wrap: wrap; background: #ffffff; border-top: 1px solid #e6eaf2; }",
-    ".w-quick button { border: 1px solid var(--w-accent); color: var(--w-primary); background: #ffffff; border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }",
-    ".w-input { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e6eaf2; background: #ffffff; }",
-    ".w-input input { flex: 1; border: 1px solid #dbe2ea; border-radius: 999px; padding: 10px 14px; font-size: 14px; outline: none; font-family: inherit; }",
-    ".w-send { background: var(--w-accent); color: var(--w-primary); border: none; border-radius: 50%; width: 42px; height: 42px; cursor: pointer; font-size: 16px; }",
-    ".w-powered { text-align: center; font-size: 11px; color: var(--w-muted); padding: 6px; background: #ffffff; }",
+    ".w-msg.user { align-self: flex-end; background: var(--w-surface); color: var(--w-text-inverse); border-color: rgba(241, 245, 249, 0.08); border-bottom-right-radius: 4px; }",
+    ".w-quick { padding: 8px 12px; display: flex; gap: 8px; flex-wrap: wrap; background: var(--w-bg); border-top: 1px solid #e6eaf2; }",
+    ".w-quick button { border: 1px solid var(--w-primary); color: var(--w-text); background: var(--w-bg); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-family: var(--w-font); cursor: pointer; transition: background 200ms ease, color 200ms ease; }",
+    ".w-quick button:hover { background: var(--w-primary); color: var(--w-header-bg); }",
+    ".w-quick button:focus-visible { outline: 3px solid rgba(20, 184, 166, 0.45); outline-offset: 2px; }",
+    ".w-input { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e6eaf2; background: var(--w-bg); }",
+    ".w-input input { flex: 1; border: 1px solid var(--w-border); border-radius: 999px; padding: 10px 14px; font-size: 14px; font-family: var(--w-font); color: var(--w-text); background: #f8fafc; outline: none; }",
+    ".w-input input:focus { border-color: var(--w-primary); box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2); }",
+    ".w-send { background: var(--w-accent); color: var(--w-header-bg); border: none; border-radius: 50%; width: 42px; height: 42px; cursor: pointer; font-family: var(--w-font); font-size: 16px; transition: background 200ms ease, transform 200ms ease; }",
+    ".w-send:hover { background: #d97706; transform: scale(1.04); }",
+    ".w-send:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }",
+    ".w-powered { text-align: center; font-size: 11px; color: var(--w-muted); padding: 6px; background: var(--w-bg); }",
     ".w-pos-left .w-panel { left: 0; right: auto; }",
     "@media (max-width: 520px) { :host { bottom: 0; right: 0; left: 0; top: 0; width: auto; height: auto; } .w-panel { bottom: 0; right: 0; left: 0; width: auto; height: calc(100vh - 0px); border-radius: 0; } }",
   ].join("\n");
@@ -130,8 +139,21 @@
     );
   }
 
+  function ensureBrandFont() {
+    if (document.getElementById("ys-ai-brand-font")) return;
+    var head = document.head || document.documentElement;
+    if (!head) return;
+    var link = document.createElement("link");
+    link.id = "ys-ai-brand-font";
+    link.rel = "stylesheet";
+    link.href =
+      "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap";
+    head.appendChild(link);
+  }
+
   function createWidget(options) {
     options = options || {};
+    ensureBrandFont();
     var botId = options.botId;
     var baseUrl = normalizeBaseUrl(options.baseUrl) || currentOrigin();
     var primaryColor = options.primaryColor;

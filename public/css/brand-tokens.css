@@ -1,0 +1,132 @@
+/* ============================================================
+   YS AI Solutions — Brand Tokens
+   Single source of truth for colour, type, spacing, radius,
+   elevation and motion. Import this file before component CSS
+   and reference the --ys-* custom properties.
+
+   Palette
+     Midnight #0B1220  dark backgrounds
+     Surface  #111A2E  cards on dark
+     Teal     #14B8A6  brand primary
+     Amber    #F59E0B  calls to action only
+     Mist     #F1F5F9  light backgrounds / text on dark
+
+   Contrast rules
+     Never place white text on teal or amber (about 2.5:1 and
+     2.1:1). Use Midnight on teal (7.5:1) and Midnight on amber
+     (8.7:1). On Midnight surfaces use Mist (18:1).
+   ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap");
+
+:root {
+  /* ---- Core palette ---- */
+  --ys-midnight: #0b1220;
+  --ys-surface: #111a2e;
+  --ys-surface-raised: #17223a;
+  --ys-teal: #14b8a6;
+  --ys-amber: #f59e0b;
+  --ys-mist: #f1f5f9;
+
+  /* ---- Palette states ---- */
+  --ys-teal-strong: #0d9488;
+  --ys-teal-soft: #e6f7f5;
+  --ys-teal-tint: rgba(20, 184, 166, 0.12);
+  --ys-amber-strong: #d97706;
+  --ys-amber-soft: #fff4e0;
+  --ys-amber-tint: rgba(245, 158, 11, 0.14);
+
+  /* ---- Semantic colour ---- */
+  --ys-bg: var(--ys-mist);
+  --ys-bg-inverse: var(--ys-midnight);
+  --ys-fg: #0b1220;
+  --ys-fg-muted: #5b6b82;
+  --ys-fg-inverse: var(--ys-mist);
+  --ys-fg-inverse-muted: #a7b4c6;
+  --ys-border: #e2e8f0;
+  --ys-border-strong: #cbd5e1;
+  --ys-border-inverse: rgba(241, 245, 249, 0.1);
+  --ys-border-inverse-strong: rgba(241, 245, 249, 0.18);
+
+  /* Status. Success and warning come straight from the brand palette;
+     danger is the one extra hue, because destructive actions must never
+     look like a call to action. */
+  --ys-success: var(--ys-teal);
+  --ys-success-soft: var(--ys-teal-tint);
+  --ys-warning: var(--ys-amber);
+  --ys-warning-soft: var(--ys-amber-tint);
+  --ys-danger: #dc2626;
+  --ys-danger-soft: rgba(220, 38, 38, 0.14);
+  --ys-danger-fg-on-dark: #fca5a5;
+
+  /* ---- Typography ---- */
+  --ys-font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif;
+  --ys-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ys-text-xs: 12px;
+  --ys-text-sm: 13px;
+  --ys-text-base: 15px;
+  --ys-text-md: 16px;
+  --ys-text-lg: 18px;
+  --ys-text-xl: 22px;
+  --ys-text-2xl: 28px;
+  --ys-text-3xl: 34px;
+
+  --ys-leading-tight: 1.3;
+  --ys-leading-normal: 1.6;
+  --ys-leading-relaxed: 1.8;
+
+  --ys-weight-regular: 400;
+  --ys-weight-medium: 500;
+  --ys-weight-semibold: 600;
+  --ys-weight-bold: 700;
+
+  /* ---- Spacing scale ---- */
+  --ys-space-1: 4px;
+  --ys-space-2: 8px;
+  --ys-space-3: 12px;
+  --ys-space-4: 16px;
+  --ys-space-6: 24px;
+  --ys-space-8: 32px;
+  --ys-space-12: 48px;
+
+  /* ---- Radius ---- */
+  --ys-radius-xs: 6px;
+  --ys-radius-sm: 8px;
+  --ys-radius-button: 12px;
+  --ys-radius-card: 20px;
+  --ys-radius-pill: 999px;
+  --ys-radius-circle: 50%;
+
+  /* ---- Elevation ---- */
+  --ys-shadow-sm: 0 1px 2px rgba(11, 18, 32, 0.08);
+  --ys-shadow-md: 0 8px 24px rgba(11, 18, 32, 0.12);
+  --ys-shadow-lg: 0 20px 60px rgba(11, 18, 32, 0.28);
+  --ys-shadow-fab: 0 12px 30px rgba(11, 18, 32, 0.35);
+
+  /* ---- Focus ---- */
+  --ys-focus-ring: 0 0 0 3px rgba(20, 184, 166, 0.45);
+
+  /* ---- Motion ---- */
+  --ys-duration-fast: 120ms;
+  --ys-duration: 200ms;
+  --ys-ease: cubic-bezier(0.2, 0, 0.2, 1);
+
+  /* ---- Layout ---- */
+  --ys-content-max: 1200px;
+  --ys-widget-width: 400px;
+  --ys-widget-height: 620px;
+}
+
+/* Accessible label for logo images that also carry a visible wordmark. */
+.ys-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

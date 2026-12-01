@@ -179,9 +179,17 @@ describe("public/admin.html — escaped lead rendering", () => {
   it("escapes lead fields instead of interpolating raw HTML", async () => {
     const res = await fetch(`${baseUrl}/admin.html`);
     const body = await res.text();
-    expect(body).toContain("function escapeHtml");
-    expect(body).toContain("escapeHtml(lead.Name");
+    // The dashboard script lives in /admin.js so the CSP can allow it without
+    // 'unsafe-inline'. The escaping guarantees are asserted on that file.
+    const scriptRes = await fetch(`${baseUrl}/admin.js`);
+    const script = await scriptRes.text();
+
     expect(body).not.toContain("${lead.Name");
     expect(body).not.toContain("${lead.Notes");
+    expect(scriptRes.status).toBe(200);
+    expect(script).toContain("function escapeHtml");
+    expect(script).toContain("escapeHtml(lead.Name");
+    expect(script).not.toContain("${lead.Name");
+    expect(script).not.toContain("${lead.Notes");
   });
 });
