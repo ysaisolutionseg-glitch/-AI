@@ -193,3 +193,56 @@ describe("public/admin.html — escaped lead rendering", () => {
     expect(script).not.toContain("${lead.Notes");
   });
 });
+
+describe("CSP contract — no inline code, edge and app agree", () => {
+  it("serves HTML without inline scripts or inline event handlers", async () => {
+    for (const pagePath of ["/", "/admin.html", "/admin-login.html"]) {
+      const html = await (await fetch(`${baseUrl}${pagePath}`)).text();
+      expect(html, `${pagePath} has an inline <script>`).not.toMatch(/<script(?![^>]*\bsrc=)/i);
+      expect(html, `${pagePath} has an inline handler`).not.toMatch(
+        /\son(?:click|change|input|submit|load|error)\s*=/i
+      );
+    }
+
+    // Scripts that build markup must not emit inline handlers either.
+    const adminJs = await (await fetch(`${baseUrl}/admin.js`)).text();
+    expect(adminJs).not.toMatch(/\son(?:click|change|input|submit)\s*=/i);
+  });
+
+  it("enforces the strict policy on app responses", async () => {
+    const res = await fetch(`${baseUrl}/health`);
+    const csp = res.headers.get("content-security-policy") || "";
+
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
+    expect(csp).toContain("font-src 'self' https://fonts.gstatic.com");
+    expect(csp).toContain("img-src 'self' data:");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe-eval");
+    expect(csp).not.toContain("botpress");
+  });
+
+  it("keeps vercel.json on the same policy for edge-served HTML", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const vercel = JSON.parse(
+      await readFile(new URL("../vercel.json", import.meta.url), "utf8")
+    );
+    const rule = vercel.headers.find((entry) => entry.source === "/(.*)");
+    expect(rule, "missing global header rule").toBeTruthy();
+
+    const csp = rule.headers.find((header) => header.key === "Content-Security-Policy")?.value || "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
+    expect(csp).toContain("font-src 'self' https://fonts.gstatic.com");
+    expect(csp).toContain("img-src 'self' data:");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe-eval");
+
+    const headerKeys = rule.headers.map((header) => header.key);
+    expect(headerKeys).toContain("X-Content-Type-Options");
+    expect(headerKeys).toContain("X-Frame-Options");
+    expect(headerKeys).toContain("Referrer-Policy");
+  });
+});

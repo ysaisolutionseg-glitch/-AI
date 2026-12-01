@@ -77,11 +77,17 @@ Server: `http://localhost:3000` — health: `GET /health` — ping: `GET /ping`.
 | `LEADS_RATE_LIMIT_MAX` / `LEADS_RATE_LIMIT_WINDOW_MS` | Admin leads rate limit (default 60 / min) |
 | `ADMIN_LOGIN_RATE_LIMIT_MAX` / `ADMIN_LOGIN_RATE_LIMIT_WINDOW_MS` | Admin login rate limit (default 5 / min) |
 | `ALLOWED_ORIGINS` | Extra CORS origins (comma-separated) |
+| `BRAND_NAME` | Display name used for dynamic branding (emails/reports) |
+| `BRAND_TAGLINE_AR` | Arabic tagline used for dynamic branding |
+| `BRAND_TAGLINE_EN` | English tagline used for dynamic branding |
 
 ## 7. Deployment to Vercel
 
 `vercel.json` configures: `@vercel/node` for `src/server.js`, `@vercel/static` for `public/**`,
 routes for `/api`, `/admin`, static; env `NODE_ENV=production`; function memory 1024 / maxDuration 10.
+It also sets the security headers (CSP, `X-Content-Type-Options`, `X-Frame-Options`,
+`Referrer-Policy`) for every path — including HTML that the static layer serves without
+reaching Express, which is why the policy lives in both `vercel.json` and `lib/security.js`.
 
 Post-deployment checklist: health 200, widget loads on external site, admin dashboard accessible,
 database connected, rate limiting active, HTTPS enforced.
@@ -129,7 +135,7 @@ public `https://` URLs: loopback, private ranges (`10.*`, `127.*`, `192.168.*`, 
 
 ## 12. Security
 
-- helmet: CSP (self + Google Fonts + Botpress), COEP off, HSTS in production, nosniff, noSniff, dnsPrefetchControl.
+- helmet: CSP also applied at the Vercel edge for static HTML (`default-src 'self'; script-src 'self'` — no inline scripts or event handlers, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `font-src 'self' https://fonts.gstatic.com`, `img-src 'self' data:`, `connect-src 'self'`, `frame-ancestors 'none'`), COEP off, HSTS in production, nosniff, noSniff, dnsPrefetchControl.
 - CORS: localhost, the configured `APP_URL`, and explicit `ALLOWED_ORIGINS` (no wildcard `*.vercel.app`).
 - Sanitization: HTML strip, field limits (name 50, location 100, propertyType 50, purpose 50, status 50, message 1000), phone sanitize, 400 SANITIZATION_FAILED.
 - Prompt injection guard: blocks ignore/system/act-as/base64/URL-encoded patterns; friendly Arabic reply + log.

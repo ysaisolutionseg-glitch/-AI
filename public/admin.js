@@ -151,7 +151,7 @@ function render() {
     html += `<td>${escapeHtml(lead.Score ?? "—")}</td>`;
     html += `<td>${escapeHtml(lead.Classification || "—")}</td>`;
     html += `<td><span class="ysa-badge">${escapeHtml(lead.Status || "—")}</span></td>`;
-    html += `<td onclick="event.stopPropagation()">
+    html += `<td>
       <div class="ysa-actions">
         <button type="button" class="ysa-action-btn" data-action="view" data-row="${rowNumber}">View</button>
         <button type="button" class="ysa-action-btn" data-action="edit" data-row="${rowNumber}">Edit</button>
@@ -174,25 +174,28 @@ el.tbody.addEventListener("click", async (event) => {
   const row = target.closest("tr");
   if (!row) return;
   const actionEl = target.closest("[data-action]");
-  const rowNumber = Number(target.closest("[data-action]")?.getAttribute("data-row") || row.getAttribute("data-row") || 0);
+  // Lead ids are UUIDs, so they must stay strings: Number(uuid) is NaN and
+  // every row action would silently do nothing.
+  const rowId = String(
+    actionEl?.getAttribute("data-row") || row.getAttribute("data-row") || ""
+  );
   if (actionEl) {
     const action = actionEl.getAttribute("data-action");
-    const rowNum = Number(actionEl.getAttribute("data-row") || 0);
     if (action === "view") {
-      const lead = state.leads.find((l) => String(l?.rowNumber) === String(rowNum)) || null;
+      const lead = state.leads.find((l) => String(l?.rowNumber) === rowId) || null;
       openLeadModal(lead);
     } else if (action === "delete") {
-      if (rowNum) {
-        const res = await fetch(`/api/leads/${rowNum}`, { method: "DELETE", credentials: "include", headers: authHeaders });
+      if (rowId) {
+        const res = await fetch(`/api/leads/${encodeURIComponent(rowId)}`, { method: "DELETE", credentials: "include", headers: authHeaders });
         if (res.ok) await loadLeads();
       }
     } else if (action === "edit") {
-      const lead = state.leads.find((l) => String(l?.rowNumber) === String(rowNum)) || null;
+      const lead = state.leads.find((l) => String(l?.rowNumber) === rowId) || null;
       openLeadModal(lead);
     }
     return;
   }
-  await openLeadModal(null, rowNumber);
+  await openLeadModal(null, rowId);
 });
 
 document.querySelectorAll("[data-sort]").forEach((node) => {
@@ -221,7 +224,7 @@ el.pagePrev.addEventListener("click", () => {
 // ---------- lead modal ----------
 async function openLeadModal(lead, rowNumber) {
   if (rowNumber) {
-    const res = await fetch(`/api/leads/${rowNumber}`, { credentials: "include", headers: authHeaders });
+    const res = await fetch(`/api/leads/${encodeURIComponent(rowNumber)}`, { credentials: "include", headers: authHeaders });
     if (res.status === 401) {
       window.location.href = "/admin-login.html";
       return;
@@ -291,7 +294,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 async function patchLead(rowNumber, patch) {
-  const res = await fetch(`/api/leads/${rowNumber}`, {
+  const res = await fetch(`/api/leads/${encodeURIComponent(rowNumber)}`, {
     method: "PATCH",
     headers: authHeaders,
     body: JSON.stringify(patch),
