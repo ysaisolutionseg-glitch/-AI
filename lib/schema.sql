@@ -9,9 +9,19 @@ CREATE TABLE IF NOT EXISTS tenants (
   config        JSONB NOT NULL DEFAULT '{}'::jsonb,
   status        TEXT NOT NULL DEFAULT 'active',
   subscription  TEXT NOT NULL DEFAULT 'trial',
+  template_id   TEXT NOT NULL DEFAULT 'realestate',
+  industry      TEXT NOT NULL DEFAULT 'real-estate',
+  attributes    JSONB NOT NULL DEFAULT '{}'::jsonb,
+  allowed_origins JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Industry template fields: template_id / industry / attributes / allowed_origins.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS template_id TEXT NOT NULL DEFAULT 'realestate';
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS industry TEXT NOT NULL DEFAULT 'real-estate';
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS allowed_origins JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS leads (
   id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
