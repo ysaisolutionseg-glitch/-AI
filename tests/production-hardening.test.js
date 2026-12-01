@@ -62,15 +62,16 @@ describe("vercel.json — routing and static CORS", () => {
   });
 
   it("adds CORS headers to widget static assets", () => {
-    const widgetHeaders = vercel.headers.find((entry) => entry.source === "/widget/(.*)");
-    expect(widgetHeaders).toBeTruthy();
-    expect(widgetHeaders.headers).toContainEqual({ key: "Access-Control-Allow-Origin", value: "*" });
+    const widgetRoute = vercel.routes.find((route) => route.src === "/widget/(.*)");
+    expect(widgetRoute).toBeTruthy();
+    expect(widgetRoute.headers?.["Access-Control-Allow-Origin"]).toBe("*");
+    expect(widgetRoute.headers?.["Access-Control-Allow-Methods"]).toBe("GET, OPTIONS");
   });
 
   it("does not rewrite /admin.html into admin.html.html", () => {
     expect(vercel.routes.some((route) => route.src === "/admin(.*)")).toBe(false);
     const adminRoute = vercel.routes.find((route) => route.src === "/admin");
-    expect(adminRoute).toEqual({ src: "/admin", dest: "public/admin.html" });
+    expect(adminRoute?.dest).toBe("public/admin.html");
   });
 });
 

@@ -228,21 +228,33 @@ describe("CSP contract — no inline code, edge and app agree", () => {
     const vercel = JSON.parse(
       await readFile(new URL("../vercel.json", import.meta.url), "utf8")
     );
-    const rule = vercel.headers.find((entry) => entry.source === "/(.*)");
-    expect(rule, "missing global header rule").toBeTruthy();
 
-    const csp = rule.headers.find((header) => header.key === "Content-Security-Policy")?.value || "";
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self'");
-    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
-    expect(csp).toContain("font-src 'self' https://fonts.gstatic.com");
-    expect(csp).toContain("img-src 'self' data:");
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect(csp).not.toContain("unsafe-eval");
+    // This project uses legacy `builds` + `routes`, where the top-level
+    // `headers` array is not applied. Security headers must live on the
+    // routes that serve static files.
+    const staticRoutes = (vercel.routes || []).filter((route) => route.dest?.startsWith("public/"));
+    expect(staticRoutes.length).toBeGreaterThan(0);
 
-    const headerKeys = rule.headers.map((header) => header.key);
-    expect(headerKeys).toContain("X-Content-Type-Options");
-    expect(headerKeys).toContain("X-Frame-Options");
-    expect(headerKeys).toContain("Referrer-Policy");
+    for (const route of staticRoutes) {
+      const csp = route.headers?.["Content-Security-Policy"] || "";
+      expect(csp, `missing CSP on ${route.src}`).toContain("default-src 'self'");
+      expect(csp, `missing CSP on ${route.src}`).toContain("script-src 'self'");
+      expect(csp, `missing CSP on ${route.src}`).toContain(
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
+      );
+      expect(csp, `missing CSP on ${route.src}`).toContain(
+        "font-src 'self' https://fonts.gstatic.com"
+      );
+      expect(csp, `missing CSP on ${route.src}`).toContain("img-src 'self' data:");
+      expect(csp, `missing CSP on ${route.src}`).toContain("frame-ancestors 'none'");
+      expect(csp, `missing CSP on ${route.src}`).not.toContain("unsafe-eval");
+      expect(csp, `missing CSP on ${route.src}`).not.toContain("botpress");
+
+      expect(route.headers?.["X-Content-Type-Options"], `missing nosniff on ${route.src}`).toBe("nosniff");
+      expect(route.headers?.["X-Frame-Options"], `missing frame guard on ${route.src}`).toBe("DENY");
+      expect(route.headers?.["Referrer-Policy"], `missing referrer policy on ${route.src}`).toBe(
+        "strict-origin-when-cross-origin"
+      );
+    }
   });
 });
