@@ -48,7 +48,7 @@ export async function leadHandler(req, res) {
     attributes,
     score: scoreResult.score,
     classification: scoreResult.classification,
-    status: "New Lead",
+    status: "new",
     source: "chat",
   };
 

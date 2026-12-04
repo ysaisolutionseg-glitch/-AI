@@ -20,6 +20,7 @@ import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from
 import { run as runDatabaseMigration } from "../lib/migrate.js";
 import { getLeads, getLead, updateLead, listTenants, getTenantById, updateTenant } from "../lib/db-service.js";
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
+import { normalizeStatus, statusVariants, validateStatusTransition } from "../lib/lead-status.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 
@@ -123,7 +124,8 @@ app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
     filtered = filtered.filter((l) => l.Classification === classification);
   }
   if (status) {
-    filtered = filtered.filter((l) => l.Status === status);
+    const variants = statusVariants(status).map((value) => value.toLowerCase());
+    filtered = filtered.filter((l) => variants.includes(String(l?.Status || "").toLowerCase()));
   }
   if (from || to) {
     filtered = filtered.filter((l) => {
@@ -244,6 +246,23 @@ app.post("/api/admin/login", adminLoginRateLimit, (req, res) => {
 app.post("/api/admin/logout", (req, res) => {
   clearSessionCookie(res);
   return res.json({ ok: true });
+});
+
+app.patch("/api/leads/:id/status", requireAdmin, async (req, res) => {
+  const leadId = String(req.params.id);
+  const requested = String(req.body?.status ?? "").trim();
+  const { lead } = await getLead(leadId);
+  if (!lead) {
+    return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "الطلب مش موجود" } });
+  }
+  const transition = validateStatusTransition(lead.Status, requested);
+  if (!transition.ok) {
+    return res.status(400).json({
+      error: { code: transition.code, message: transition.message, from: lead.Status, to: requested },
+    });
+  }
+  const result = await updateLead(leadId, { status: requested });
+  return res.json({ success: true, lead: result.lead, status: normalizeStatus(requested) });
 });
 
 app.patch("/api/leads/:row", requireAdmin, async (req, res) => {

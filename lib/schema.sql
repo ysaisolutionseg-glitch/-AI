@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS leads (
   phone             TEXT NOT NULL,
   score             INTEGER DEFAULT 0,
   classification    TEXT DEFAULT 'Unqualified',
-  status            TEXT DEFAULT 'New Lead',
+  status            TEXT DEFAULT 'new',
   source            TEXT DEFAULT 'chat',
   utm_source        TEXT,
   utm_campaign      TEXT,
@@ -44,11 +44,16 @@ CREATE TABLE IF NOT EXISTS leads (
   summary           TEXT,
   notes             TEXT,
   attributes        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  contacted_at      TIMESTAMPTZ,
+  status_changed_at TIMESTAMPTZ,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS contacted_at TIMESTAMPTZ;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ;
+ALTER TABLE leads ALTER COLUMN status SET DEFAULT 'new';
 
 CREATE TABLE IF NOT EXISTS conversations (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -63,6 +68,7 @@ CREATE INDEX IF NOT EXISTS idx_leads_tenant_id ON leads (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads (created_at);
 CREATE INDEX IF NOT EXISTS idx_leads_classification ON leads (classification);
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads (status);
+CREATE INDEX IF NOT EXISTS idx_leads_status_created ON leads (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads (phone);
 CREATE INDEX IF NOT EXISTS idx_leads_location ON leads (location);
 CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations (lead_id);

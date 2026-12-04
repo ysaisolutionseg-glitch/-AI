@@ -90,7 +90,7 @@ export async function widgetLeadHandler(req, res) {
     attributes,
     score: scoreResult.score,
     classification: scoreResult.classification,
-    status: "New Lead",
+    status: "new",
     source: "widget",
     clientId,
     tenantId: tenantConfig.tenantId,
