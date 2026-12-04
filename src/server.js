@@ -12,6 +12,7 @@ import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
 import { templatesHandler } from "../api/templates.js";
 import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie, verifyAdminPassword } from "../lib/admin.js";
 import { securityMiddleware, isOriginAllowedAsync, clearOriginCache } from "../lib/security.js";
+import { isWebhookUrlSafe } from "../lib/webhook.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
 import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
 import { testConnection } from "../lib/database.js";
@@ -229,6 +230,77 @@ app.put("/api/tenants/:id/origins", leadsRateLimit, requireAdmin, async (req, re
   const updated = await updateTenant(tenant.id, { allowedOrigins: origins });
   clearOriginCache();
   return res.json({ tenant: updated, allowedOrigins: updated?.allowedOrigins || [] });
+});
+
+function serializeHandoff(tenant) {
+  return {
+    enabled: Boolean(tenant?.handoffEnabled),
+    method: tenant?.handoffMethod || "email",
+    email: tenant?.handoffEmail || "",
+    webhookUrl: tenant?.handoffWebhookUrl || "",
+    onStatus: tenant?.handoffOnStatus || "Hot",
+  };
+}
+
+const HANDOFF_METHODS = new Set(["email", "webhook", "whatsapp"]);
+
+app.get("/api/tenants/:id/handoff", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  return res.json({ tenantId: tenant.id, handoff: serializeHandoff(tenant) });
+});
+
+app.patch("/api/tenants/:id/handoff", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  const body = req.body || {};
+  const patch = {};
+
+  if (body.method !== undefined) {
+    const method = String(body.method).trim().toLowerCase();
+    if (!HANDOFF_METHODS.has(method)) {
+      return res.status(400).json({
+        error: { code: "INVALID_HANDOFF_METHOD", message: "طريقة التسليم غير مدعومة", allowed: [...HANDOFF_METHODS] },
+      });
+    }
+    patch.handoffMethod = method;
+  }
+  if (body.enabled !== undefined) patch.handoffEnabled = Boolean(body.enabled);
+  if (body.onStatus !== undefined) {
+    const onStatus = String(body.onStatus).trim();
+    if (!onStatus || onStatus.length > 50) {
+      return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["onStatus"] } });
+    }
+    patch.handoffOnStatus = onStatus;
+  }
+  if (body.email !== undefined) {
+    const email = String(body.email).trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: { code: "INVALID_HANDOFF_EMAIL", message: "بريد غير صالح" } });
+    }
+    patch.handoffEmail = email;
+  }
+  if (body.webhookUrl !== undefined) {
+    const webhookUrl = String(body.webhookUrl).trim();
+    if (webhookUrl) {
+      const safety = await isWebhookUrlSafe(webhookUrl);
+      if (!safety.ok) {
+        return res.status(400).json({
+          error: { code: "INVALID_WEBHOOK_URL", message: "رابط الـ webhook غير آمن", reason: safety.error },
+        });
+      }
+    }
+    patch.handoffWebhookUrl = webhookUrl;
+  }
+  if (Object.keys(patch).length === 0) {
+    return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["handoff"] } });
+  }
+  const updated = await updateTenant(tenant.id, patch);
+  return res.json({ tenantId: tenant.id, handoff: serializeHandoff(updated) });
 });
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);

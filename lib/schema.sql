@@ -13,6 +13,11 @@ CREATE TABLE IF NOT EXISTS tenants (
   industry      TEXT NOT NULL DEFAULT 'real-estate',
   attributes    JSONB NOT NULL DEFAULT '{}'::jsonb,
   allowed_origins JSONB NOT NULL DEFAULT '[]'::jsonb,
+  handoff_enabled BOOLEAN NOT NULL DEFAULT false,
+  handoff_method TEXT NOT NULL DEFAULT 'email',
+  handoff_email TEXT,
+  handoff_webhook_url TEXT,
+  handoff_on_status TEXT NOT NULL DEFAULT 'Hot',
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -22,6 +27,13 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS template_id TEXT NOT NULL DEFAULT '
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS industry TEXT NOT NULL DEFAULT 'real-estate';
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS allowed_origins JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- Lead handoff settings.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_method TEXT NOT NULL DEFAULT 'email';
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_email TEXT;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_webhook_url TEXT;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_on_status TEXT NOT NULL DEFAULT 'Hot';
 
 CREATE TABLE IF NOT EXISTS leads (
   id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
