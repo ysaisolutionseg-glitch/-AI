@@ -93,21 +93,37 @@
     return String(value || "").replace(/"/g, "&quot;");
   }
 
+  var LEAD_TOPIC_KEYS = ["propertyType", "specialty", "cuisine", "service", "subject", "goal"];
+  var LEAD_PAYLOAD_KEYS = LEAD_TOPIC_KEYS.concat([
+    "purpose",
+    "budget",
+    "location",
+    "concern",
+    "timePreference",
+    "occasion",
+    "level",
+  ]);
+
   function buildLeadPayload(data, clientId) {
     var lead = data && typeof data === "object" ? data : {};
-    return {
-      clientId: String(clientId || "demo"),
-      name: lead.name || "",
-      propertyType: lead.propertyType || "",
-      purpose: lead.purpose || null,
-      budget: lead.budget || null,
-      location: lead.location || null,
-      phone: lead.phone || "",
-    };
+    var payload = { clientId: String(clientId || "demo") };
+    if (lead.name) payload.name = lead.name;
+    if (lead.phone) payload.phone = lead.phone;
+    for (var i = 0; i < LEAD_PAYLOAD_KEYS.length; i += 1) {
+      var key = LEAD_PAYLOAD_KEYS[i];
+      if (lead[key] !== undefined && lead[key] !== null && lead[key] !== "") {
+        payload[key] = lead[key];
+      }
+    }
+    return payload;
   }
 
   function hasRequiredLeadFields(data) {
-    return Boolean(data && data.name && data.phone && data.propertyType);
+    if (!data || !data.name || !data.phone) return false;
+    for (var i = 0; i < LEAD_TOPIC_KEYS.length; i += 1) {
+      if (data[LEAD_TOPIC_KEYS[i]]) return true;
+    }
+    return false;
   }
 
   function getEmbedCode(botId, options) {

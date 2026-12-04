@@ -182,19 +182,33 @@
       persistState(state);
     }
 
+    var LEAD_TOPIC_KEYS = ["propertyType", "specialty", "cuisine", "service", "subject", "goal"];
+    var LEAD_PAYLOAD_KEYS = LEAD_TOPIC_KEYS.concat([
+      "purpose",
+      "budget",
+      "location",
+      "concern",
+      "timePreference",
+      "occasion",
+      "level",
+    ]);
+
     function hasRequiredLeadFields(data) {
-      return Boolean(data && data.name && data.phone && data.propertyType);
+      if (!data || !data.name || !data.phone) return false;
+      for (var i = 0; i < LEAD_TOPIC_KEYS.length; i += 1) {
+        if (data[LEAD_TOPIC_KEYS[i]]) return true;
+      }
+      return false;
     }
 
     function submitLead(data) {
-      var payload = {
-        name: data.name,
-        propertyType: data.propertyType,
-        purpose: data.purpose || null,
-        budget: data.budget || null,
-        location: data.location || null,
-        phone: data.phone,
-      };
+      var payload = { name: data.name, phone: data.phone };
+      for (var i = 0; i < LEAD_PAYLOAD_KEYS.length; i += 1) {
+        var key = LEAD_PAYLOAD_KEYS[i];
+        if (data[key] !== undefined && data[key] !== null && data[key] !== "") {
+          payload[key] = data[key];
+        }
+      }
       return fetch(config.leadUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

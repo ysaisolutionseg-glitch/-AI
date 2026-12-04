@@ -60,6 +60,8 @@ export const getTenantConfig = vi.fn(async (clientId) => {
     webhookSecret: tenant.config?.webhookSecret || "",
     status: tenant.status,
     subscription: tenant.subscription,
+    templateId: tenant.templateId || tenant.config?.templateId || "realestate",
+    industry: tenant.industry || tenant.config?.industry || "real-estate",
   };
 });
 

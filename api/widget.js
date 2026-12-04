@@ -5,6 +5,8 @@ import { validatePhone } from "../lib/phones.js";
 import { computeLeadScore } from "../lib/scoring.js";
 import { saveLead } from "../lib/db-service.js";
 import { sendLeadWebhook } from "../lib/webhook.js";
+import { normalizeLead } from "../lib/lead-fields.js";
+import { getTemplate } from "../lib/templates/index.js";
 
 /**
  * Widget config handler — resolve tenant config by client id.
@@ -19,18 +21,23 @@ export async function widgetConfigHandler(req, res) {
   if (!tenantConfig) {
     return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
   }
+  const template = getTemplate(tenantConfig.templateId) || getTemplate("realestate");
   return res.json({
     clientId: tenantConfig.clientId,
     tenantId: tenantConfig.tenantId,
     name: tenantConfig.name,
     primaryColor: tenantConfig.primaryColor,
     accentColor: tenantConfig.accentColor,
-    greeting: tenantConfig.greeting,
+    greeting: tenantConfig.greeting || template.greeting,
     logo: tenantConfig.logo,
     phone: tenantConfig.phone,
     email: tenantConfig.email,
     status: tenantConfig.status,
     subscription: tenantConfig.subscription,
+    templateId: template.id,
+    industry: template.industry,
+    requiredLeadFields: template.requiredLeadFields,
+    quickReplies: template.quickReplies,
   });
 }
 
@@ -45,9 +52,10 @@ export async function widgetLeadHandler(req, res) {
   const clientId = String(req.params?.clientId || req.body?.clientId || "");
   const lead = { ...(req.body || {}), clientId, source: "widget" };
   const phone = validatePhone(lead.phone);
+  const { topic, propertyType, attributes } = normalizeLead(lead);
   const missing = [];
   if (!lead.name) missing.push("name");
-  if (!lead.propertyType) missing.push("propertyType");
+  if (!topic) missing.push("topic");
   if (!phone.valid) missing.push("phone");
 
   if (missing.length > 0) {
@@ -65,18 +73,21 @@ export async function widgetLeadHandler(req, res) {
   const scoreResult = computeLeadScore({
     budget: lead.budget,
     location: lead.location,
-    propertyType: lead.propertyType,
+    propertyType,
     phone: phone.normalized,
     isComplete: true,
   });
 
   const savedLead = {
     name: lead.name,
-    propertyType: lead.propertyType,
+    propertyType,
+    topicKey: topic.key,
+    topicValue: topic.value,
     purpose: lead.purpose,
     budget: lead.budget,
     location: lead.location,
     phone: phone.normalized,
+    attributes,
     score: scoreResult.score,
     classification: scoreResult.classification,
     status: "New Lead",
