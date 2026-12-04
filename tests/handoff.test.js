@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi, afterEach } from "vitest";
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
 import { resetMockDb } from "./helpers/mock-db.js";
+import { sendEmail, buildHandoffEmail } from "../lib/email.js";
+import { triggerLeadHandoff } from "../lib/handoff.js";
 
 let server;
 let baseUrl;
@@ -22,6 +24,10 @@ afterAll(async () => {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("Phase 3 tenant handoff settings", () => {
@@ -110,5 +116,119 @@ describe("Phase 3 tenant handoff settings", () => {
     });
     expect(res.status).toBe(404);
     expect((await res.json()).error.code).toBe("TENANT_NOT_FOUND");
+  });
+});
+
+const hotLead = {
+  id: "lead-1",
+  Name: "Ahmed Ali",
+  Phone: "01008920677",
+  PropertyType: "شقة",
+  Budget: "3000000",
+  Location: "التجمع الخامس",
+  Classification: "Hot",
+  Status: "new",
+  Summary: "مهتم بشقة في التجمع",
+  Attributes: { propertyType: "شقة" },
+};
+
+const handoffSettings = {
+  enabled: true,
+  method: "email",
+  email: "sales@example.com",
+  webhookUrl: "",
+  onStatus: "Hot",
+};
+
+const emailTenant = { id: "demo", name: "YS Demo", config: { webhookSecret: "secret" } };
+
+describe("lib/handoff — email and webhook delivery", () => {
+  it("builds an email with lead details, summary and a click-to-call link", () => {
+    const mail = buildHandoffEmail({ lead: hotLead, tenant: emailTenant });
+    expect(mail.subject).toContain("Ahmed");
+    expect(mail.html).toContain("01008920677");
+    expect(mail.html).toContain("tel:01008920677");
+    expect(mail.html).toContain("مهتم بشقة في التجمع");
+    expect(mail.text).toContain("Ahmed");
+  });
+
+  it("sends through an injected transport", async () => {
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m1" })) };
+    const result = await sendEmail({
+      to: "sales@example.com",
+      subject: "New lead",
+      html: "<p>hi</p>",
+      text: "hi",
+      transport,
+    });
+    expect(result.success).toBe(true);
+    expect(result.messageId).toBe("m1");
+    expect(transport.sendMail).toHaveBeenCalledOnce();
+  });
+
+  it("skips email when SMTP is not configured", async () => {
+    const result = await sendEmail({ to: "sales@example.com", subject: "x", html: "x", text: "x" });
+    expect(result.success).toBe(false);
+    expect(result.skipped).toBe(true);
+  });
+
+  it("delivers an email handoff for a Hot lead", async () => {
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m2" })) };
+    const result = await triggerLeadHandoff({
+      lead: hotLead,
+      tenant: emailTenant,
+      settings: handoffSettings,
+      transport,
+    });
+    expect(result.triggered).toBe(true);
+    expect(result.success).toBe(true);
+    expect(result.method).toBe("email");
+    expect(transport.sendMail).toHaveBeenCalledOnce();
+  });
+
+  it("does not deliver the same handoff twice", async () => {
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m3" })) };
+    const result = await triggerLeadHandoff({
+      lead: { ...hotLead, handoffStatus: "sent", handoffSentAt: "2026-12-01T10:00:00.000Z" },
+      tenant: emailTenant,
+      settings: handoffSettings,
+      transport,
+    });
+    expect(result.triggered).toBe(false);
+    expect(result.skipped).toBe(true);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("skips when handoff is disabled", async () => {
+    const transport = { sendMail: vi.fn() };
+    const result = await triggerLeadHandoff({
+      lead: hotLead,
+      tenant: emailTenant,
+      settings: { ...handoffSettings, enabled: false },
+      transport,
+    });
+    expect(result.triggered).toBe(false);
+    expect(result.skipped).toBe(true);
+  });
+
+  it("delivers a webhook handoff with SSRF protection", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await triggerLeadHandoff({
+      lead: hotLead,
+      tenant: emailTenant,
+      settings: {
+        ...handoffSettings,
+        method: "webhook",
+        webhookUrl: "https://93.184.216.34/hooks/lead",
+      },
+    });
+    expect(result.triggered).toBe(true);
+    expect(result.success).toBe(true);
+    expect(result.method).toBe("webhook");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(payload.event).toBe("lead.handoff");
+    expect(payload.lead.Name).toBe("Ahmed Ali");
   });
 });

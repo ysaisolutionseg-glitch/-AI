@@ -4,6 +4,7 @@ import { validatePhone } from "../lib/phones.js";
 import { computeLeadScore } from "../lib/scoring.js";
 import { saveLead } from "../lib/db-service.js";
 import { normalizeLead } from "../lib/lead-fields.js";
+import { runLeadHandoff } from "../lib/lead-automation.js";
 
 /**
  * Lead handler — validation, scoring, database save.
@@ -53,11 +54,16 @@ export async function leadHandler(req, res) {
   };
 
   const saved = await saveLead({ ...savedLead, Timestamp: new Date().toISOString() });
+  const handoff = await runLeadHandoff({
+    lead: saved.lead || savedLead,
+    tenantId: saved.lead?.tenantId,
+  });
 
   return res.status(201).json({
-    lead: savedLead,
+    lead: { ...savedLead, id: saved.lead?.id || saved.id || null },
     score: scoreResult.score,
     classification: scoreResult.classification,
     saved: saved.success,
+    handoff,
   });
 }

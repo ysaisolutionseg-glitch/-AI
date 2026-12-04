@@ -7,6 +7,7 @@ import { saveLead } from "../lib/db-service.js";
 import { sendLeadWebhook } from "../lib/webhook.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { getTemplate } from "../lib/templates/index.js";
+import { runLeadHandoff } from "../lib/lead-automation.js";
 
 /**
  * Widget config handler — resolve tenant config by client id.
@@ -98,17 +99,23 @@ export async function widgetLeadHandler(req, res) {
 
   const saved = await saveLead({ ...savedLead, Timestamp: new Date().toISOString() });
 
+  const handoff = await runLeadHandoff({
+    lead: saved.lead || savedLead,
+    tenantId: tenantConfig.tenantId,
+  });
+
   const tenant = tenantConfig;
   const webhookResult = tenant?.webhookUrl
     ? await sendLeadWebhook({ webhookUrl: tenant.webhookUrl, webhookSecret: tenant.webhookSecret, event: "lead.created", lead: savedLead, tenant })
     : { success: true, skipped: true };
 
   return res.status(201).json({
-    lead: savedLead,
+    lead: { ...savedLead, id: saved.lead?.id || saved.id || null },
     score: scoreResult.score,
     classification: scoreResult.classification,
     saved: saved.success,
     clientId,
+    handoff,
     webhook: webhookResult,
   });
 }

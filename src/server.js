@@ -22,6 +22,7 @@ import { run as runDatabaseMigration } from "../lib/migrate.js";
 import { getLeads, getLead, updateLead, listTenants, getTenantById, updateTenant } from "../lib/db-service.js";
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
 import { normalizeStatus, statusVariants, validateStatusTransition } from "../lib/lead-status.js";
+import { runLeadHandoff } from "../lib/lead-automation.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 
@@ -334,7 +335,11 @@ app.patch("/api/leads/:id/status", requireAdmin, async (req, res) => {
     });
   }
   const result = await updateLead(leadId, { status: requested });
-  return res.json({ success: true, lead: result.lead, status: normalizeStatus(requested) });
+  const handoff = await runLeadHandoff({
+    lead: result.lead,
+    tenantId: result.lead?.tenantId || lead.tenantId,
+  });
+  return res.json({ success: true, lead: result.lead, status: normalizeStatus(requested), handoff });
 });
 
 app.patch("/api/leads/:row", requireAdmin, async (req, res) => {

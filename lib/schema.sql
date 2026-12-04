@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS leads (
   attributes        JSONB NOT NULL DEFAULT '{}'::jsonb,
   contacted_at      TIMESTAMPTZ,
   status_changed_at TIMESTAMPTZ,
+  handoff_status    TEXT,
+  handoff_sent_at   TIMESTAMPTZ,
+  handoff_error     TEXT,
+  handoff_method    TEXT,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -65,6 +69,10 @@ CREATE TABLE IF NOT EXISTS leads (
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS contacted_at TIMESTAMPTZ;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS handoff_status TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS handoff_sent_at TIMESTAMPTZ;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS handoff_error TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS handoff_method TEXT;
 ALTER TABLE leads ALTER COLUMN status SET DEFAULT 'new';
 
 CREATE TABLE IF NOT EXISTS conversations (
