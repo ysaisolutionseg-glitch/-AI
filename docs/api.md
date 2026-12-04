@@ -30,19 +30,57 @@ Errors: `400 SANITIZATION_FAILED`, `429 RATE_LIMITED`, injection → friendly Ar
 
 ### POST /api/lead
 
-Body: `{ name, propertyType, purpose, budget, location, phone, ... }`
+Body: `{ name, phone, ...topic }` where `topic` is one of `propertyType`, `specialty`, `cuisine`,
+`service`, `subject`, `goal`. Optional: `purpose`, `budget`, `location`, and any template-specific
+answers (stored in `attributes`).
 
-Response: `201 { lead, score, classification, saved }`. Errors: `400 VALIDATION_FAILED`.
+Response: `201 { lead, score, classification, saved }`. The saved lead includes `topicKey`,
+`topicValue` and the full `attributes` object. Errors: `400 VALIDATION_FAILED` with
+`missing: ["name" | "topic" | "phone"]`.
 
 ### POST /api/widget/lead
 
 Same as `/api/lead` + client tracking. Body includes `clientId`.
 
+## Templates
+
+### GET /api/templates
+
+Public catalogue of industry templates. Response: array of
+`{ id, industry, name, greeting, steps, quickReplies, summaryFormat, closeReply, doneReply, requiredLeadFields, ... }`.
+See [templates.md](./templates.md).
+
 ## Widget
 
 ### GET /api/widget/:clientId
 
-Returns tenant config: `{ clientId, tenantId, name, primaryColor, accentColor, greeting, logo, phone, email, status, subscription }`. Only active tenants are returned. Errors: `404 TENANT_NOT_FOUND`.
+Returns tenant config:
+`{ clientId, tenantId, name, primaryColor, accentColor, greeting, logo, phone, email, status, subscription, templateId, industry, requiredLeadFields, quickReplies }`.
+Only active tenants are returned. Errors: `404 TENANT_NOT_FOUND`.
+
+## Tenants (protected)
+
+### GET /api/tenants
+
+Response: `{ tenants }` with `{ id, name, slug, config, status, subscription, templateId, industry, attributes, allowedOrigins }`.
+
+### GET /api/tenants/:id
+
+Response: `{ tenant }`. Errors: `404 TENANT_NOT_FOUND`.
+
+### PATCH /api/tenants/:id
+
+Body: `{ templateId?, attributes? }`. Changing `templateId` also updates `industry`. Errors:
+`400 INVALID_TEMPLATE`, `400 VALIDATION_FAILED`, `404 TENANT_NOT_FOUND`.
+
+### GET /api/tenants/:id/origins
+
+Response: `{ tenantId, allowedOrigins }`.
+
+### PUT /api/tenants/:id/origins
+
+Body: `{ origins: ["https://example.com"] }`. Non-array input is normalised to `[]`.
+Response: `{ tenant, allowedOrigins }`.
 
 ## Leads Admin (protected)
 

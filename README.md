@@ -19,6 +19,7 @@ dashboard manages the pipeline.
 - Admin dashboard: stats, filters, sorting, pagination, lead detail, status updates, CSV export.
 - Embeddable chat widget (Shadow DOM, customizable colors/greeting, auto-open, mobile full-screen).
 - Multi-tenant foundation (default tenant + per-tenant config).
+- Multi-industry conversation templates (real estate, clinics, restaurants, beauty, education, gym) with a declarative registry, per-tenant template selection, and allowed widget origins.
 - Lead webhook notifications (retry, backoff, HMAC signature, error log).
 - Landing page template (RTL Arabic, hero, property highlights, embedded widget, contact form fallback).
 - Analytics (source breakdown, daily counts, funnel, top locations).
@@ -123,8 +124,12 @@ Options: `data-primary-color`, `data-accent-color`, `data-greeting`, `data-posit
 ## 10. Multi-Tenant Setup
 
 Tenants are stored in the `tenants` table; the default tenant is `demo` (`ys-demo`). Config per tenant:
-primaryColor, accentColor, greeting, logo, phone, email, webhookUrl, webhookSecret. Only tenants with
-`status = 'active'` are served by the public widget API.
+primaryColor, accentColor, greeting, logo, phone, email, webhookUrl, webhookSecret. Industry fields:
+`template_id` (default `realestate`), `industry`, `attributes` JSONB, `allowed_origins` JSONB. Only
+tenants with `status = 'active'` are served by the public widget API.
+
+Conversation templates: see [docs/templates.md](docs/templates.md). Each tenant chooses one template;
+the admin dashboard exposes a template selector and an allowed-origins manager.
 
 ## 11. Webhook Integration
 
@@ -158,6 +163,9 @@ npx vitest run
 ```
 
 Current phase totals: Phase 1: 6 · Phase 2: 27 · Phase 3: 31 · Phase 4: 48 · Phase 5: 63 · Phase 6: ~25 new.
+
+Multi-industry templates add 39 tests (templates registry, DB fields, engine loading, API, industry
+flows, admin settings); the suite currently reports 236 passed | 4 skipped.
 
 ---
 
