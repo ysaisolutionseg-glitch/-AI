@@ -7,7 +7,7 @@ import { saveLead } from "../lib/db-service.js";
 import { sendLeadWebhook } from "../lib/webhook.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { getTemplate } from "../lib/templates/index.js";
-import { runLeadHandoff } from "../lib/lead-automation.js";
+import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
 
 /**
  * Widget config handler — resolve tenant config by client id.
@@ -103,6 +103,10 @@ export async function widgetLeadHandler(req, res) {
     lead: saved.lead || savedLead,
     tenantId: tenantConfig.tenantId,
   });
+  const followup = await scheduleLeadFollowups({
+    lead: saved.lead || savedLead,
+    tenantId: tenantConfig.tenantId,
+  });
 
   const tenant = tenantConfig;
   const webhookResult = tenant?.webhookUrl
@@ -116,6 +120,7 @@ export async function widgetLeadHandler(req, res) {
     saved: saved.success,
     clientId,
     handoff,
+    followup,
     webhook: webhookResult,
   });
 }

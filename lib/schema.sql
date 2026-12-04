@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS tenants (
   handoff_email TEXT,
   handoff_webhook_url TEXT,
   handoff_on_status TEXT NOT NULL DEFAULT 'Hot',
+  followup_enabled BOOLEAN NOT NULL DEFAULT false,
+  followup_sequence JSONB NOT NULL DEFAULT '[]'::jsonb,
+  followup_quiet_hours JSONB NOT NULL DEFAULT '{"start":"22:00","end":"08:00","timezone":"Africa/Cairo"}'::jsonb,
+  followup_max_touches INTEGER NOT NULL DEFAULT 5,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -34,6 +38,12 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_method TEXT NOT NULL DEFAUL
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_email TEXT;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_webhook_url TEXT;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS handoff_on_status TEXT NOT NULL DEFAULT 'Hot';
+
+-- Follow-up settings.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS followup_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS followup_sequence JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS followup_quiet_hours JSONB NOT NULL DEFAULT '{"start":"22:00","end":"08:00","timezone":"Africa/Cairo"}'::jsonb;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS followup_max_touches INTEGER NOT NULL DEFAULT 5;
 
 CREATE TABLE IF NOT EXISTS leads (
   id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -84,6 +94,25 @@ CREATE TABLE IF NOT EXISTS conversations (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS followup_jobs (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  lead_id       UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  touch_index   INTEGER NOT NULL,
+  delay_hours   NUMERIC NOT NULL DEFAULT 0,
+  channel       TEXT NOT NULL DEFAULT 'email',
+  message_ar    TEXT NOT NULL,
+  message_en    TEXT,
+  status        TEXT NOT NULL DEFAULT 'pending',
+  attempts      INTEGER NOT NULL DEFAULT 0,
+  scheduled_at  TIMESTAMPTZ NOT NULL,
+  sent_at       TIMESTAMPTZ,
+  last_error    TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (lead_id, touch_index)
+);
+
 CREATE INDEX IF NOT EXISTS idx_leads_tenant_id ON leads (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads (created_at);
 CREATE INDEX IF NOT EXISTS idx_leads_classification ON leads (classification);
@@ -94,6 +123,9 @@ CREATE INDEX IF NOT EXISTS idx_leads_location ON leads (location);
 CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations (lead_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_tenant_id ON conversations (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_created_at ON conversations (created_at);
+CREATE INDEX IF NOT EXISTS idx_followup_jobs_due ON followup_jobs (status, scheduled_at);
+CREATE INDEX IF NOT EXISTS idx_followup_jobs_lead ON followup_jobs (lead_id);
+CREATE INDEX IF NOT EXISTS idx_followup_jobs_tenant ON followup_jobs (tenant_id);
 
 -- Default demo tenant. id "demo" is also the widget client id, so it must stay
 -- stable across environments.

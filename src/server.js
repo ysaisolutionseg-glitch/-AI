@@ -23,6 +23,13 @@ import { getLeads, getLead, updateLead, listTenants, getTenantById, updateTenant
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
 import { normalizeStatus, statusVariants, validateStatusTransition } from "../lib/lead-status.js";
 import { runLeadHandoff } from "../lib/lead-automation.js";
+import { processDueFollowups } from "../lib/followup-runner.js";
+import {
+  MAX_FOLLOWUP_SEQUENCE,
+  serializeFollowup,
+  validateFollowupSequence,
+  validateQuietHours,
+} from "../lib/followup.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 
@@ -118,6 +125,26 @@ app.get("/ping", (req, res) => {
 
 app.post("/api/chat", chatRateLimit, sanitizeRequest, chatHandler);
 app.post("/api/lead", leadRateLimit, sanitizeRequest, leadHandler);
+function requireCron(req, res, next) {
+  const expected = String(process.env.CRON_SECRET || "").trim();
+  const authorization = String(req.get("authorization") || "");
+  const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const supplied = String(req.get("x-cron-secret") || bearer).trim();
+  if (!expected || supplied !== expected) {
+    return res.status(401).json({ error: { code: "CRON_UNAUTHORIZED", message: "Unauthorized" } });
+  }
+  return next();
+}
+
+async function handleFollowupCron(req, res) {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const summary = await processDueFollowups({ now: new Date(), limit });
+  return res.json({ ok: true, ...summary });
+}
+
+app.get("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
+app.post("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
+
 app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
   const { classification, status, from, to, search } = req.query || {};
   const { leads, count } = await getLeads();
@@ -302,6 +329,60 @@ app.patch("/api/tenants/:id/handoff", leadsRateLimit, requireAdmin, async (req, 
   }
   const updated = await updateTenant(tenant.id, patch);
   return res.json({ tenantId: tenant.id, handoff: serializeHandoff(updated) });
+});
+
+app.get("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  return res.json({ tenantId: tenant.id, followup: serializeFollowup(tenant) });
+});
+
+app.patch("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  const body = req.body || {};
+  const patch = {};
+
+  if (body.enabled !== undefined) patch.followupEnabled = Boolean(body.enabled);
+  if (body.sequence !== undefined) {
+    const validation = validateFollowupSequence(body.sequence);
+    if (!validation.ok) {
+      return res.status(400).json({
+        error: { code: "INVALID_FOLLOWUP_SEQUENCE", message: validation.error },
+      });
+    }
+    patch.followupSequence = validation.sequence;
+  }
+  if (body.quietHours !== undefined) {
+    const validation = validateQuietHours(body.quietHours);
+    if (!validation.ok) {
+      return res.status(400).json({
+        error: { code: "INVALID_QUIET_HOURS", message: validation.error },
+      });
+    }
+    patch.followupQuietHours = validation.quietHours;
+  }
+  if (body.maxTouches !== undefined) {
+    const maxTouches = Number(body.maxTouches);
+    if (!Number.isInteger(maxTouches) || maxTouches < 0 || maxTouches > MAX_FOLLOWUP_SEQUENCE) {
+      return res.status(400).json({
+        error: {
+          code: "INVALID_MAX_TOUCHES",
+          message: `maxTouches must be an integer between 0 and ${MAX_FOLLOWUP_SEQUENCE}`,
+        },
+      });
+    }
+    patch.followupMaxTouches = maxTouches;
+  }
+  if (Object.keys(patch).length === 0) {
+    return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["followup"] } });
+  }
+  const updated = await updateTenant(tenant.id, patch);
+  return res.json({ tenantId: tenant.id, followup: serializeFollowup(updated) });
 });
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);

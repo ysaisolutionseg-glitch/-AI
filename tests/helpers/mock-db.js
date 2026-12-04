@@ -30,6 +30,18 @@ export const saveConversation = vi.fn(async (leadId, tenantId, role, message) =>
 
 export const getConversations = vi.fn(async (leadId) => memory.getConversations(leadId));
 
+export const scheduleFollowupsForLead = vi.fn(async (params) => memory.scheduleFollowupsForLead(params));
+
+export const cancelFollowupsForLead = vi.fn(async (leadId, reason) =>
+  memory.cancelFollowupsForLead(leadId, reason),
+);
+
+export const getFollowupJobs = vi.fn(async (filters) => memory.getFollowupJobs(filters));
+
+export const claimDueFollowupJobs = vi.fn(async (params) => memory.claimDueFollowupJobs(params));
+
+export const updateFollowupJob = vi.fn(async (id, patch) => memory.updateFollowupJob(id, patch));
+
 export const getTenantById = vi.fn(async (id) => memory.getTenantById(id));
 
 export const getTenantBySlug = vi.fn(async (slug) => memory.getTenantBySlug(slug));
