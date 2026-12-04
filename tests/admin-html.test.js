@@ -48,3 +48,23 @@ describe("Phase 4 admin pages", () => {
     expect(jsRes.headers.get("content-type")).toContain("text/javascript");
   });
 });
+
+describe("Phase 2 admin bot settings", () => {
+  it("renders the template selector and origin manager", async () => {
+    const res = await fetch(`${baseUrl}/admin.html`);
+    const body = await res.text();
+    expect(body).toContain("إعدادات البوت");
+    expect(body).toContain('id="ysa-tenant-select"');
+    expect(body).toContain('id="ysa-template-select"');
+    expect(body).toContain('id="ysa-origins-input"');
+    expect(body).toContain('id="ysa-save-settings"');
+  });
+
+  it("wires the admin script to the tenant settings endpoints", async () => {
+    const res = await fetch(`${baseUrl}/admin.js`);
+    const body = await res.text();
+    expect(body).toContain("/api/tenants/");
+    expect(body).toContain("templateId");
+    expect(body).toContain("allowedOrigins");
+  });
+});

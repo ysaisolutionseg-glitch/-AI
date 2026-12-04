@@ -9,15 +9,17 @@ import { config, validateEnv } from "../lib/config.js";
 import { chatHandler } from "../api/chat.js";
 import { leadHandler } from "../api/lead.js";
 import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
+import { templatesHandler } from "../api/templates.js";
 import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie, verifyAdminPassword } from "../lib/admin.js";
-import { securityMiddleware, isOriginAllowed } from "../lib/security.js";
+import { securityMiddleware, isOriginAllowedAsync, clearOriginCache } from "../lib/security.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
 import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
 import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 import { run as runDatabaseMigration } from "../lib/migrate.js";
-import { getLeads, getLead, updateLead, listTenants } from "../lib/db-service.js";
+import { getLeads, getLead, updateLead, listTenants, getTenantById, updateTenant } from "../lib/db-service.js";
+import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 
@@ -31,11 +33,9 @@ app.use(securityMiddleware());
 app.use(
   cors({
     origin: (origin, callback) => {
-      const allowed = isOriginAllowed(origin);
-      if (!allowed) {
-        return callback(null, false);
-      }
-      return callback(null, true);
+      isOriginAllowedAsync(origin)
+        .then((allowed) => callback(null, allowed))
+        .catch(() => callback(null, false));
     },
     methods: ["GET", "POST", "PATCH", "DELETE"],
     credentials: true,
@@ -155,8 +155,78 @@ app.get("/api/analytics", leadsRateLimit, requireAdmin, async (req, res) => {
   const topLocations = getTopLocations(leads, 5);
   return res.json({ leads, count, analytics: { bySource, byDay, funnel, topLocations } });
 });
+app.get("/api/templates", templatesHandler);
 app.get("/api/widget/:clientId", (req, res) => {
   return widgetConfigHandler(req, res);
+});
+
+app.get("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenants = await listTenants();
+  return res.json({ tenants });
+});
+
+app.get("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  return res.json({ tenant });
+});
+
+app.get("/api/tenants/:id/origins", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  return res.json({ tenantId: tenant.id, allowedOrigins: tenant.allowedOrigins || [] });
+});
+
+app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  const patch = {};
+  if (req.body?.templateId !== undefined) {
+    const template = getTemplate(String(req.body.templateId));
+    if (!template) {
+      return res.status(400).json({
+        error: { code: "INVALID_TEMPLATE", message: "القالب غير موجود", available: Object.keys(TEMPLATES) },
+      });
+    }
+    patch.templateId = template.id;
+    patch.industry = template.industry;
+  }
+  if (req.body?.attributes !== undefined) {
+    if (!req.body.attributes || typeof req.body.attributes !== "object" || Array.isArray(req.body.attributes)) {
+      return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["attributes"] } });
+    }
+    patch.attributes = req.body.attributes;
+  }
+  if (Object.keys(patch).length === 0) {
+    return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["templateId"] } });
+  }
+  const updated = await updateTenant(tenant.id, patch);
+  return res.json({ tenant: updated });
+});
+
+app.put("/api/tenants/:id/origins", leadsRateLimit, requireAdmin, async (req, res) => {
+  const tenant = await getTenantById(String(req.params.id));
+  if (!tenant) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  const origins = Array.isArray(req.body?.origins)
+    ? req.body.origins.map((origin) => String(origin).trim()).filter(Boolean)
+    : [];
+  const invalid = origins.find((origin) => origin.length > 255 || !/^https?:\/\/\S+$/i.test(origin));
+  if (invalid) {
+    return res.status(400).json({
+      error: { code: "VALIDATION_FAILED", missing: ["origins"], invalid },
+    });
+  }
+  const updated = await updateTenant(tenant.id, { allowedOrigins: origins });
+  clearOriginCache();
+  return res.json({ tenant: updated, allowedOrigins: updated?.allowedOrigins || [] });
 });
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);

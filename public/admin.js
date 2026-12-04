@@ -7,6 +7,18 @@ const state = {
   loading: false,
   error: null,
   selectedLead: null,
+  tenants: [],
+  templates: [],
+  settingsTenantId: null,
+};
+
+const TEMPLATE_LABELS = {
+  realestate: "عقارات",
+  clinic: "عيادات",
+  restaurant: "مطاعم",
+  beauty: "تجميل",
+  education: "تعليم",
+  gym: "لياقة",
 };
 
 const STATUSES = ["New Lead", "Contacted", "Interested", "Meeting", "Won", "Lost", "Deleted"];
@@ -39,6 +51,11 @@ const el = {
   modalBody: document.getElementById("ysa-modal-body"),
   logout: document.getElementById("ysa-admin-logout"),
   modalClose: document.getElementById("ysa-modal-close"),
+  tenantSelect: document.getElementById("ysa-tenant-select"),
+  templateSelect: document.getElementById("ysa-template-select"),
+  originsInput: document.getElementById("ysa-origins-input"),
+  saveSettings: document.getElementById("ysa-save-settings"),
+  settingsStatus: document.getElementById("ysa-settings-status"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -306,6 +323,122 @@ async function patchLead(rowNumber, patch) {
   return false;
 }
 
+// ---------- bot settings (template + allowed widget origins) ----------
+function setSettingsStatus(text, tone) {
+  el.settingsStatus.textContent = text || "";
+  if (tone) el.settingsStatus.dataset.tone = tone;
+  else delete el.settingsStatus.dataset.tone;
+}
+
+function renderTenantOptions() {
+  el.tenantSelect.innerHTML = state.tenants
+    .map(
+      (tenant) =>
+        `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)} (${escapeHtml(tenant.slug)})</option>`,
+    )
+    .join("");
+}
+
+function renderTemplateOptions(selectedId) {
+  el.templateSelect.innerHTML = state.templates
+    .map((template) => {
+      const label = TEMPLATE_LABELS[template.id] || template.name;
+      const selected = template.id === selectedId ? " selected" : "";
+      return `<option value="${escapeHtml(template.id)}"${selected}>${escapeHtml(label)} — ${escapeHtml(template.name)}</option>`;
+    })
+    .join("");
+}
+
+function applyTenantSettings(tenantId) {
+  const tenant = state.tenants.find((item) => item.id === tenantId) || state.tenants[0];
+  if (!tenant) return;
+  state.settingsTenantId = tenant.id;
+  el.tenantSelect.value = tenant.id;
+  renderTemplateOptions(tenant.templateId || "realestate");
+  el.originsInput.value = (tenant.allowedOrigins || []).join("\n");
+  setSettingsStatus("");
+}
+
+async function loadSettings() {
+  try {
+    const [tenantsRes, templatesRes] = await Promise.all([
+      fetch("/api/tenants", { credentials: "include", headers: authHeaders }),
+      fetch("/api/templates", { credentials: "include", headers: authHeaders }),
+    ]);
+    if (tenantsRes.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!tenantsRes.ok || !templatesRes.ok) throw new Error("settings");
+    const tenantsBody = await tenantsRes.json();
+    state.tenants = Array.isArray(tenantsBody.tenants) ? tenantsBody.tenants : [];
+    state.templates = await templatesRes.json();
+    renderTenantOptions();
+    applyTenantSettings(state.settingsTenantId);
+  } catch {
+    setSettingsStatus("تعذّر تحميل إعدادات البوت", "error");
+  }
+}
+
+function normalizeOriginsInput() {
+  const list = el.originsInput.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const origin of list) {
+    try {
+      const url = new URL(origin);
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("protocol");
+    } catch {
+      return { error: origin };
+    }
+  }
+  return { origins: list };
+}
+
+async function saveSettings() {
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  const { origins, error } = normalizeOriginsInput();
+  if (error) {
+    setSettingsStatus(`نطاق غير صالح: ${error}`, "error");
+    return;
+  }
+  setSettingsStatus("جارٍ الحفظ…");
+  try {
+    const templateRes = await fetch(`/api/tenants/${encodeURIComponent(tenantId)}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ templateId: el.templateSelect.value }),
+    });
+    if (!templateRes.ok) throw new Error("template");
+    const templateBody = await templateRes.json();
+
+    const originsRes = await fetch(`/api/tenants/${encodeURIComponent(tenantId)}/origins`, {
+      method: "PUT",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ origins }),
+    });
+    if (!originsRes.ok) throw new Error("origins");
+    const originsBody = await originsRes.json();
+
+    const index = state.tenants.findIndex((item) => item.id === tenantId);
+    if (index !== -1) {
+      state.tenants[index] = { ...state.tenants[index], ...templateBody.tenant, allowedOrigins: originsBody.allowedOrigins };
+    }
+    setSettingsStatus("تم حفظ الإعدادات ✅");
+  } catch {
+    setSettingsStatus("تعذّر حفظ الإعدادات — حاول مرة أخرى", "error");
+  }
+}
+
+el.tenantSelect.addEventListener("change", () => {
+  applyTenantSettings(el.tenantSelect.value);
+});
+el.saveSettings.addEventListener("click", saveSettings);
+
 // ---------- export CSV ----------
 el.exportBtn.addEventListener("click", () => {
   const csv = window.buildLeadsCSV(state.leads);
@@ -326,5 +459,8 @@ el.logout.addEventListener("click", async () => {
   window.location.href = "/admin-login.html";
 });
 
-await ensureAuthed();
-await loadLeads();
+const authed = await ensureAuthed();
+if (authed) {
+  await loadSettings();
+  await loadLeads();
+}

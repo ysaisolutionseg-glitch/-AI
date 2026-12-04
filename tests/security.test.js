@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { sanitizeTextField, sanitizePhone, sanitizeRequest, INPUT_LIMITS } from "../lib/sanitize.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
-import { securityMiddleware, isOriginAllowed } from "../lib/security.js";
+import { securityMiddleware, isOriginAllowed, isOriginAllowedAsync, isTenantOriginAllowed } from "../lib/security.js";
 
 describe("lib/sanitize — input sanitization", () => {
   it("strips html tags and normalizes whitespace", () => {
@@ -94,5 +94,17 @@ describe("lib/security — helmet + cors", () => {
 
   it("blocks unknown origins", () => {
     expect(isOriginAllowed("https://evil.example.com")).toBe(false);
+  });
+
+  it("keeps tenant origins closed without a database", async () => {
+    expect(await isTenantOriginAllowed("https://agency.example")).toBe(false);
+    expect(await isOriginAllowedAsync("https://agency.example")).toBe(false);
+  });
+
+  it("still allows platform origins asynchronously", async () => {
+    process.env.ALLOWED_ORIGINS = "https://app.example.com";
+    expect(await isOriginAllowedAsync("https://app.example.com")).toBe(true);
+    expect(await isOriginAllowedAsync("")).toBe(true);
+    delete process.env.ALLOWED_ORIGINS;
   });
 });
