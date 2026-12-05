@@ -127,6 +127,19 @@ CREATE INDEX IF NOT EXISTS idx_followup_jobs_due ON followup_jobs (status, sched
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_lead ON followup_jobs (lead_id);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_tenant ON followup_jobs (tenant_id);
 
+-- Daily analytics view used for cheap dashboard rollups.
+CREATE OR REPLACE VIEW analytics_daily AS
+SELECT
+  tenant_id,
+  (created_at AT TIME ZONE 'UTC')::date AS day,
+  COUNT(*)::int AS leads,
+  COUNT(*) FILTER (WHERE classification = 'Hot')::int AS hot_leads,
+  COUNT(*) FILTER (WHERE lower(status) = 'won')::int AS won_leads,
+  COUNT(*) FILTER (WHERE lower(status) = 'lost')::int AS lost_leads
+FROM leads
+WHERE lower(status) <> 'deleted'
+GROUP BY tenant_id, (created_at AT TIME ZONE 'UTC')::date;
+
 -- Default demo tenant. id "demo" is also the widget client id, so it must stay
 -- stable across environments.
 INSERT INTO tenants (id, name, slug, config, status, subscription)

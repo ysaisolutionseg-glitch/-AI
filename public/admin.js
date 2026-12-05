@@ -10,6 +10,9 @@ const state = {
   tenants: [],
   templates: [],
   settingsTenantId: null,
+  analytics: null,
+  analyticsDays: 30,
+  analyticsLoading: false,
 };
 
 const TEMPLATE_LABELS = {
@@ -21,7 +24,47 @@ const TEMPLATE_LABELS = {
   gym: "لياقة",
 };
 
-const STATUSES = ["New Lead", "Contacted", "Interested", "Meeting", "Won", "Lost", "Deleted"];
+const STATUS_LABELS = {
+  new: "جديد",
+  contacted: "تم التواصل",
+  qualified: "مؤهل",
+  won: "تم البيع",
+  lost: "خسارة",
+  deleted: "محذوف",
+};
+
+// Mirrors lib/lead-status.js so the modal only offers transitions the API
+// accepts. The API remains the source of truth.
+const STATUS_TRANSITIONS = {
+  new: ["new", "contacted", "lost"],
+  contacted: ["contacted", "qualified", "won", "lost"],
+  qualified: ["qualified", "won", "lost"],
+  won: ["won"],
+  lost: ["lost"],
+  deleted: ["deleted"],
+};
+
+const STATUS_ALIASES = {
+  new: "new",
+  "new lead": "new",
+  contacted: "contacted",
+  interested: "contacted",
+  qualified: "qualified",
+  meeting: "qualified",
+  won: "won",
+  lost: "lost",
+  deleted: "deleted",
+};
+
+function canonicalStatus(value) {
+  const key = String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  return STATUS_ALIASES[key] || null;
+}
+
+function statusLabel(value) {
+  const canonical = canonicalStatus(value);
+  return canonical ? STATUS_LABELS[canonical] : String(value ?? "—");
+}
 
 function escapeHtml(value) {
   return String(value === null || value === undefined ? "" : value).replace(/[&<>"']/g, (ch) => {
@@ -56,6 +99,16 @@ const el = {
   originsInput: document.getElementById("ysa-origins-input"),
   saveSettings: document.getElementById("ysa-save-settings"),
   settingsStatus: document.getElementById("ysa-settings-status"),
+  analyticsDays: document.getElementById("ysa-analytics-days"),
+  analyticsRefresh: document.getElementById("ysa-analytics-refresh"),
+  analyticsStatus: document.getElementById("ysa-analytics-status"),
+  analyticsTotal: document.getElementById("ysa-analytics-total"),
+  analyticsConversion: document.getElementById("ysa-analytics-conversion"),
+  analyticsHotRate: document.getElementById("ysa-analytics-hotrate"),
+  analyticsWon: document.getElementById("ysa-analytics-won"),
+  analyticsChart: document.getElementById("ysa-analytics-chart"),
+  analyticsFunnel: document.getElementById("ysa-analytics-funnel"),
+  analyticsSources: document.getElementById("ysa-analytics-sources"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -167,7 +220,7 @@ function render() {
     html += `<td>${escapeHtml(lead.Budget ?? "—")}</td>`;
     html += `<td>${escapeHtml(lead.Score ?? "—")}</td>`;
     html += `<td>${escapeHtml(lead.Classification || "—")}</td>`;
-    html += `<td><span class="ysa-badge">${escapeHtml(lead.Status || "—")}</span></td>`;
+    html += `<td><span class="ysa-badge">${escapeHtml(statusLabel(lead.Status))}</span></td>`;
     html += `<td>
       <div class="ysa-actions">
         <button type="button" class="ysa-action-btn" data-action="view" data-row="${rowNumber}">View</button>
@@ -238,6 +291,34 @@ el.pagePrev.addEventListener("click", () => {
   render();
 });
 
+function syncFilters() {
+  state.filters = {
+    search: el.search?.value.trim() || "",
+    classification: el.filterClassification?.value || "",
+    status: el.filterStatus?.value || "",
+    from: el.filterFrom?.value || "",
+    to: el.filterTo?.value || "",
+  };
+}
+
+let searchTimer = null;
+el.search?.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    syncFilters();
+    state.page = 1;
+    loadLeads();
+  }, 250);
+});
+[el.filterClassification, el.filterStatus, el.filterFrom, el.filterTo].forEach((node) => {
+  node?.addEventListener("change", () => {
+    syncFilters();
+    state.page = 1;
+    loadLeads();
+    loadAnalytics();
+  });
+});
+
 // ---------- lead modal ----------
 async function openLeadModal(lead, rowNumber) {
   if (rowNumber) {
@@ -258,6 +339,8 @@ async function openLeadModalById(lead) {
   state.selectedLead = lead;
   el.modalBody.innerHTML = "";
   const item = (k, v) => `<div class="ysa-detail-item"><span class="k">${k}</span><span class="v">${escapeHtml(v ?? "—")}</span></div>`;
+  const currentStatus = canonicalStatus(lead.Status) || "new";
+  const allowedStatuses = STATUS_TRANSITIONS[currentStatus] || [currentStatus];
   el.modalBody.innerHTML = `
     <div class="ysa-detail-grid">
       ${item("الاسم", lead.Name)}
@@ -268,7 +351,7 @@ async function openLeadModalById(lead) {
       ${item("المكان", lead.Location)}
       ${item("Score", lead.Score)}
       ${item("Classification", lead.Classification)}
-      ${item("Status", lead.Status)}
+      ${item("Status", statusLabel(lead.Status))}
       ${item("Summary", lead.Summary)}
     </div>
     <div style="margin-top:14px;">
@@ -279,9 +362,10 @@ async function openLeadModalById(lead) {
     <div style="margin-top:14px;">
       <div style="font-weight:900;margin-bottom:8px;">🔄 تغيير الحالة</div>
       <select id="ysa-lead-status" class="ysa-select">
-        ${["New Lead", "Contacted", "Interested", "Meeting", "Won", "Lost", "Deleted"].map((s) => `<option value="${s}" ${s === lead.Status ? "selected" : ""}>${s}</option>`).join("")}
+        ${allowedStatuses.map((s) => `<option value="${s}" ${s === currentStatus ? "selected" : ""}>${STATUS_LABELS[s] || s}</option>`).join("")}
       </select>
       <button type="button" id="ysa-lead-status-add" class="ysa-btn" style="margin-top:8px;">حفظ الحالة</button>
+      <div id="ysa-lead-status-error" class="ysa-analytics-status" data-tone="error" role="alert"></div>
     </div>
   `;
   el.backdrop.hidden = false;
@@ -292,7 +376,10 @@ async function openLeadModalById(lead) {
   });
   document.getElementById("ysa-lead-status-add").addEventListener("click", async () => {
     const select = document.getElementById("ysa-lead-status");
-    await patchLead(lead.rowNumber, { status: select.value });
+    const errorNode = document.getElementById("ysa-lead-status-error");
+    if (errorNode) errorNode.textContent = "";
+    const result = await changeLeadStatus(lead.rowNumber, select.value);
+    if (!result.ok && errorNode) errorNode.textContent = result.message || "تعذّر تغيير الحالة";
   });
 }
 
@@ -309,6 +396,32 @@ el.modalClose.addEventListener("click", closeLeadModal);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeLeadModal();
 });
+
+async function changeLeadStatus(leadId, status) {
+  if (!leadId) return { ok: false, message: "معرّف غير صالح" };
+  try {
+    const res = await fetch(`/api/leads/${encodeURIComponent(leadId)}/status`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ status }),
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return { ok: false };
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, message: body?.error?.message || "تعذّر تغيير الحالة" };
+    }
+    closeLeadModal();
+    await loadLeads();
+    await loadAnalytics();
+    return { ok: true, lead: body.lead };
+  } catch {
+    return { ok: false, message: "تعذّر تغيير الحالة — حاول مرة أخرى" };
+  }
+}
 
 async function patchLead(rowNumber, patch) {
   const res = await fetch(`/api/leads/${encodeURIComponent(rowNumber)}`, {
@@ -439,18 +552,121 @@ el.tenantSelect.addEventListener("change", () => {
 });
 el.saveSettings.addEventListener("click", saveSettings);
 
+// ---------- analytics ----------
+function setAnalyticsStatus(text, tone) {
+  if (!el.analyticsStatus) return;
+  el.analyticsStatus.textContent = text || "";
+  if (tone) el.analyticsStatus.dataset.tone = tone;
+  else delete el.analyticsStatus.dataset.tone;
+}
+
+function renderAnalytics() {
+  const data = state.analytics;
+  if (!data) return;
+  const totals = data.totals || {};
+  el.analyticsTotal.textContent = String(totals.leads ?? 0);
+  el.analyticsConversion.textContent = `${totals.conversionRate ?? 0}%`;
+  el.analyticsHotRate.textContent = `${totals.hotRate ?? 0}%`;
+  el.analyticsWon.textContent = String(totals.won ?? 0);
+
+  const byDay = Array.isArray(data.byDay) ? data.byDay : [];
+  const max = Math.max(1, ...byDay.map((item) => Number(item.count) || 0));
+  el.analyticsChart.innerHTML = byDay
+    .map((item) => {
+      const count = Number(item.count) || 0;
+      const height = Math.round((count / max) * 100);
+      const date = String(item.date || "");
+      return `<div class="ysa-chart-col" title="${escapeHtml(date)}: ${count}">
+        <div class="ysa-chart-bar" style="height:${height}%"></div>
+        <div class="ysa-chart-date">${escapeHtml(date.slice(5))}</div>
+      </div>`;
+    })
+    .join("");
+
+  const funnel = Array.isArray(data.funnel) ? data.funnel : [];
+  el.analyticsFunnel.innerHTML = funnel
+    .map((stage) => {
+      const rate = Math.max(0, Math.min(100, Number(stage.rate) || 0));
+      return `<li class="ysa-funnel-item">
+        <div class="ysa-funnel-meta"><span>${escapeHtml(stage.label)}</span><span>${Number(stage.count) || 0} · ${rate}%</span></div>
+        <div class="ysa-funnel-track"><div class="ysa-funnel-fill" style="width:${rate}%"></div></div>
+      </li>`;
+    })
+    .join("");
+
+  const total = Number(totals.leads) || 0;
+  const sources = Object.entries(data.bySource || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
+  el.analyticsSources.innerHTML = sources.length
+    ? sources
+        .map(([source, count]) => {
+          const percentage = total ? Math.round((Number(count) / total) * 100) : 0;
+          return `<tr><td>${escapeHtml(source)}</td><td>${Number(count) || 0}</td><td>${percentage}%</td></tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="3" style="color:var(--muted)">لا توجد بيانات</td></tr>`;
+}
+
+async function loadAnalytics() {
+  if (!el.analyticsChart) return;
+  state.analyticsLoading = true;
+  setAnalyticsStatus("جارٍ التحميل…");
+  try {
+    const res = await fetch(`/api/analytics/overview?days=${state.analyticsDays}`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("analytics");
+    state.analytics = await res.json();
+    renderAnalytics();
+    setAnalyticsStatus("");
+  } catch {
+    setAnalyticsStatus("تعذّر تحميل التحليلات", "error");
+  } finally {
+    state.analyticsLoading = false;
+  }
+}
+
+el.analyticsRefresh?.addEventListener("click", loadAnalytics);
+el.analyticsDays?.addEventListener("change", () => {
+  state.analyticsDays = Number(el.analyticsDays.value) || 30;
+  loadAnalytics();
+});
+
 // ---------- export CSV ----------
-el.exportBtn.addEventListener("click", () => {
-  const csv = window.buildLeadsCSV(state.leads);
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `ys-leads-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+el.exportBtn.addEventListener("click", async () => {
+  const params = new URLSearchParams();
+  params.set("days", String(state.analyticsDays));
+  if (state.filters.status) params.set("status", state.filters.status);
+  if (state.filters.classification) params.set("classification", state.filters.classification);
+  if (state.filters.from) params.set("from", state.filters.from);
+  if (state.filters.to) params.set("to", state.filters.to);
+  try {
+    const res = await fetch(`/api/analytics/export?${params.toString()}`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("export");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ys-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch {
+    state.error = "تعذّر تصدير الملف — حاول مرة أخرى";
+    el.errorBanner.hidden = false;
+  }
 });
 
 // ---------- init ----------
@@ -462,5 +678,5 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await loadLeads();
+  await Promise.all([loadLeads(), loadAnalytics()]);
 }

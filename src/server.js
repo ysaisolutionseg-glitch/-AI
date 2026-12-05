@@ -19,10 +19,17 @@ import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 import { run as runDatabaseMigration } from "../lib/migrate.js";
-import { getLeads, getLead, updateLead, listTenants, getTenantById, updateTenant } from "../lib/db-service.js";
+import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, updateTenant } from "../lib/db-service.js";
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
 import { normalizeStatus, statusVariants, validateStatusTransition } from "../lib/lead-status.js";
 import { runLeadHandoff } from "../lib/lead-automation.js";
+import {
+  buildAnalyticsOverview,
+  buildConversionFunnel,
+  buildDailySeries,
+  buildSourceBreakdown,
+} from "../lib/analytics-report.js";
+import { buildLeadsCSV } from "../public/csv.js";
 import { processDueFollowups } from "../lib/followup-runner.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
@@ -185,6 +192,64 @@ app.get("/api/analytics", leadsRateLimit, requireAdmin, async (req, res) => {
   const funnel = getFunnelStats(leads);
   const topLocations = getTopLocations(leads, 5);
   return res.json({ leads, count, analytics: { bySource, byDay, funnel, topLocations } });
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function analyticsRange(query = {}) {
+  const days = Math.min(Math.max(Number(query.days) || 30, 1), 365);
+  const from =
+    query.from ||
+    new Date(Date.now() - (days - 1) * DAY_MS).toISOString().slice(0, 10);
+  return {
+    days,
+    from: String(from),
+    to: query.to ? String(query.to) : undefined,
+    tenantId: query.tenantId ? String(query.tenantId) : undefined,
+  };
+}
+
+app.get("/api/analytics/overview", leadsRateLimit, requireAdmin, async (req, res) => {
+  const range = analyticsRange(req.query);
+  const rows = await getLeadsForAnalytics(range);
+  const overview = buildAnalyticsOverview(rows, { days: range.days });
+  return res.json({ ...overview, range: { days: range.days, from: range.from, to: range.to || null } });
+});
+
+app.get("/api/analytics/leads-by-day", leadsRateLimit, requireAdmin, async (req, res) => {
+  const range = analyticsRange(req.query);
+  const rows = await getLeadsForAnalytics(range);
+  return res.json({ days: range.days, series: buildDailySeries(rows, range.days) });
+});
+
+app.get("/api/analytics/leads-by-source", leadsRateLimit, requireAdmin, async (req, res) => {
+  const range = analyticsRange(req.query);
+  const rows = await getLeadsForAnalytics(range);
+  return res.json({ total: rows.length, sources: buildSourceBreakdown(rows) });
+});
+
+app.get("/api/analytics/conversion-funnel", leadsRateLimit, requireAdmin, async (req, res) => {
+  const range = analyticsRange(req.query);
+  const rows = await getLeadsForAnalytics(range);
+  return res.json({ total: rows.length, funnel: buildConversionFunnel(rows) });
+});
+
+app.get("/api/analytics/export", leadsRateLimit, requireAdmin, async (req, res) => {
+  const range = analyticsRange(req.query);
+  const filters = {
+    tenantId: range.tenantId,
+    from: range.from,
+    to: range.to,
+    status: req.query.status ? String(req.query.status) : undefined,
+    classification: req.query.classification ? String(req.query.classification) : undefined,
+    limit: 500,
+  };
+  const { leads } = await getLeads(filters);
+  const csv = buildLeadsCSV(leads);
+  const filename = `ys-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  return res.send(csv);
 });
 app.get("/api/templates", templatesHandler);
 app.get("/api/widget/:clientId", (req, res) => {

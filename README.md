@@ -22,7 +22,11 @@ dashboard manages the pipeline.
 - Multi-industry conversation templates (real estate, clinics, restaurants, beauty, education, gym) with a declarative registry, per-tenant template selection, and allowed widget origins.
 - Lead webhook notifications (retry, backoff, HMAC signature, error log).
 - Landing page template (RTL Arabic, hero, property highlights, embedded widget, contact form fallback).
-- Analytics (source breakdown, daily counts, funnel, top locations).
+- Analytics (source breakdown, daily counts, funnel, top locations) plus Phase 3 analytics APIs and an admin analytics panel.
+- Lead lifecycle statuses (`new → contacted → qualified → won/lost`) with guarded transitions.
+- Handoff delivery by SMTP email or signed HTTPS webhook with SSRF protection and idempotency.
+- Follow-up automation with per-tenant sequences, timezone-aware quiet hours, stop-on-reply, and a protected cron processor.
+- CSV export with UTF-8 BOM and lifecycle/handoff columns.
 - Monitoring (health, ping, error log, slow request log, daily summary).
 - Backup (ZIP snapshot of PostgreSQL, restore; local JSON files when no database).
 - Security hardening (helmet, CSP, CORS allowlist, sanitization, prompt injection guard, rate limits).
@@ -165,8 +169,29 @@ npx vitest run
 Current phase totals: Phase 1: 6 · Phase 2: 27 · Phase 3: 31 · Phase 4: 48 · Phase 5: 63 · Phase 6: ~25 new.
 
 Multi-industry templates add 39 tests (templates registry, DB fields, engine loading, API, industry
-flows, admin settings); the suite currently reports 236 passed | 4 skipped.
+flows, admin settings). Phase 3 (lifecycle, handoff, follow-ups, analytics) adds 52 tests across
+status, handoff, follow-up and analytics suites. The suite currently reports 291 passed | 4 skipped.
 
 ---
 
-All phases delivered. Phase 6 final report + Phase 7 prompt to follow.
+## 17. Handoff, Follow-up & Analytics (Phase 3)
+
+- [Handoff](./docs/handoff.md) — per-tenant email/webhook delivery, SSRF rules, payloads.
+- [Follow-up](./docs/followup.md) — sequences, quiet hours, stop conditions, cron setup.
+- [Analytics](./docs/analytics.md) — endpoint payloads, funnel rules, CSV export, dashboard.
+
+Required production env for these features:
+
+```bash
+# Handoff email
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASS=
+SMTP_FROM="YS AI Solutions <no-reply@example.com>"
+
+# Follow-up cron protection
+CRON_SECRET=replace-with-random-secret
+```
+
+All phases delivered.

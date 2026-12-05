@@ -94,15 +94,79 @@ Query: `classification`, `status`, `from`, `to`, `search`. Response: `{ leads, c
 
 Body: `{ status?, notes? }`. Response: `{ success, lead }`.
 
+### PATCH /api/leads/:id/status
+
+Enforces the lifecycle `new → contacted → qualified → won/lost` and runs handoff when the
+lead reaches the tenant's handoff status. Body: `{ status }`. Legacy labels
+(`New Lead`, `Interested`, `Meeting`) are still accepted and normalised.
+
+Response: `{ success, lead, status, handoff }`. Errors:
+`400 INVALID_STATUS`, `400 INVALID_STATUS_TRANSITION`, `404 LEAD_NOT_FOUND`.
+
 ### DELETE /api/leads/:row
 
 Soft delete: sets `Status = "Deleted"`. Response: `{ success, lead }`.
 
-## Analytics
+## Handoff (protected)
+
+### GET /api/tenants/:id/handoff
+
+Response: `{ tenantId, handoff: { enabled, method, email, webhookUrl, onStatus } }`.
+
+### PATCH /api/tenants/:id/handoff
+
+Body: `{ enabled?, method?, email?, webhookUrl?, onStatus? }` (`method` is
+`email | webhook | whatsapp`). Webhook URLs must be public HTTPS. Response:
+`{ tenantId, handoff }`. See [handoff.md](./handoff.md).
+
+## Follow-up (protected)
+
+### GET /api/tenants/:id/followup
+
+Response: `{ tenantId, followup: { enabled, sequence, quietHours, maxTouches } }`.
+
+### PATCH /api/tenants/:id/followup
+
+Body: `{ enabled?, sequence?, quietHours?, maxTouches? }`. Response:
+`{ tenantId, followup }`. See [followup.md](./followup.md).
+
+### GET | POST /api/cron/followups
+
+Processes due follow-up jobs. Requires `Authorization: Bearer $CRON_SECRET` or
+`x-cron-secret: $CRON_SECRET`. Optional `?limit=` (max 200). Response:
+`{ ok, processed, sent, skipped, failed, rescheduled }`. Returns
+`503 CRON_NOT_CONFIGURED` when the secret is missing.
+
+## Analytics (protected)
+
+All analytics endpoints accept `days` (`1..365`, default 30), `from`, `to`, and
+`tenantId`. See [analytics.md](./analytics.md).
 
 ### GET /api/analytics (admin)
 
-Aggregates: bySource, byDay (7 days), funnel, topLocations.
+Legacy aggregate payload: bySource, byDay (7 days), funnel, topLocations.
+
+### GET /api/analytics/overview
+
+Totals, byStatus, byClassification, bySource, zero-filled `byDay`, cumulative funnel,
+and `topLocations`.
+
+### GET /api/analytics/leads-by-day
+
+`{ days, series: [{ date, count }] }`.
+
+### GET /api/analytics/leads-by-source
+
+`{ total, sources: [{ source, count, percentage }] }`, sorted by count.
+
+### GET /api/analytics/conversion-funnel
+
+`{ total, funnel: [{ stage, label, count, rate }] }`.
+
+### GET /api/analytics/export
+
+CSV attachment with UTF-8 BOM (500-lead cap). Accepts `status` and `classification` in
+addition to the shared range parameters.
 
 ## Admin
 

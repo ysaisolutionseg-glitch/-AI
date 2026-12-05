@@ -20,6 +20,8 @@ export const getLeads = vi.fn(async (filters = {}) => memory.getLeads(filters));
 
 export const getLead = vi.fn(async (id) => memory.getLead(id));
 
+export const getLeadsForAnalytics = vi.fn(async (filters) => memory.getLeadsForAnalytics(filters));
+
 export const updateLead = vi.fn(async (id, updates = {}) => memory.updateLead(id, updates));
 
 export const deleteLead = vi.fn(async (id) => memory.deleteLead(id));

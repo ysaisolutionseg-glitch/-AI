@@ -92,11 +92,32 @@
       .ysa-settings-grid { display: grid; gap: 12px; grid-template-columns: 1fr; margin-bottom: 12px; }
       .ysa-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
       .ysa-textarea { min-height: 84px; resize: vertical; font-family: inherit; }
+      .ysa-analytics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+      .ysa-analytics-card { background: var(--ys-midnight); border: 1px solid var(--line); border-radius: var(--ys-radius-button); padding: 12px; }
+      .ysa-analytics-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+      .ysa-analytics-value { font-size: 22px; font-weight: 800; color: var(--ys-mist); }
+      .ysa-chart { display: flex; align-items: flex-end; gap: 4px; height: 170px; padding: 8px 0 0; overflow-x: auto; }
+      .ysa-chart-col { flex: 1 0 10px; min-width: 10px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+      .ysa-chart-bar { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--ys-teal), rgba(20, 184, 166, 0.35)); }
+      .ysa-chart-date { font-size: 9px; color: var(--muted); margin-top: 4px; writing-mode: vertical-rl; }
+      .ysa-analytics-columns { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+      .ysa-funnel-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+      .ysa-funnel-item { display: grid; gap: 4px; }
+      .ysa-funnel-meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+      .ysa-funnel-track { height: 8px; border-radius: 999px; background: rgba(20, 184, 166, 0.14); overflow: hidden; }
+      .ysa-funnel-fill { height: 100%; border-radius: 999px; background: var(--ys-teal); }
+      .ysa-source-table { width: 100%; border-collapse: collapse; }
+      .ysa-source-table th, .ysa-source-table td { text-align: right; font-size: 13px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+      .ysa-source-table th { color: var(--muted); font-weight: 600; }
+      .ysa-analytics-status { font-size: 13px; color: var(--ys-teal); }
+      .ysa-analytics-status[data-tone="error"] { color: var(--ys-danger-fg-on-dark); }
       @media (min-width: 720px) {
         .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
         .ysa-filters-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end; }
         .ysa-settings-grid { grid-template-columns: 1fr 1fr; }
         .ysa-field-wide { grid-column: 1 / -1; }
+        .ysa-analytics-grid { grid-template-columns: repeat(4, 1fr); }
+        .ysa-analytics-columns { grid-template-columns: 1fr 1fr; }
       }
     </style>
     <script type="module" src="/csv.js"></script>
@@ -116,6 +137,58 @@
           <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">إجمالي Leads الأسبوع</div><div class="ysa-stat-value" id="ysa-stat-week">—</div></div>
           <div class="ysa-stat-card"><div class="ysa-stat-icon">🔥</div><div class="ysa-stat-label">Hot Leads</div><div class="ysa-stat-value" id="ysa-stat-hot">—</div></div>
           <div class="ysa-stat-card"><div class="ysa-stat-icon">📈</div><div class="ysa-stat-label">معدل التحويل</div><div class="ysa-stat-value" id="ysa-stat-conversion">—</div></div>
+        </div>
+      </section>
+
+      <section class="ysa-panel" id="ysa-analytics-section">
+        <div class="ysa-panel-head">
+          <h2>تحليلات الأداء</h2>
+          <div class="ysa-actions">
+            <select id="ysa-analytics-days" class="ysa-select" aria-label="مدة التحليل">
+              <option value="7">آخر 7 أيام</option>
+              <option value="30" selected>آخر 30 يوم</option>
+              <option value="90">آخر 90 يوم</option>
+            </select>
+            <button type="button" id="ysa-analytics-refresh" class="ysa-action-btn">تحديث</button>
+          </div>
+        </div>
+        <div class="ysa-analytics-grid">
+          <div class="ysa-analytics-card">
+            <div class="ysa-analytics-label">إجمالي Leads</div>
+            <div class="ysa-analytics-value" id="ysa-analytics-total">—</div>
+          </div>
+          <div class="ysa-analytics-card">
+            <div class="ysa-analytics-label">معدل التحويل</div>
+            <div class="ysa-analytics-value" id="ysa-analytics-conversion">—</div>
+          </div>
+          <div class="ysa-analytics-card">
+            <div class="ysa-analytics-label">نسبة Hot</div>
+            <div class="ysa-analytics-value" id="ysa-analytics-hotrate">—</div>
+          </div>
+          <div class="ysa-analytics-card">
+            <div class="ysa-analytics-label">Won</div>
+            <div class="ysa-analytics-value" id="ysa-analytics-won">—</div>
+          </div>
+        </div>
+        <div class="ysa-panel-head" style="margin-top: 6px;">
+          <h2 style="font-size: 14px;">Leads يوميًا</h2>
+          <span id="ysa-analytics-status" class="ysa-analytics-status" role="status"></span>
+        </div>
+        <div class="ysa-chart" id="ysa-analytics-chart" role="img" aria-label="عدد الـ Leads لكل يوم"></div>
+        <div class="ysa-analytics-columns">
+          <div>
+            <div class="ysa-analytics-label">مسار التحويل</div>
+            <ul class="ysa-funnel-list" id="ysa-analytics-funnel"></ul>
+          </div>
+          <div>
+            <div class="ysa-analytics-label">المصادر</div>
+            <table class="ysa-source-table">
+              <thead>
+                <tr><th>المصدر</th><th>العدد</th><th>النسبة</th></tr>
+              </thead>
+              <tbody id="ysa-analytics-sources"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -154,13 +227,11 @@
             </select>
             <select id="ysa-filter-status" class="ysa-select">
               <option value="">كل الحالات</option>
-              <option value="New Lead">New Lead</option>
-              <option value="Contacted">Contacted</option>
-              <option value="Interested">Interested</option>
-              <option value="Meeting">Meeting</option>
-              <option value="Won">Won</option>
-              <option value="Lost">Lost</option>
-              <option value="Deleted">Deleted</option>
+              <option value="new">جديد</option>
+              <option value="contacted">تم التواصل</option>
+              <option value="qualified">مؤهل</option>
+              <option value="won">تم البيع</option>
+              <option value="lost">خسارة</option>
             </select>
             <input id="ysa-filter-from" class="ysa-input" type="date" />
             <input id="ysa-filter-to" class="ysa-input" type="date" />

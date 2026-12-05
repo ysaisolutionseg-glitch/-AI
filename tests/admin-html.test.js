@@ -68,3 +68,37 @@ describe("Phase 2 admin bot settings", () => {
     expect(body).toContain("allowedOrigins");
   });
 });
+
+describe("Phase 3 admin analytics and lifecycle statuses", () => {
+  it("renders the analytics dashboard section", async () => {
+    const res = await fetch(`${baseUrl}/admin.html`);
+    const body = await res.text();
+    expect(body).toContain("تحليلات الأداء");
+    expect(body).toContain('id="ysa-analytics-days"');
+    expect(body).toContain('id="ysa-analytics-chart"');
+    expect(body).toContain('id="ysa-analytics-funnel"');
+    expect(body).toContain('id="ysa-analytics-sources"');
+    expect(body).toContain('id="ysa-analytics-total"');
+    expect(body).toContain('id="ysa-analytics-conversion"');
+  });
+
+  it("wires the admin script to the analytics endpoints", async () => {
+    const res = await fetch(`${baseUrl}/admin.js`);
+    const body = await res.text();
+    expect(body).toContain("/api/analytics/overview");
+    expect(body).toContain("/api/analytics/export");
+    expect(body).toContain("loadAnalytics");
+    expect(body).toContain("renderAnalytics");
+  });
+
+  it("uses the canonical lifecycle statuses through the status endpoint", async () => {
+    const res = await fetch(`${baseUrl}/admin.js`);
+    const body = await res.text();
+    expect(body).toContain("/status");
+    expect(body).toContain('"new"');
+    expect(body).toContain('"contacted"');
+    expect(body).toContain('"qualified"');
+    expect(body).toContain('"won"');
+    expect(body).toContain('"lost"');
+  });
+});

@@ -11,6 +11,10 @@ export function buildLeadsCSV(leads) {
     "Classification",
     "Status",
     "Summary",
+    "ContactedAt",
+    "StatusChangedAt",
+    "HandoffStatus",
+    "HandoffSentAt",
   ];
   const escapeCell = (value) => {
     if (value === null || value === undefined) return "";
@@ -39,6 +43,10 @@ export function buildLeadsCSV(leads) {
         lead?.Classification,
         lead?.Status,
         lead?.Summary,
+        lead?.ContactedAt,
+        lead?.StatusChangedAt,
+        lead?.HandoffStatus,
+        lead?.HandoffSentAt,
       ]
         .map(escapeCell)
         .join(","),
