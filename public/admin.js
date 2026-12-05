@@ -163,7 +163,7 @@ function computeStats(leads) {
   const todayCount = leads.filter((l) => String(l?.Timestamp || "").slice(0, 10) === today).length;
   const weekCount = leads.filter((l) => String(l?.Timestamp || "").slice(0, 10) >= weekAgo).length;
   const hotCount = leads.filter((l) => l?.Classification === "Hot").length;
-  const won = leads.filter((l) => l?.Status === "Won").length;
+  const won = leads.filter((l) => canonicalStatus(l?.Status) === "won").length;
   const conversion = leads.length ? Math.round((won / leads.length) * 100) : 0;
   el.statsToday.textContent = String(todayCount);
   el.statsWeek.textContent = String(weekCount);
