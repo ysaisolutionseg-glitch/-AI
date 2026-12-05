@@ -13,6 +13,7 @@ const state = {
   analytics: null,
   analyticsDays: 30,
   analyticsLoading: false,
+  channels: [],
 };
 
 const TEMPLATE_LABELS = {
@@ -109,6 +110,8 @@ const el = {
   analyticsChart: document.getElementById("ysa-analytics-chart"),
   analyticsFunnel: document.getElementById("ysa-analytics-funnel"),
   analyticsSources: document.getElementById("ysa-analytics-sources"),
+  channelsList: document.getElementById("ysa-channels-list"),
+  channelsStatus: document.getElementById("ysa-channels-status"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -549,8 +552,223 @@ async function saveSettings() {
 
 el.tenantSelect.addEventListener("change", () => {
   applyTenantSettings(el.tenantSelect.value);
+  loadChannels();
 });
 el.saveSettings.addEventListener("click", saveSettings);
+
+// ---------- channel management (Telegram / WhatsApp) ----------
+const CHANNEL_LABELS = {
+  web: "الموقع (Widget)",
+  telegram: "تيليجرام",
+  whatsapp: "واتساب",
+};
+
+const CHANNEL_FIELDS = {
+  telegram: [
+    { key: "botToken", label: "Bot Token", secret: true },
+    { key: "webhookSecret", label: "Webhook Secret", secret: true },
+  ],
+  whatsapp: [
+    { key: "phoneNumberId", label: "Phone Number ID" },
+    { key: "accessToken", label: "Access Token", secret: true },
+    { key: "verifyToken", label: "Verify Token", secret: true },
+    { key: "businessAccountId", label: "Business Account ID" },
+    { key: "appSecret", label: "App Secret", secret: true },
+    { key: "approvedTemplates", label: "قوالب معتمدة (مفصولة بفواصل)", list: true },
+  ],
+};
+
+function setChannelsStatus(text, tone) {
+  if (!el.channelsStatus) return;
+  el.channelsStatus.textContent = text || "";
+  if (tone) el.channelsStatus.dataset.tone = tone;
+  else delete el.channelsStatus.dataset.tone;
+}
+
+function setChannelStatus(node, text, tone) {
+  if (!node) return;
+  node.textContent = text || "";
+  if (tone) node.dataset.tone = tone;
+  else delete node.dataset.tone;
+}
+
+function renderChannelField(channelName, field, value) {
+  const id = `ysa-channel-${channelName}-${field.key}`;
+  const raw = field.list
+    ? Array.isArray(value)
+      ? value.join(", ")
+      : String(value || "")
+    : String(value ?? "");
+  return `<label class="ysa-channel-field" for="${id}">
+    <span>${escapeHtml(field.label)}</span>
+    <input id="${id}" class="ysa-input" type="${field.secret ? "password" : "text"}"
+      data-channel-field="${escapeHtml(field.key)}"
+      ${field.list ? 'data-list="true"' : ""}
+      value="${escapeHtml(raw)}" autocomplete="off" />
+  </label>`;
+}
+
+function renderChannelCard(channel) {
+  const name = channel.channel;
+  const label = CHANNEL_LABELS[name] || name;
+  const stats = channel.stats || { leads: 0, messages: 0 };
+
+  if (name === "web") {
+    return `<div class="ysa-channel-card" data-channel="${escapeHtml(name)}">
+      <div class="ysa-channel-card-head">
+        <span class="ysa-channel-name">${escapeHtml(label)} <span class="ysa-channel-badge">قناة أساسية</span></span>
+        <span class="ysa-channel-stats">Leads: ${stats.leads} · رسائل: ${stats.messages}</span>
+      </div>
+      <p class="ysa-channels-hint">تعمل تلقائياً داخل الموقع ولا تحتاج إعداداً.</p>
+    </div>`;
+  }
+
+  const fields = CHANNEL_FIELDS[name] || [];
+  const config = channel.config || {};
+  const fieldsHtml = fields.map((field) => renderChannelField(name, field, config[field.key])).join("");
+  const checked = channel.enabled ? " checked" : "";
+  const badge = channel.exists
+    ? channel.configured
+      ? "مفعّل"
+      : "ناقص الإعداد"
+    : "غير مضاف";
+
+  return `<div class="ysa-channel-card" data-channel="${escapeHtml(name)}" data-exists="${channel.exists ? "true" : "false"}">
+    <div class="ysa-channel-card-head">
+      <span class="ysa-channel-name">${escapeHtml(label)} <span class="ysa-channel-badge">${escapeHtml(badge)}</span></span>
+      <span class="ysa-channel-stats">Leads: ${stats.leads} · رسائل: ${stats.messages}</span>
+    </div>
+    <div class="ysa-channel-grid">${fieldsHtml}</div>
+    <div class="ysa-channel-actions">
+      <label class="ysa-channel-toggle">
+        <input type="checkbox" id="ysa-channel-${escapeHtml(name)}-enabled"${checked} />
+        <span>مفعّلة</span>
+      </label>
+      <input class="ysa-input" type="text" data-channel-test
+        placeholder="معرّف المستخدم للاختبار" aria-label="معرّف المستخدم للاختبار" />
+      <button type="button" class="ysa-btn" data-channel-save>حفظ</button>
+      <button type="button" class="ysa-action-btn" data-channel-test-send>إرسال اختبار</button>
+      <span class="ysa-channel-status" role="status"></span>
+    </div>
+  </div>`;
+}
+
+function renderChannels() {
+  if (!el.channelsList) return;
+  el.channelsList.innerHTML = state.channels.map(renderChannelCard).join("");
+  el.channelsList.querySelectorAll("[data-channel]").forEach((card) => {
+    const name = card.dataset.channel;
+    if (name === "web") return;
+    card.querySelector("[data-channel-save]")?.addEventListener("click", () => saveChannel(name, card));
+    card.querySelector("[data-channel-test-send]")?.addEventListener("click", () => testChannel(name, card));
+  });
+}
+
+function readChannelConfig(card) {
+  const config = {};
+  card.querySelectorAll("[data-channel-field]").forEach((input) => {
+    const key = input.dataset.channelField;
+    const value = input.value.trim();
+    if (input.dataset.list === "true") {
+      config[key] = value
+        ? value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean)
+        : [];
+    } else {
+      config[key] = value;
+    }
+  });
+  return config;
+}
+
+async function loadChannels() {
+  if (!el.channelsList) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  setChannelsStatus("جارٍ التحميل…");
+  try {
+    const res = await fetch(`/api/tenants/${encodeURIComponent(tenantId)}/channels`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("channels");
+    const body = await res.json();
+    state.channels = Array.isArray(body.channels) ? body.channels : [];
+    renderChannels();
+    setChannelsStatus("");
+  } catch {
+    setChannelsStatus("تعذّر تحميل القنوات — حاول مرة أخرى", "error");
+  }
+}
+
+async function saveChannel(name, card) {
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  const statusNode = card.querySelector(".ysa-channel-status");
+  const config = readChannelConfig(card);
+  const enabled = card.querySelector(`#ysa-channel-${name}-enabled`)?.checked ?? true;
+  const exists = card.dataset.exists === "true";
+  setChannelStatus(statusNode, "جارٍ الحفظ…");
+
+  const url = exists
+    ? `/api/tenants/${encodeURIComponent(tenantId)}/channels/${encodeURIComponent(name)}`
+    : `/api/tenants/${encodeURIComponent(tenantId)}/channels`;
+  const body = exists ? { config, enabled } : { channel: name, config, enabled };
+
+  try {
+    const res = await fetch(url, {
+      method: exists ? "PATCH" : "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("save");
+    setChannelStatus(statusNode, "تم الحفظ ✅");
+    await loadChannels();
+  } catch {
+    setChannelStatus(statusNode, "تعذّر الحفظ — حاول مرة أخرى", "error");
+  }
+}
+
+async function testChannel(name, card) {
+  const tenantId = state.settingsTenantId;
+  const externalUserId = card.querySelector("[data-channel-test]")?.value.trim();
+  const statusNode = card.querySelector(".ysa-channel-status");
+  if (!tenantId) return;
+  if (!externalUserId) {
+    setChannelStatus(statusNode, "اكتب معرّف المستخدم أولاً", "error");
+    return;
+  }
+  setChannelStatus(statusNode, "جارٍ الإرسال…");
+  try {
+    const res = await fetch(`/api/channels/${encodeURIComponent(name)}/test`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ tenantId, externalUserId, message: "رسالة تجريبية من YS AI Solutions" }),
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("test");
+    const body = await res.json();
+    if (body.success) setChannelStatus(statusNode, "تم إرسال الاختبار ✅");
+    else setChannelStatus(statusNode, body.error || "لم يُرسل الاختبار", "error");
+  } catch {
+    setChannelStatus(statusNode, "تعذّر إرسال الاختبار", "error");
+  }
+}
 
 // ---------- analytics ----------
 function setAnalyticsStatus(text, tone) {
@@ -678,5 +896,5 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels()]);
 }

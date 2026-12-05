@@ -118,14 +118,14 @@ export async function tenantChannelsHandler(req, res) {
 
   for (const adapter of getAllChannels()) {
     const row = byName.get(adapter.name);
-    if (!row && adapter.name !== "web") continue;
     const stats = await getChannelStats(tenant.id, adapter.name);
     channels.push({
       channel: adapter.name,
-      enabled: row ? Boolean(row.enabled) : true,
+      exists: Boolean(row) || adapter.name === "web",
+      enabled: row ? Boolean(row.enabled) : adapter.name === "web",
       config: maskConfig(row?.config || {}),
       capabilities: adapter.capabilities(),
-      configured: row ? adapter.isConfigured(row.config || {}) : true,
+      configured: row ? adapter.isConfigured(row.config || {}) : adapter.name === "web",
       stats,
       createdAt: row?.createdAt ?? null,
       updatedAt: row?.updatedAt ?? null,

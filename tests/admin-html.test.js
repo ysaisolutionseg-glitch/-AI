@@ -102,3 +102,32 @@ describe("Phase 3 admin analytics and lifecycle statuses", () => {
     expect(body).toContain('"lost"');
   });
 });
+
+describe("Phase 4 admin channel management", () => {
+  it("renders the channels section with a card container and status target", async () => {
+    const res = await fetch(`${baseUrl}/admin.html`);
+    const body = await res.text();
+    expect(body).toContain('id="ysa-channels-section"');
+    expect(body).toContain('id="ysa-channels-list"');
+    expect(body).toContain('id="ysa-channels-status"');
+    expect(body).toContain("قنوات التواصل");
+  });
+
+  it("wires the admin script to the channel management endpoints", async () => {
+    const res = await fetch(`${baseUrl}/admin.js`);
+    const body = await res.text();
+    expect(body).toContain("/channels");
+    expect(body).toContain("/api/channels/");
+    expect(body).toContain("loadChannels");
+    expect(body).toContain("renderChannels");
+    expect(body).toContain("testChannel");
+  });
+
+  it("reloads channels when the tenant selector changes", async () => {
+    const res = await fetch(`${baseUrl}/admin.js`);
+    const body = await res.text();
+    const changeHandler = body.slice(body.indexOf("el.tenantSelect.addEventListener"));
+    expect(changeHandler).toContain("applyTenantSettings");
+    expect(changeHandler).toContain("loadChannels");
+  });
+});

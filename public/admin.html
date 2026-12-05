@@ -111,6 +111,20 @@
       .ysa-source-table th { color: var(--muted); font-weight: 600; }
       .ysa-analytics-status { font-size: 13px; color: var(--ys-teal); }
       .ysa-analytics-status[data-tone="error"] { color: var(--ys-danger-fg-on-dark); }
+      .ysa-channels-hint { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+      .ysa-channels-list { display: grid; gap: 14px; }
+      .ysa-channel-card { border: 1px solid var(--line); border-radius: var(--ys-radius-sm); padding: 14px; background: var(--ys-surface); }
+      .ysa-channel-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+      .ysa-channel-name { font-weight: 700; font-size: 15px; }
+      .ysa-channel-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(20, 184, 166, 0.15); color: var(--ys-teal); }
+      .ysa-channel-stats { font-size: 12px; color: var(--muted); }
+      .ysa-channel-grid { display: grid; gap: 10px; margin-bottom: 10px; }
+      .ysa-channel-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .ysa-channel-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+      .ysa-channel-field span { color: var(--muted); }
+      .ysa-channel-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+      .ysa-channel-status { font-size: 12px; color: var(--ys-teal); }
+      .ysa-channel-status[data-tone="error"] { color: var(--ys-danger-fg-on-dark); }
       @media (min-width: 720px) {
         .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
         .ysa-filters-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end; }
@@ -212,6 +226,17 @@
           </label>
         </div>
         <button type="button" id="ysa-save-settings" class="ysa-btn">حفظ الإعدادات</button>
+      </section>
+
+      <section class="ysa-panel" id="ysa-channels-section">
+        <div class="ysa-panel-head">
+          <h2>قنوات التواصل</h2>
+          <span id="ysa-channels-status" class="ysa-settings-status" role="status"></span>
+        </div>
+        <p class="ysa-channels-hint">
+          اربط تيليجرام أو واتساب لكل عميل. الأسرار تُحفظ على السيرفر ولا تظهر كاملة بعد الحفظ.
+        </p>
+        <div id="ysa-channels-list" class="ysa-channels-list"></div>
       </section>
 
       <section class="ysa-panel">
