@@ -26,11 +26,37 @@ export const updateLead = vi.fn(async (id, updates = {}) => memory.updateLead(id
 
 export const deleteLead = vi.fn(async (id) => memory.deleteLead(id));
 
-export const saveConversation = vi.fn(async (leadId, tenantId, role, message) =>
-  memory.saveConversation(leadId, tenantId, role, message),
+export const saveConversation = vi.fn(async (leadId, tenantId, role, message, meta) =>
+  memory.saveConversation(leadId, tenantId, role, message, meta),
 );
 
-export const getConversations = vi.fn(async (leadId) => memory.getConversations(leadId));
+export const getConversations = vi.fn(async (leadId, options) =>
+  memory.getConversations(leadId, options),
+);
+
+export const listChannelConfigs = vi.fn(async (tenantId) => memory.listChannelConfigs(tenantId));
+
+export const getChannelConfig = vi.fn(async (tenantId, channel) =>
+  memory.getChannelConfig(tenantId, channel),
+);
+
+export const upsertChannelConfig = vi.fn(async (tenantId, channel, input) =>
+  memory.upsertChannelConfig(tenantId, channel, input),
+);
+
+export const deleteChannelConfig = vi.fn(async (tenantId, channel) =>
+  memory.deleteChannelConfig(tenantId, channel),
+);
+
+export const getChannelSession = vi.fn(async (tenantId, channel, externalUserId) =>
+  memory.getChannelSession(tenantId, channel, externalUserId),
+);
+
+export const upsertChannelSession = vi.fn(async (params) => memory.upsertChannelSession(params));
+
+export const getChannelStats = vi.fn(async (tenantId, channel) =>
+  memory.getChannelStats(tenantId, channel),
+);
 
 export const scheduleFollowupsForLead = vi.fn(async (params) => memory.scheduleFollowupsForLead(params));
 

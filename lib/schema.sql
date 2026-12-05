@@ -94,6 +94,39 @@ CREATE TABLE IF NOT EXISTS conversations (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Multi-channel conversation metadata. Existing rows default to the web
+-- channel so the pre-channel behaviour is unchanged.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'web';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS external_user_id TEXT;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS external_message_id TEXT;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS state JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS channel_configs (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  channel     TEXT NOT NULL,
+  config      JSONB NOT NULL DEFAULT '{}'::jsonb,
+  enabled     BOOLEAN NOT NULL DEFAULT true,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, channel)
+);
+
+CREATE TABLE IF NOT EXISTS channel_sessions (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  channel         TEXT NOT NULL,
+  external_user_id TEXT NOT NULL,
+  lead_id         UUID REFERENCES leads(id) ON DELETE SET NULL,
+  state           JSONB NOT NULL DEFAULT '{}'::jsonb,
+  opted_out       BOOLEAN NOT NULL DEFAULT false,
+  last_inbound_at TIMESTAMPTZ,
+  last_outbound_at TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, channel, external_user_id)
+);
+
 CREATE TABLE IF NOT EXISTS followup_jobs (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id     TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -123,6 +156,9 @@ CREATE INDEX IF NOT EXISTS idx_leads_location ON leads (location);
 CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations (lead_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_tenant_id ON conversations (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_created_at ON conversations (created_at);
+CREATE INDEX IF NOT EXISTS idx_conversations_channel_user ON conversations (tenant_id, channel, external_user_id);
+CREATE INDEX IF NOT EXISTS idx_channel_configs_tenant ON channel_configs (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_channel_sessions_user ON channel_sessions (tenant_id, channel, external_user_id);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_due ON followup_jobs (status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_lead ON followup_jobs (lead_id);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_tenant ON followup_jobs (tenant_id);
