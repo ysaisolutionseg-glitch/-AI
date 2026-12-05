@@ -58,6 +58,8 @@ export const getChannelStats = vi.fn(async (tenantId, channel) =>
   memory.getChannelStats(tenantId, channel),
 );
 
+export const linkConversationsToLead = vi.fn(async (input) => memory.linkConversationsToLead(input));
+
 export const scheduleFollowupsForLead = vi.fn(async (params) => memory.scheduleFollowupsForLead(params));
 
 export const cancelFollowupsForLead = vi.fn(async (leadId, reason) =>
