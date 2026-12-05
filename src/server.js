@@ -31,6 +31,8 @@ import {
 } from "../lib/analytics-report.js";
 import { buildLeadsCSV } from "../public/csv.js";
 import { processDueFollowups } from "../lib/followup-runner.js";
+import { telegramWebhookHandler } from "../api/telegram/webhook.js";
+import { whatsappVerifyHandler, whatsappWebhookHandler } from "../api/whatsapp/webhook.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -58,7 +60,17 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json({ limit: "16kb" }));
+app.use(
+  express.json({
+    limit: "16kb",
+    // WhatsApp signs the raw request body; keep it before JSON parsing.
+    verify: (req, res, buffer) => {
+      if (String(req.originalUrl || "").startsWith("/api/whatsapp/webhook")) {
+        req.rawBody = buffer.toString("utf8");
+      }
+    },
+  }),
+);
 app.use(cookieParser());
 
 const RATE_LIMITED_MESSAGE = "أرسلت طلبات كثيرة — انتظر قليلاً وحاول مرة أخرى";
@@ -151,6 +163,15 @@ async function handleFollowupCron(req, res) {
 
 app.get("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 app.post("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
+
+// Channel webhooks. Telegram verifies x-telegram-bot-api-secret-token; WhatsApp
+// uses the GET verify token plus an optional POST X-Hub-Signature-256.
+app.post("/api/telegram/webhook", telegramWebhookHandler);
+app.post("/api/telegram/webhook/:tenantId", telegramWebhookHandler);
+app.get("/api/whatsapp/webhook", whatsappVerifyHandler);
+app.get("/api/whatsapp/webhook/:tenantId", whatsappVerifyHandler);
+app.post("/api/whatsapp/webhook", whatsappWebhookHandler);
+app.post("/api/whatsapp/webhook/:tenantId", whatsappWebhookHandler);
 
 app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
   const { classification, status, from, to, search } = req.query || {};
