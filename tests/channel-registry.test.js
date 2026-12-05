@@ -117,6 +117,12 @@ describe("channel registry", () => {
     expect(getAllChannels().map((adapter) => adapter.name)).toContain("web");
   });
 
+  it("registers telegram and whatsapp by default", () => {
+    expect(getAllChannels().map((adapter) => adapter.name)).toEqual(
+      expect.arrayContaining(["web", "telegram", "whatsapp"]),
+    );
+  });
+
   it("registers and retrieves a custom adapter", () => {
     const adapter = new TestAdapter("custom");
     registerChannel(adapter);
