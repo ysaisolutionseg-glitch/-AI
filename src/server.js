@@ -34,6 +34,14 @@ import { processDueFollowups } from "../lib/followup-runner.js";
 import { telegramWebhookHandler } from "../api/telegram/webhook.js";
 import { whatsappVerifyHandler, whatsappWebhookHandler } from "../api/whatsapp/webhook.js";
 import {
+  createTenantChannelHandler,
+  deleteTenantChannelHandler,
+  listChannelsHandler,
+  tenantChannelsHandler,
+  testChannelHandler,
+  updateTenantChannelHandler,
+} from "../api/channels.js";
+import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
   validateFollowupSequence,
@@ -172,6 +180,14 @@ app.get("/api/whatsapp/webhook", whatsappVerifyHandler);
 app.get("/api/whatsapp/webhook/:tenantId", whatsappVerifyHandler);
 app.post("/api/whatsapp/webhook", whatsappWebhookHandler);
 app.post("/api/whatsapp/webhook/:tenantId", whatsappWebhookHandler);
+
+// Channel registry and per-tenant channel configuration (admin only).
+app.get("/api/channels", listChannelsHandler);
+app.get("/api/tenants/:id/channels", leadsRateLimit, requireAdmin, tenantChannelsHandler);
+app.post("/api/tenants/:id/channels", leadsRateLimit, requireAdmin, createTenantChannelHandler);
+app.patch("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, updateTenantChannelHandler);
+app.delete("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, deleteTenantChannelHandler);
+app.post("/api/channels/:channel/test", leadsRateLimit, requireAdmin, testChannelHandler);
 
 app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
   const { classification, status, from, to, search } = req.query || {};
