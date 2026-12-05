@@ -168,6 +168,53 @@ and `topLocations`.
 CSV attachment with UTF-8 BOM (500-lead cap). Accepts `status` and `classification` in
 addition to the shared range parameters.
 
+## Channels
+
+### GET /api/channels
+
+Public. Lists registered channels:
+
+```json
+{ "channels": [{ "channel": "telegram", "capabilities": { "quickReplies": true, "templates": false, "media": true, "maxTextLength": 4096 } }] }
+```
+
+### GET /api/tenants/:id/channels
+
+Admin. Always includes `web`, plus every registered channel. Each entry:
+`{ channel, exists, enabled, config, capabilities, configured, stats: { leads, messages } }`.
+Secrets are masked as `********`.
+
+### POST /api/tenants/:id/channels
+
+Admin. Body: `{ channel, config, enabled }`. `201 { channel }`. Unknown channel or
+tenant → `404`; `web` → `400`; already configured → `409`.
+
+### PATCH /api/tenants/:id/channels/:channel
+
+Admin. Body: `{ config?, enabled? }`. Masked secrets keep the stored value.
+`200 { channel }`. Unconfigured → `404`.
+
+### DELETE /api/tenants/:id/channels/:channel
+
+Admin. `200 { deleted, channel }`. Unconfigured → `404`.
+
+### POST /api/channels/:channel/test
+
+Admin. Body: `{ tenantId, externalUserId, message? }`. Sends through the adapter.
+Returns `{ success, skipped, messageId, error }`. An unconfigured or disabled
+channel returns `200 { success: false, skipped: true, error: "<CHANNEL>_NOT_CONFIGURED" }`.
+
+### POST /api/telegram/webhook[/:tenantId]
+
+Verifies `x-telegram-bot-api-secret-token` (when configured), processes updates and
+replies through the Bot API. Disabled channel → `200 { ok: true, skipped: "channel_disabled" }`;
+bad secret → `401`; no config → `200 { ok: true, skipped: "channel_not_configured" }`.
+
+### GET|POST /api/whatsapp/webhook[/:tenantId]
+
+`GET` answers `hub.challenge` for a matching `hub.verify_token`. `POST` verifies the
+optional `X-Hub-Signature-256` and processes messages. Same skip/error shapes as Telegram.
+
 ## Admin
 
 ### POST /api/admin/login

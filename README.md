@@ -170,7 +170,10 @@ Current phase totals: Phase 1: 6 · Phase 2: 27 · Phase 3: 31 · Phase 4: 48 ·
 
 Multi-industry templates add 39 tests (templates registry, DB fields, engine loading, API, industry
 flows, admin settings). Phase 3 (lifecycle, handoff, follow-ups, analytics) adds 52 tests across
-status, handoff, follow-up and analytics suites. The suite currently reports 291 passed | 4 skipped.
+status, handoff, follow-up and analytics suites. Phase 4 (channels) adds the
+adapter registry, Telegram and WhatsApp adapters, multi-channel handler, storage,
+webhook routes, management APIs and admin UI. The suite currently reports
+397 passed | 7 skipped.
 
 ---
 
@@ -195,3 +198,54 @@ CRON_SECRET=replace-with-random-secret
 ```
 
 All phases delivered.
+
+---
+
+## 18. Channels: Telegram & WhatsApp (Phase 4)
+
+The qualification flow now runs unchanged on multiple channels. Each
+`(tenant, channel, external user)` gets its own session, transcript and lead.
+
+- [Telegram](./docs/channels/telegram.md) — BotFather setup, webhook secret, env fallback.
+- [WhatsApp](./docs/channels/whatsapp.md) — Cloud API, 24-hour window, templates, opt-out.
+
+Endpoints:
+
+```
+GET    /api/channels                       # registered channels + capabilities
+GET    /api/tenants/:id/channels           # configured channels + stats (admin)
+POST   /api/tenants/:id/channels           # add a channel (admin)
+PATCH  /api/tenants/:id/channels/:channel  # update config/enabled (admin)
+DELETE /api/tenants/:id/channels/:channel  # remove (admin)
+POST   /api/channels/:channel/test         # test send (admin)
+POST   /api/telegram/webhook[/:tenantId]
+GET|POST /api/whatsapp/webhook[/:tenantId]
+```
+
+Webhooks and setup guides:
+
+```bash
+# Telegram
+https://your-app.example/api/telegram/webhook
+
+# WhatsApp (Meta callback URL + verify token)
+https://your-app.example/api/whatsapp/webhook
+```
+
+Secrets (`botToken`, `webhookSecret`, `accessToken`, `verifyToken`, `appSecret`)
+are masked as `********` in API responses; saving the mask back keeps the value.
+The admin dashboard exposes a **قنوات التواصل** section to add channels, toggle
+them, and send a test message.
+
+Channel env fallback:
+
+```bash
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+
+WHATSAPP_PHONE_NUMBER_ID=
+WHATSAPP_ACCESS_TOKEN=
+WHATSAPP_BUSINESS_ACCOUNT_ID=
+WHATSAPP_VERIFY_TOKEN=
+WHATSAPP_APP_SECRET=
+```
