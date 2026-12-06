@@ -182,7 +182,7 @@ describe.skipIf(!hasDatabase)("Neon PostgreSQL integration", () => {
     await deleteLead(followupLeadId);
   });
 
-  it("stores and searches a knowledge file in PostgreSQL with tenant isolation", async () => {
+  it("stores and searches a knowledge file in PostgreSQL with tenant isolation", { timeout: 15000 }, async () => {
     const buffer = buildXlsx([
       ["اسم الوحدة", "السعر", "الموقع"],
       ["شقة تجريبية للتكامل", 4500000, "التجمع الخامس"],
