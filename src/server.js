@@ -42,6 +42,7 @@ import {
   updateTenantChannelHandler,
 } from "../api/channels.js";
 import { knowledgeRouter } from "../api/knowledge.js";
+import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -192,6 +193,9 @@ app.post("/api/channels/:channel/test", leadsRateLimit, requireAdmin, testChanne
 
 // Tenant knowledge base: Excel/CSV upload and file management (admin only).
 app.use("/api/knowledge", leadsRateLimit, requireAdmin, knowledgeRouter);
+
+// LLM Usage tracking (admin only).
+app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
 
 app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
   const { classification, status, from, to, search } = req.query || {};

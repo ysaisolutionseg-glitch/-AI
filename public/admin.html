@@ -279,6 +279,30 @@
         <div id="ysa-knowledge-preview" class="ysa-knowledge-preview"></div>
       </section>
 
+      <section class="ysa-panel" id="ysa-ai-usage-section">
+        <div class="ysa-panel-head">
+          <h2>استخدام الذكاء الاصطناعي</h2>
+          <span id="ysa-ai-usage-status" class="ysa-settings-status" role="status"></span>
+        </div>
+        <div class="ysa-stats-grid">
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">🤖</div><div class="ysa-stat-label">إجمالي الرسائل اليوم</div><div class="ysa-stat-value" id="ysa-ai-messages-today">—</div></div>
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">🔢</div><div class="ysa-stat-label">إجمالي التوكنز اليوم</div><div class="ysa-stat-value" id="ysa-ai-tokens-today">—</div></div>
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">💰</div><div class="ysa-stat-label">التكلفة المقدرة اليوم</div><div class="ysa-stat-value" id="ysa-ai-cost-today">—</div></div>
+          <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">نسبة الاستخدام اليومي</div><div class="ysa-stat-value" id="ysa-ai-usage-pct">—</div></div>
+        </div>
+        <div class="ysa-ai-usage-chart">
+          <canvas id="ysa-ai-usage-chart" height="120" aria-label="استخدام الذكاء الاصطناعي خلال 7 أيام"></canvas>
+        </div>
+        <div class="ysa-ai-providers">
+          <h3>التوزيع حسب المزود</h3>
+          <table class="ysa-table">
+            <thead><tr><th>المزود</th><th>الرسائل</th><th>التوكنز</th><th>التكلفة</th></tr></thead>
+            <tbody id="ysa-ai-providers-body"></tbody>
+          </table>
+        </div>
+        <div class="ysa-ai-alerts" id="ysa-ai-alerts"></div>
+      </section>
+
       <section class="ysa-panel">
         <div class="ysa-filters">
           <div class="ysa-filters-row">

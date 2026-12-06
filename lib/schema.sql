@@ -216,6 +216,22 @@ FROM leads
 WHERE lower(status) <> 'deleted'
 GROUP BY tenant_id, (created_at AT TIME ZONE 'UTC')::date;
 
+-- LLM usage tracking for cost control.
+CREATE TABLE IF NOT EXISTS llm_usage (
+  tenant_id   TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  date        DATE NOT NULL,
+  tokens      BIGINT NOT NULL DEFAULT 0,
+  messages    INTEGER NOT NULL DEFAULT 0,
+  cost        NUMERIC(10, 4) NOT NULL DEFAULT 0,
+  by_provider JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_tenant ON llm_usage (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_llm_usage_date ON llm_usage (date);
+
 -- Default demo tenant. id "demo" is also the widget client id, so it must stay
 -- stable across environments.
 INSERT INTO tenants (id, name, slug, config, status, subscription)

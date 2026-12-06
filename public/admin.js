@@ -16,6 +16,7 @@ const state = {
   channels: [],
   knowledgeFiles: [],
   knowledgePendingFile: null,
+  aiUsage: null,
 };
 
 const TEMPLATE_LABELS = {
@@ -120,6 +121,14 @@ const el = {
   knowledgeList: document.getElementById("ysa-knowledge-list"),
   knowledgePreview: document.getElementById("ysa-knowledge-preview"),
   knowledgeMapping: document.getElementById("ysa-knowledge-mapping"),
+  aiMessagesToday: document.getElementById("ysa-ai-messages-today"),
+  aiTokensToday: document.getElementById("ysa-ai-tokens-today"),
+  aiCostToday: document.getElementById("ysa-ai-cost-today"),
+  aiUsagePct: document.getElementById("ysa-ai-usage-pct"),
+  aiUsageChart: document.getElementById("ysa-ai-usage-chart"),
+  aiProvidersBody: document.getElementById("ysa-ai-providers-body"),
+  aiAlerts: document.getElementById("ysa-ai-alerts"),
+  aiUsageStatus: document.getElementById("ysa-ai-usage-status"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -562,6 +571,7 @@ el.tenantSelect.addEventListener("change", () => {
   applyTenantSettings(el.tenantSelect.value);
   loadChannels();
   loadKnowledge();
+  loadAIUsage();
 });
 el.saveSettings.addEventListener("click", saveSettings);
 
@@ -989,6 +999,103 @@ async function loadKnowledge() {
   }
 }
 
+async function loadAIUsage() {
+  if (!el.aiMessagesToday) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  try {
+    const res = await fetch(
+      `/api/llm/usage?tenantId=${encodeURIComponent(tenantId)}`,
+      { credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("ai-usage");
+    const body = await res.json();
+    state.aiUsage = body;
+    renderAIUsage();
+  } catch {
+    // Silently fail, AI usage is optional
+  }
+}
+
+function renderAIUsage() {
+  if (!state.aiUsage || !el.aiMessagesToday) return;
+  const usage = state.aiUsage;
+  const today = usage.today || {};
+  const limits = usage.limits || {};
+  const usagePct = usage.usagePercent || {};
+  const history = usage.history || [];
+
+  el.aiMessagesToday.textContent = today.messages?.toLocaleString() || "0";
+  el.aiTokensToday.textContent = today.tokens?.toLocaleString() || "0";
+  el.aiCostToday.textContent = today.cost ? `${today.cost.toFixed(4)} $` : "0 $";
+  
+  const pct = Math.max(usagePct.tokens || 0, usagePct.messages || 0);
+  el.aiUsagePct.textContent = `${pct}%`;
+  if (pct >= 80) {
+    el.aiUsagePct.style.color = "var(--ys-danger-fg-on-dark)";
+  } else if (pct >= 50) {
+    el.aiUsagePct.style.color = "var(--ys-warning-fg-on-dark, #f59e0b)";
+  } else {
+    el.aiUsagePct.style.color = "var(--ys-teal)";
+  }
+
+  // Render providers table
+  if (el.aiProvidersBody) {
+    const byProvider = today.byProvider || {};
+    el.aiProvidersBody.innerHTML = Object.entries(byProvider)
+      .map(([provider, tokens]) => {
+        const cost = tokens > 0 ? (tokens / 1000) * (provider === "openai" ? 0.03 : 0) : 0;
+        return `<tr>
+          <td>${provider}</td>
+          <td>${today.messages ? Math.round(today.messages * (tokens / (today.tokens || 1))) : 0}</td>
+          <td>${Number(tokens).toLocaleString()}</td>
+          <td>${cost.toFixed(4)} $</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  // Render alerts
+  if (el.aiAlerts) {
+    const alerts = [];
+    if (usage.isLimited) {
+      alerts.push(`⚠️ تم تجاوز الحد اليومي — سيتم استخدام القواعد فقط`);
+    } else if (pct >= 80) {
+      alerts.push(`⚠️ استخدام عالي (${pct}%) — قريب من الحد اليومي`);
+    }
+    if (alerts.length > 0) {
+      el.aiAlerts.innerHTML = alerts.map(a => `<div class="ysa-alert ysa-alert-warning">${a}</div>`).join("");
+    } else {
+      el.aiAlerts.innerHTML = "";
+    }
+  }
+
+  // Render chart
+  if (el.aiUsageChart && history.length > 0) {
+    const ctx = el.aiUsageChart.getContext("2d");
+    ctx.clearRect(0, 0, el.aiUsageChart.width, el.aiUsageChart.height);
+    const maxTokens = Math.max(...history.map(d => d.tokens || 0), 1);
+    const width = el.aiUsageChart.width;
+    const height = el.aiUsageChart.height;
+    const barWidth = width / history.length;
+    history.slice().reverse().forEach((day, i) => {
+      const x = i * barWidth;
+      const barHeight = ((day.tokens || 0) / maxTokens) * (height - 20);
+      const y = height - barHeight - 10;
+      ctx.fillStyle = day.tokens > (limits.maxTokensPerDay || 100000) * 0.8 ? "rgba(239, 68, 68, 0.8)" : "rgba(20, 184, 166, 0.8)";
+      ctx.fillRect(x + 2, y, barWidth - 4, barHeight);
+      ctx.fillStyle = "rgba(255,255,255,0.6)";
+      ctx.font = "9px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(day.date?.slice(5) || "", x + barWidth / 2, height - 2);
+    });
+  }
+}
+
 function hideKnowledgeMapping() {
   if (!el.knowledgeMapping) return;
   el.knowledgeMapping.hidden = true;
@@ -1086,6 +1193,7 @@ async function uploadKnowledge() {
         : `تم رفع الملف: ${rowCount} صف.`,
     );
     await loadKnowledge();
+    await loadAIUsage();
   } catch {
     setKnowledgeStatus("تعذّر رفع الملف — حاول مرة أخرى", "error");
   }
@@ -1159,6 +1267,7 @@ async function deleteKnowledgeFile(fileId) {
     if (el.knowledgePreview) el.knowledgePreview.innerHTML = "";
     setKnowledgeStatus("تم حذف الملف.");
     await loadKnowledge();
+    await loadAIUsage();
   } catch {
     setKnowledgeStatus("تعذّر حذف الملف — حاول مرة أخرى", "error");
   }
@@ -1180,5 +1289,5 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage()]);
 }
