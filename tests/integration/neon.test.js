@@ -8,6 +8,14 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { isDatabaseConfigured, query } from "../../lib/database.js";
 import { closePool } from "../../lib/database.js";
 import { run as runMigration } from "../../lib/migrate.js";
+import { buildXlsx } from "../helpers/xlsx-fixture.js";
+import {
+  deleteKnowledgeFileForTenant,
+  getKnowledgeFileForTenant,
+  importKnowledgeFile,
+  previewKnowledgeFile,
+} from "../../lib/knowledge/service.js";
+import { getKnowledgeRows, searchKnowledgeRows } from "../../lib/db-service.js";
 import {
   cancelFollowupsForLead,
   deleteLead,
@@ -172,5 +180,49 @@ describe.skipIf(!hasDatabase)("Neon PostgreSQL integration", () => {
     expect(cancelled.cancelled).toBe(2);
 
     await deleteLead(followupLeadId);
+  });
+
+  it("stores and searches a knowledge file in PostgreSQL with tenant isolation", async () => {
+    const buffer = buildXlsx([
+      ["اسم الوحدة", "السعر", "الموقع"],
+      ["شقة تجريبية للتكامل", 4500000, "التجمع الخامس"],
+    ]);
+    const imported = await importKnowledgeFile({
+      tenantId: "demo",
+      buffer,
+      filename: "neon-knowledge.xlsx",
+      mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+
+    expect(imported.file.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(imported.file.rowCount).toBe(1);
+    expect(imported.file).not.toHaveProperty("fileData");
+
+    const rows = await getKnowledgeRows("demo", imported.file.id, { limit: 10, offset: 0 });
+    expect(rows.total).toBe(1);
+    expect(rows.rows[0].data.location).toBe("التجمع الخامس");
+
+    const found = await searchKnowledgeRows("demo", { terms: ["التجمع"], limit: 5 });
+    expect(found.some((row) => row.fileId === imported.file.id)).toBe(true);
+
+    const otherTenant = await getKnowledgeRows("other", imported.file.id, { limit: 10, offset: 0 });
+    expect(otherTenant.rows).toHaveLength(0);
+
+    const again = await importKnowledgeFile({
+      tenantId: "demo",
+      buffer,
+      filename: "neon-knowledge.xlsx",
+      mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    expect(again.updated).toBe(true);
+    expect(again.file.id).toBe(imported.file.id);
+
+    const preview = await previewKnowledgeFile({ tenantId: "demo", fileId: imported.file.id });
+    expect(preview.rows[0].name).toBe("شقة تجريبية للتكامل");
+
+    await deleteKnowledgeFileForTenant("demo", imported.file.id);
+    await expect(getKnowledgeFileForTenant("demo", imported.file.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 });

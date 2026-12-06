@@ -20,6 +20,8 @@ dashboard manages the pipeline.
 - Embeddable chat widget (Shadow DOM, customizable colors/greeting, auto-open, mobile full-screen).
 - Multi-tenant foundation (default tenant + per-tenant config).
 - Multi-industry conversation templates (real estate, clinics, restaurants, beauty, education, gym) with a declarative registry, per-tenant template selection, and allowed widget origins.
+- Excel/CSV knowledge base per tenant: automatic Arabic/English column mapping, idempotent re-import, per-row errors, preview/delete/reindex APIs and an admin section.
+- Grounded answers: the bot answers catalogue questions from stored rows with the source file and last-update date, and never invents a unit.
 - Lead webhook notifications (retry, backoff, HMAC signature, error log).
 - Landing page template (RTL Arabic, hero, property highlights, embedded widget, contact form fallback).
 - Analytics (source breakdown, daily counts, funnel, top locations) plus Phase 3 analytics APIs and an admin analytics panel.
@@ -35,7 +37,8 @@ dashboard manages the pipeline.
 
 - Node.js 20+ (ESM)
 - Express 5
-- helmet, cors, cookie-parser, express-rate-limit, dotenv
+- helmet, cors, cookie-parser, express-rate-limit, dotenv, multer (memory uploads)
+- read-excel-file (value-only `.xlsx` parsing, no macros or formula evaluation)
 - Vitest (testing)
 - Neon PostgreSQL (`pg`) with an in-memory fallback for local runs without a database
 
@@ -172,8 +175,11 @@ Multi-industry templates add 39 tests (templates registry, DB fields, engine loa
 flows, admin settings). Phase 3 (lifecycle, handoff, follow-ups, analytics) adds 52 tests across
 status, handoff, follow-up and analytics suites. Phase 4 (channels) adds the
 adapter registry, Telegram and WhatsApp adapters, multi-channel handler, storage,
-webhook routes, management APIs and admin UI. The suite currently reports
-397 passed | 7 skipped.
+webhook routes, management APIs and admin UI. Phase 5 (Excel/CSV knowledge base)
+adds storage, upload validation and parsing, import/file APIs, grounded search and
+Arabic answers, LLM tool calling, and the admin knowledge section. The suite
+currently reports 485 passed | 8 skipped (the 8th skipped test is the opt-in
+Neon knowledge integration test).
 
 ---
 
@@ -249,3 +255,37 @@ WHATSAPP_BUSINESS_ACCOUNT_ID=
 WHATSAPP_VERIFY_TOKEN=
 WHATSAPP_APP_SECRET=
 ```
+
+---
+
+## 19. Knowledge Base: Excel / CSV (Phase 5)
+
+Upload a tenant catalogue once and the bot answers from it with citations.
+
+- [Knowledge base](./docs/knowledge-base.md) — accepted formats, column mapping,
+  idempotency, limits, citations, isolation and the Vercel 4.5 MB caveat.
+
+Endpoints (admin only):
+
+```
+POST   /api/knowledge/upload                 # multipart `file` (.xlsx/.csv)
+GET    /api/knowledge/files?tenantId=…
+GET    /api/knowledge/files/:id?tenantId=…
+GET    /api/knowledge/files/:id/preview?tenantId=…&limit=10
+DELETE /api/knowledge/files/:id?tenantId=…
+POST   /api/knowledge/files/:id/reindex      # body { tenantId?, mapping? }
+```
+
+Key rules:
+
+- `.xlsx` and `.csv` only; `.xls`, `.xlsm` and macro-enabled workbooks are rejected.
+- 10 MB and 5,000 rows per file; Vercel rejects request bodies above 4.5 MB, so
+  split larger catalogues on that platform.
+- The name column is required; missing or unmapped columns return `422 MAPPING_REQUIRED`.
+- Re-uploading identical bytes updates the same file; different bytes create a new file.
+- Every read/write is scoped to `tenant_id`; cross-tenant file ids return `404`.
+- Answers cite `المصدر: <file> — آخر تحديث: <date>`; no match returns the fixed
+  Arabic fallback instead of an invented unit.
+
+The admin dashboard has a **قاعدة المعرفة (Excel / CSV)** section for upload,
+mapping, preview, row/error counts and delete.

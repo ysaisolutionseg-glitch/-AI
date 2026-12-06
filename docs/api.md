@@ -215,6 +215,46 @@ bad secret → `401`; no config → `200 { ok: true, skipped: "channel_not_confi
 `GET` answers `hub.challenge` for a matching `hub.verify_token`. `POST` verifies the
 optional `X-Hub-Signature-256` and processes messages. Same skip/error shapes as Telegram.
 
+## Knowledge Base (protected)
+
+Admin only. `tenantId` comes from the query/body and defaults to `demo`.
+Full format rules: [knowledge-base.md](./knowledge-base.md).
+
+### POST /api/knowledge/upload
+
+`multipart/form-data` with `file` (`.xlsx`/`.csv`), optional `tenantId`, optional
+`mapping` (JSON object or JSON string of canonical field → header).
+
+- `201 { file, created: true, updated: false, columns, mapping, errors, preview }`
+- `200 { file, created: false, updated: true, ... }` for the same checksum
+- `400 FILE_REQUIRED` / `INVALID_MAPPING`
+- `413 TOO_LARGE` (over 10 MB; Vercel itself caps bodies at 4.5 MB)
+- `415 UNSUPPORTED_TYPE`
+- `422 INVALID_CONTENT` / `MACRO_NOT_ALLOWED`
+- `422 MAPPING_REQUIRED` with `columns`, `mapping`, `missing`, `errors`
+
+### GET /api/knowledge/files?tenantId=…
+
+`200 { files }`, newest first. File objects never include the stored bytes.
+
+### GET /api/knowledge/files/:id?tenantId=…
+
+`200 { file }` or `404 NOT_FOUND`.
+
+### GET /api/knowledge/files/:id/preview?tenantId=…&limit=10
+
+`200 { file, rows, total }`. `limit` is capped at 50.
+
+### DELETE /api/knowledge/files/:id?tenantId=…
+
+`200 { deleted: true }` or `404 NOT_FOUND`.
+
+### POST /api/knowledge/files/:id/reindex
+
+Body: `{ tenantId?, mapping? }`. Re-parses the stored bytes and replaces rows.
+`200 { file, reindexed: true, columns, errors, preview }`; `409 MISSING_SOURCE`;
+`422 MAPPING_REQUIRED`.
+
 ## Admin
 
 ### POST /api/admin/login
