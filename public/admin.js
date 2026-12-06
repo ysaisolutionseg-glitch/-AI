@@ -14,6 +14,8 @@ const state = {
   analyticsDays: 30,
   analyticsLoading: false,
   channels: [],
+  knowledgeFiles: [],
+  knowledgePendingFile: null,
 };
 
 const TEMPLATE_LABELS = {
@@ -112,6 +114,12 @@ const el = {
   analyticsSources: document.getElementById("ysa-analytics-sources"),
   channelsList: document.getElementById("ysa-channels-list"),
   channelsStatus: document.getElementById("ysa-channels-status"),
+  knowledgeFile: document.getElementById("ysa-knowledge-file"),
+  knowledgeUpload: document.getElementById("ysa-knowledge-upload"),
+  knowledgeStatus: document.getElementById("ysa-knowledge-status"),
+  knowledgeList: document.getElementById("ysa-knowledge-list"),
+  knowledgePreview: document.getElementById("ysa-knowledge-preview"),
+  knowledgeMapping: document.getElementById("ysa-knowledge-mapping"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -553,6 +561,7 @@ async function saveSettings() {
 el.tenantSelect.addEventListener("change", () => {
   applyTenantSettings(el.tenantSelect.value);
   loadChannels();
+  loadKnowledge();
 });
 el.saveSettings.addEventListener("click", saveSettings);
 
@@ -887,6 +896,281 @@ el.exportBtn.addEventListener("click", async () => {
   }
 });
 
+// ---------- knowledge base (Excel / CSV) ----------
+const KNOWLEDGE_FIELD_LABELS = {
+  name: "الاسم",
+  price: "السعر",
+  location: "المكان",
+  area: "المساحة",
+  bedrooms: "غرف النوم",
+  bathrooms: "الحمامات",
+  type: "النوع",
+  purpose: "الغرض",
+  description: "الوصف",
+  phone: "الموبايل",
+  url: "الرابط",
+  status: "الحالة",
+};
+
+const KNOWLEDGE_STATUS_LABELS = {
+  ready: "جاهز ✅",
+  partial: "جاهز مع أخطاء ⚠️",
+  failed: "فشل ❌",
+};
+
+function setKnowledgeStatus(text, tone) {
+  if (!el.knowledgeStatus) return;
+  el.knowledgeStatus.textContent = text || "";
+  if (tone) el.knowledgeStatus.dataset.tone = tone;
+  else delete el.knowledgeStatus.dataset.tone;
+}
+
+function formatKnowledgeDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toISOString().slice(0, 10);
+}
+
+function renderKnowledgeList() {
+  if (!el.knowledgeList) return;
+  if (state.knowledgeFiles.length === 0) {
+    el.knowledgeList.innerHTML =
+      '<tr><td colspan="7" class="ysa-knowledge-empty">مفيش ملفات مرفوعة للعميل ده لحد الآن.</td></tr>';
+    return;
+  }
+  el.knowledgeList.innerHTML = state.knowledgeFiles
+    .map((file) => {
+      const status = KNOWLEDGE_STATUS_LABELS[file.status] || file.status || "—";
+      return `<tr>
+        <td>${escapeHtml(file.name)}</td>
+        <td>${escapeHtml(String(file.fileType || "—").toUpperCase())}</td>
+        <td>${Number(file.rowCount) || 0}</td>
+        <td>${Number(file.errorCount) || 0}</td>
+        <td>${escapeHtml(formatKnowledgeDate(file.createdAt))}</td>
+        <td>${escapeHtml(status)}</td>
+        <td class="ysa-actions">
+          <button type="button" class="ysa-action-btn" data-knowledge-preview="${escapeHtml(file.id)}">معاينة</button>
+          <button type="button" class="ysa-action-btn ysa-action-btn-danger" data-knowledge-delete="${escapeHtml(file.id)}">حذف</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  el.knowledgeList.querySelectorAll("[data-knowledge-preview]").forEach((button) => {
+    button.addEventListener("click", () => previewKnowledgeFile(button.dataset.knowledgePreview));
+  });
+  el.knowledgeList.querySelectorAll("[data-knowledge-delete]").forEach((button) => {
+    button.addEventListener("click", () => deleteKnowledgeFile(button.dataset.knowledgeDelete));
+  });
+}
+
+async function loadKnowledge() {
+  if (!el.knowledgeList) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  setKnowledgeStatus("جارٍ التحميل…");
+  try {
+    const res = await fetch(
+      `/api/knowledge/files?tenantId=${encodeURIComponent(tenantId)}`,
+      { credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("knowledge");
+    const body = await res.json();
+    state.knowledgeFiles = Array.isArray(body.files) ? body.files : [];
+    renderKnowledgeList();
+    setKnowledgeStatus("");
+  } catch {
+    setKnowledgeStatus("تعذّر تحميل قاعدة المعرفة — حاول مرة أخرى", "error");
+  }
+}
+
+function hideKnowledgeMapping() {
+  if (!el.knowledgeMapping) return;
+  el.knowledgeMapping.hidden = true;
+  el.knowledgeMapping.innerHTML = "";
+}
+
+function readKnowledgeMapping() {
+  const mapping = {};
+  el.knowledgeMapping?.querySelectorAll("[data-knowledge-map]").forEach((select) => {
+    const value = select.value;
+    if (value) mapping[select.dataset.knowledgeMap] = value;
+  });
+  return mapping;
+}
+
+function renderKnowledgeMapping(payload) {
+  if (!el.knowledgeMapping) return;
+  const columns = Array.isArray(payload.columns) ? payload.columns : [];
+  const detected = payload.mapping && typeof payload.mapping === "object" ? payload.mapping : {};
+  const rows = Object.keys(KNOWLEDGE_FIELD_LABELS)
+    .map((field) => {
+      const selected = detected[field] || "";
+      const options = ['<option value="">— بدون —</option>']
+        .concat(
+          columns.map((column) => {
+            const isSelected = column === selected ? " selected" : "";
+            return `<option value="${escapeHtml(column)}"${isSelected}>${escapeHtml(column)}</option>`;
+          }),
+        )
+        .join("");
+      const required = field === "name" ? " *" : "";
+      return `<label class="ysa-channel-field">
+        <span>${escapeHtml(KNOWLEDGE_FIELD_LABELS[field])}${required}</span>
+        <select class="ysa-select" data-knowledge-map="${escapeHtml(field)}">${options}</select>
+      </label>`;
+    })
+    .join("");
+  el.knowledgeMapping.innerHTML = `<div class="ysa-knowledge-mapping-grid">${rows}</div>
+    <div class="ysa-channel-actions">
+      <button type="button" class="ysa-btn" id="ysa-knowledge-apply-mapping">تطبيق الربط ورفع الملف</button>
+      <span class="ysa-channels-hint">اختار عمود الاسم على الأقل.</span>
+    </div>`;
+  el.knowledgeMapping.hidden = false;
+  el.knowledgeMapping
+    .querySelector("#ysa-knowledge-apply-mapping")
+    ?.addEventListener("click", () => uploadKnowledge());
+}
+
+async function uploadKnowledge() {
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  const file = state.knowledgePendingFile || el.knowledgeFile?.files?.[0];
+  if (!file) {
+    setKnowledgeStatus("اختار ملف .xlsx أو .csv الأول", "error");
+    return;
+  }
+  state.knowledgePendingFile = file;
+  const form = new FormData();
+  form.append("file", file);
+  form.append("tenantId", tenantId);
+  const mapping = readKnowledgeMapping();
+  if (Object.keys(mapping).length > 0) {
+    form.append("mapping", JSON.stringify(mapping));
+  }
+
+  setKnowledgeStatus("جارٍ رفع الملف…");
+  try {
+    const res = await fetch("/api/knowledge/upload", {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    const body = await res.json().catch(() => null);
+    if (res.status === 422 && body?.error?.code === "MAPPING_REQUIRED") {
+      renderKnowledgeMapping(body);
+      setKnowledgeStatus("مش قادرين نحدد عمود الاسم. اختار الأعمدة المناسبة.", "error");
+      return;
+    }
+    if (!res.ok) {
+      setKnowledgeStatus(body?.error?.message || "تعذّر رفع الملف — حاول مرة أخرى", "error");
+      return;
+    }
+    state.knowledgePendingFile = null;
+    if (el.knowledgeFile) el.knowledgeFile.value = "";
+    hideKnowledgeMapping();
+    const rowCount = Number(body?.file?.rowCount) || 0;
+    const errors = Number(body?.file?.errorCount) || 0;
+    setKnowledgeStatus(
+      errors > 0
+        ? `تم رفع الملف: ${rowCount} صف سليم و${errors} صف فيه أخطاء.`
+        : `تم رفع الملف: ${rowCount} صف.`,
+    );
+    await loadKnowledge();
+  } catch {
+    setKnowledgeStatus("تعذّر رفع الملف — حاول مرة أخرى", "error");
+  }
+}
+
+async function previewKnowledgeFile(fileId) {
+  if (!el.knowledgePreview) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  try {
+    const res = await fetch(
+      `/api/knowledge/files/${encodeURIComponent(fileId)}/preview?tenantId=${encodeURIComponent(tenantId)}`,
+      { credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("preview");
+    const body = await res.json();
+    const rows = Array.isArray(body.rows) ? body.rows : [];
+    const header = `<h3>معاينة: ${escapeHtml(body.file?.name || "")} (${Number(body.total) || 0} صف)</h3>`;
+    if (rows.length === 0) {
+      el.knowledgePreview.innerHTML = `${header}<div class="ysa-knowledge-empty">الملف مفيهوش صفوف صالحة.</div>`;
+      return;
+    }
+    const columns = [];
+    rows.forEach((row) => {
+      Object.keys(row || {}).forEach((key) => {
+        if (!columns.includes(key)) columns.push(key);
+      });
+    });
+    const head = columns
+      .map((column) => `<th>${escapeHtml(KNOWLEDGE_FIELD_LABELS[column] || column)}</th>`)
+      .join("");
+    const bodyRows = rows
+      .map(
+        (row) =>
+          `<tr>${columns
+            .map((column) => `<td>${escapeHtml(row?.[column] ?? "")}</td>`)
+            .join("")}</tr>`,
+      )
+      .join("");
+    el.knowledgePreview.innerHTML = `${header}
+      <div class="ysa-table-wrap">
+        <table class="ysa-table">
+          <thead><tr>${head}</tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>`;
+  } catch {
+    el.knowledgePreview.innerHTML =
+      '<div class="ysa-knowledge-empty">تعذّر تحميل المعاينة — حاول مرة أخرى.</div>';
+  }
+}
+
+async function deleteKnowledgeFile(fileId) {
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  if (!window.confirm("تحب تحذف الملف ده وكل صفوفه؟")) return;
+  try {
+    const res = await fetch(
+      `/api/knowledge/files/${encodeURIComponent(fileId)}?tenantId=${encodeURIComponent(tenantId)}`,
+      { method: "DELETE", credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("delete");
+    if (el.knowledgePreview) el.knowledgePreview.innerHTML = "";
+    setKnowledgeStatus("تم حذف الملف.");
+    await loadKnowledge();
+  } catch {
+    setKnowledgeStatus("تعذّر حذف الملف — حاول مرة أخرى", "error");
+  }
+}
+
+el.knowledgeUpload?.addEventListener("click", () => uploadKnowledge());
+el.knowledgeFile?.addEventListener("change", () => {
+  state.knowledgePendingFile = null;
+  hideKnowledgeMapping();
+  setKnowledgeStatus("");
+});
+
 // ---------- init ----------
 el.logout.addEventListener("click", async () => {
   await fetch("/api/admin/logout", { method: "POST", credentials: "include", headers: authHeaders });
@@ -896,5 +1180,5 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics(), loadChannels()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge()]);
 }

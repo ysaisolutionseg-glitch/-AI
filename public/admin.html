@@ -125,6 +125,14 @@
       .ysa-channel-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; }
       .ysa-channel-status { font-size: 12px; color: var(--ys-teal); }
       .ysa-channel-status[data-tone="error"] { color: var(--ys-danger-fg-on-dark); }
+      .ysa-knowledge-upload-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+      .ysa-knowledge-upload-row input[type="file"] { flex: 1 1 260px; }
+      .ysa-knowledge-mapping { display: grid; gap: 10px; border: 1px dashed rgba(20, 184, 166, 0.45); border-radius: var(--ys-radius-sm); padding: 12px; margin-bottom: 12px; }
+      .ysa-knowledge-mapping-grid { display: grid; gap: 10px; }
+      .ysa-knowledge-mapping select { width: 100%; }
+      .ysa-knowledge-preview { margin-top: 14px; }
+      .ysa-knowledge-preview h3 { margin: 0 0 8px; font-size: 14px; color: var(--ys-mist); }
+      .ysa-knowledge-empty { font-size: 13px; color: var(--muted); padding: 10px 0; }
       @media (min-width: 720px) {
         .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
         .ysa-filters-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end; }
@@ -237,6 +245,38 @@
           اربط تيليجرام أو واتساب لكل عميل. الأسرار تُحفظ على السيرفر ولا تظهر كاملة بعد الحفظ.
         </p>
         <div id="ysa-channels-list" class="ysa-channels-list"></div>
+      </section>
+
+      <section class="ysa-panel" id="ysa-knowledge-section">
+        <div class="ysa-panel-head">
+          <h2>قاعدة المعرفة (Excel / CSV)</h2>
+          <span id="ysa-knowledge-status" class="ysa-settings-status" role="status"></span>
+        </div>
+        <p class="ysa-channels-hint">
+          ارفع كتالوج الوحدات مرة واحدة بصيغة .xlsx أو .csv (حد أقصى 10 ميجا). البوت هيجاوب من الصفوف دي ويذكر اسم الملف المصدر. إعادة رفع نفس الملف بتحدّثه بدون تكرار.
+        </p>
+        <div class="ysa-knowledge-upload-row">
+          <input id="ysa-knowledge-file" class="ysa-input" type="file" accept=".xlsx,.csv" aria-label="ملف قاعدة المعرفة" />
+          <button type="button" id="ysa-knowledge-upload" class="ysa-btn">رفع الملف</button>
+        </div>
+        <div id="ysa-knowledge-mapping" class="ysa-knowledge-mapping" hidden></div>
+        <div class="ysa-table-wrap">
+          <table class="ysa-table">
+            <thead>
+              <tr>
+                <th>الملف</th>
+                <th>النوع</th>
+                <th>الصفوف</th>
+                <th>الأخطاء</th>
+                <th>تاريخ الرفع</th>
+                <th>الحالة</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="ysa-knowledge-list"></tbody>
+          </table>
+        </div>
+        <div id="ysa-knowledge-preview" class="ysa-knowledge-preview"></div>
       </section>
 
       <section class="ysa-panel">
