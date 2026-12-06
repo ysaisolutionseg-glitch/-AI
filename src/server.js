@@ -41,6 +41,7 @@ import {
   testChannelHandler,
   updateTenantChannelHandler,
 } from "../api/channels.js";
+import { knowledgeRouter } from "../api/knowledge.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -188,6 +189,9 @@ app.post("/api/tenants/:id/channels", leadsRateLimit, requireAdmin, createTenant
 app.patch("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, updateTenantChannelHandler);
 app.delete("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, deleteTenantChannelHandler);
 app.post("/api/channels/:channel/test", leadsRateLimit, requireAdmin, testChannelHandler);
+
+// Tenant knowledge base: Excel/CSV upload and file management (admin only).
+app.use("/api/knowledge", leadsRateLimit, requireAdmin, knowledgeRouter);
 
 app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
   const { classification, status, from, to, search } = req.query || {};

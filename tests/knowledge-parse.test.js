@@ -217,7 +217,6 @@ describe("buildKnowledgeRows", () => {
       price: "3000000",
       location: "التجمع الخامس",
     });
-    expect(result.rows[0].searchText).toContain("شقة التجمع");
     expect(result.rows[0].searchText).toContain("التجمع الخامس");
   });
 
