@@ -60,6 +60,38 @@ export const getChannelStats = vi.fn(async (tenantId, channel) =>
 
 export const linkConversationsToLead = vi.fn(async (input) => memory.linkConversationsToLead(input));
 
+export const createKnowledgeFile = vi.fn(async (input) => memory.createKnowledgeFile(input));
+
+export const listKnowledgeFiles = vi.fn(async (tenantId) => memory.listKnowledgeFiles(tenantId));
+
+export const getKnowledgeFile = vi.fn(async (tenantId, id) => memory.getKnowledgeFile(tenantId, id));
+
+export const getKnowledgeFileByChecksum = vi.fn(async (tenantId, checksum) =>
+  memory.getKnowledgeFileByChecksum(tenantId, checksum),
+);
+
+export const updateKnowledgeFile = vi.fn(async (tenantId, id, patch) =>
+  memory.updateKnowledgeFile(tenantId, id, patch),
+);
+
+export const deleteKnowledgeFile = vi.fn(async (tenantId, id) =>
+  memory.deleteKnowledgeFile(tenantId, id),
+);
+
+export const replaceKnowledgeRows = vi.fn(async (tenantId, fileId, rows) =>
+  memory.replaceKnowledgeRows(tenantId, fileId, rows),
+);
+
+export const getKnowledgeRows = vi.fn(async (tenantId, fileId, options) =>
+  memory.getKnowledgeRows(tenantId, fileId, options),
+);
+
+export const searchKnowledgeRows = vi.fn(async (tenantId, options) =>
+  memory.searchKnowledgeRows(tenantId, options),
+);
+
+export const countKnowledgeFiles = vi.fn(async (tenantId) => memory.countKnowledgeFiles(tenantId));
+
 export const scheduleFollowupsForLead = vi.fn(async (params) => memory.scheduleFollowupsForLead(params));
 
 export const cancelFollowupsForLead = vi.fn(async (leadId, reason) =>

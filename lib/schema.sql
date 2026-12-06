@@ -159,6 +159,46 @@ CREATE INDEX IF NOT EXISTS idx_conversations_created_at ON conversations (create
 CREATE INDEX IF NOT EXISTS idx_conversations_channel_user ON conversations (tenant_id, channel, external_user_id);
 CREATE INDEX IF NOT EXISTS idx_channel_configs_tenant ON channel_configs (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_channel_sessions_user ON channel_sessions (tenant_id, channel, external_user_id);
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TABLE IF NOT EXISTS knowledge_files (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  file_type     TEXT NOT NULL,
+  mime_type     TEXT,
+  size_bytes    BIGINT NOT NULL DEFAULT 0,
+  row_count     INTEGER NOT NULL DEFAULT 0,
+  error_count   INTEGER NOT NULL DEFAULT 0,
+  columns       JSONB NOT NULL DEFAULT '[]'::jsonb,
+  mapping       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  metadata      JSONB NOT NULL DEFAULT '{}'::jsonb,
+  errors        JSONB NOT NULL DEFAULT '[]'::jsonb,
+  checksum      TEXT,
+  status        TEXT NOT NULL DEFAULT 'ready',
+  file_data     BYTEA,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, checksum)
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_rows (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  file_id     UUID NOT NULL REFERENCES knowledge_files(id) ON DELETE CASCADE,
+  row_index   INTEGER NOT NULL,
+  data        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  search_text TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (file_id, row_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_files_tenant ON knowledge_files (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_files_checksum ON knowledge_files (tenant_id, checksum);
+CREATE INDEX IF NOT EXISTS idx_knowledge_rows_tenant_file ON knowledge_rows (tenant_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_rows_search ON knowledge_rows USING GIN (search_text gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_due ON followup_jobs (status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_lead ON followup_jobs (lead_id);
 CREATE INDEX IF NOT EXISTS idx_followup_jobs_tenant ON followup_jobs (tenant_id);
