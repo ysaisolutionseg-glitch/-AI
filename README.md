@@ -289,3 +289,37 @@ Key rules:
 
 The admin dashboard has a **قاعدة المعرفة (Excel / CSV)** section for upload,
 mapping, preview, row/error counts and delete.
+
+---
+
+## 20. Knowledge Base: PDF / pgvector (Phase 6)
+
+Upload a PDF catalogue and the bot answers from it with semantic search and citations.
+
+- [Knowledge base (PDF)](./docs/knowledge-base-pdf.md) — text extraction, chunking,
+  embeddings via Neon AI Gateway, pgvector HNSW, hybrid search (RRF), limits, citations, isolation.
+
+Endpoints (admin only, same base path):
+
+```
+POST   /api/knowledge/upload                 # multipart `file` (.pdf/.xlsx/.csv)
+GET    /api/knowledge/files?tenantId=…       # includes chunksCount, embeddingModel for PDF
+GET    /api/knowledge/files/:id?tenantId=…
+GET    /api/knowledge/files/:id/preview?tenantId=…&limit=10  # chunks for PDF
+DELETE /api/knowledge/files/:id?tenantId=…
+POST   /api/knowledge/files/:id/reindex      # re-extracts, re-chunks, re-embeds for PDF
+```
+
+Key rules:
+
+- `.pdf` only (magic bytes `%PDF-` validated); no OCR, no images.
+- 10 MB, 200 pages max; text-only extraction via `pdf-parse`.
+- Chunking: ~800 tokens, 100 overlap via `gpt-tokenizer`.
+- Embeddings via Neon AI Gateway (`text-embedding-3-small`, 1536 dim).
+- Hybrid search: keyword (tsvector) + vector (cosine) with RRF (k=60).
+- Answers cite PDF chunks as `page ~N from file.pdf — آخر تحديث: DATE`.
+- Idempotent: same checksum → re-embed & replace chunks.
+- Vercel 4.5 MB body limit applies; split large PDFs on that platform.
+
+The admin dashboard has a **قاعدة المعرفة (Excel / CSV / PDF)** section with
+chunks column, PDF preview (chunk index, tokens, page estimate), and vector index status.

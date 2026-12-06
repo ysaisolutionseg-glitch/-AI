@@ -218,24 +218,25 @@ optional `X-Hub-Signature-256` and processes messages. Same skip/error shapes as
 ## Knowledge Base (protected)
 
 Admin only. `tenantId` comes from the query/body and defaults to `demo`.
-Full format rules: [knowledge-base.md](./knowledge-base.md).
+Full format rules: [knowledge-base.md](./knowledge-base.md) and [knowledge-base-pdf.md](./knowledge-base-pdf.md).
 
 ### POST /api/knowledge/upload
 
-`multipart/form-data` with `file` (`.xlsx`/`.csv`), optional `tenantId`, optional
+`multipart/form-data` with `file` (`.xlsx`/`.csv`/`.pdf`), optional `tenantId`, optional
 `mapping` (JSON object or JSON string of canonical field → header).
 
-- `201 { file, created: true, updated: false, columns, mapping, errors, preview }`
+- `201 { file, created: true, updated: false, columns, mapping, errors, preview, chunksCount? }`
 - `200 { file, created: false, updated: true, ... }` for the same checksum
 - `400 FILE_REQUIRED` / `INVALID_MAPPING`
 - `413 TOO_LARGE` (over 10 MB; Vercel itself caps bodies at 4.5 MB)
 - `415 UNSUPPORTED_TYPE`
-- `422 INVALID_CONTENT` / `MACRO_NOT_ALLOWED`
+- `422 INVALID_CONTENT` / `MACRO_NOT_ALLOWED` / `EMBEDDING_FAILED`
 - `422 MAPPING_REQUIRED` with `columns`, `mapping`, `missing`, `errors`
 
 ### GET /api/knowledge/files?tenantId=…
 
 `200 { files }`, newest first. File objects never include the stored bytes.
+For PDF files, includes `chunksCount`, `embeddingModel`, `embeddingDimension`, `vectorIndexedAt`.
 
 ### GET /api/knowledge/files/:id?tenantId=…
 
@@ -243,7 +244,9 @@ Full format rules: [knowledge-base.md](./knowledge-base.md).
 
 ### GET /api/knowledge/files/:id/preview?tenantId=…&limit=10
 
-`200 { file, rows, total }`. `limit` is capped at 50.
+For Excel/CSV: `200 { file, rows, total }` with canonical row objects.
+For PDF: `200 { file, rows, total }` with chunk objects (`content`, `chunkIndex`, `tokens`, `pageNumber`).
+`limit` is capped at 50.
 
 ### DELETE /api/knowledge/files/:id?tenantId=…
 
@@ -251,9 +254,10 @@ Full format rules: [knowledge-base.md](./knowledge-base.md).
 
 ### POST /api/knowledge/files/:id/reindex
 
-Body: `{ tenantId?, mapping? }`. Re-parses the stored bytes and replaces rows.
-`200 { file, reindexed: true, columns, errors, preview }`; `409 MISSING_SOURCE`;
-`422 MAPPING_REQUIRED`.
+Body: `{ tenantId?, mapping? }`. Re-parses the stored bytes and replaces rows/chunks.
+For PDF: re-extracts text, re-chunks, re-embeds.
+`200 { file, reindexed: true, columns, errors, preview, chunksCount? }`; `409 MISSING_SOURCE`;
+`422 MAPPING_REQUIRED`; `502 EMBEDDING_FAILED`.
 
 ## Admin
 

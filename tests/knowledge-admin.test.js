@@ -24,7 +24,7 @@ describe("Phase 5 admin knowledge base", () => {
     expect(body).toContain("قاعدة المعرفة");
     expect(body).toContain('id="ysa-knowledge-section"');
     expect(body).toContain('id="ysa-knowledge-file"');
-    expect(body).toContain('accept=".xlsx,.csv"');
+    expect(body).toContain('accept=".xlsx,.csv,.pdf"');
     expect(body).toContain('id="ysa-knowledge-upload"');
     expect(body).toContain('id="ysa-knowledge-status"');
     expect(body).toContain('id="ysa-knowledge-list"');
@@ -37,6 +37,7 @@ describe("Phase 5 admin knowledge base", () => {
     const body = await res.text();
     expect(body).toContain(".xlsx");
     expect(body).toContain(".csv");
+    expect(body).toContain(".pdf");
     expect(body).toContain("10");
   });
 

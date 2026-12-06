@@ -946,16 +946,19 @@ function renderKnowledgeList() {
   if (!el.knowledgeList) return;
   if (state.knowledgeFiles.length === 0) {
     el.knowledgeList.innerHTML =
-      '<tr><td colspan="7" class="ysa-knowledge-empty">مفيش ملفات مرفوعة للعميل ده لحد الآن.</td></tr>';
+      '<tr><td colspan="8" class="ysa-knowledge-empty">مفيش ملفات مرفوعة للعميل ده لحد الآن.</td></tr>';
     return;
   }
   el.knowledgeList.innerHTML = state.knowledgeFiles
     .map((file) => {
       const status = KNOWLEDGE_STATUS_LABELS[file.status] || file.status || "—";
+      const isPdf = file.fileType === "pdf";
+      const chunksCount = isPdf ? Number(file.chunksCount || 0) : 0;
       return `<tr>
         <td>${escapeHtml(file.name)}</td>
         <td>${escapeHtml(String(file.fileType || "—").toUpperCase())}</td>
         <td>${Number(file.rowCount) || 0}</td>
+        <td>${isPdf ? chunksCount : "—"}</td>
         <td>${Number(file.errorCount) || 0}</td>
         <td>${escapeHtml(formatKnowledgeDate(file.createdAt))}</td>
         <td>${escapeHtml(status)}</td>
@@ -1215,35 +1218,57 @@ async function previewKnowledgeFile(fileId) {
     if (!res.ok) throw new Error("preview");
     const body = await res.json();
     const rows = Array.isArray(body.rows) ? body.rows : [];
-    const header = `<h3>معاينة: ${escapeHtml(body.file?.name || "")} (${Number(body.total) || 0} صف)</h3>`;
+    const file = body.file || {};
+    const isPdf = file.fileType === "pdf";
+    const total = Number(body.total) || 0;
+    const header = `<h3>معاينة: ${escapeHtml(file.name || "")} (${total} ${isPdf ? "شظية" : "صف"})</h3>`;
     if (rows.length === 0) {
-      el.knowledgePreview.innerHTML = `${header}<div class="ysa-knowledge-empty">الملف مفيهوش صفوف صالحة.</div>`;
+      el.knowledgePreview.innerHTML = `${header}<div class="ysa-knowledge-empty">${isPdf ? "الملف مفيهوش شظايا صالحة." : "الملف مفيهوش صفوف صالحة."}</div>`;
       return;
     }
-    const columns = [];
-    rows.forEach((row) => {
-      Object.keys(row || {}).forEach((key) => {
-        if (!columns.includes(key)) columns.push(key);
+    if (isPdf) {
+      // PDF chunks preview
+      const head = `<tr><th>#</th><th>المحتوى</th><th>التوكنز</th><th>الصفحة</th></tr>`;
+      const bodyRows = rows
+        .map(
+          (row) =>
+            `<tr><td>${escapeHtml(String(row.chunkIndex ?? ""))}</td><td>${escapeHtml(String(row.content ?? "").slice(0, 300))}${String(row.content ?? "").length > 300 ? "…" : ""}</td><td>${escapeHtml(String(row.tokens ?? ""))}</td><td>${escapeHtml(String(row.pageNumber ?? "—"))}</td></tr>`,
+        )
+        .join("");
+      el.knowledgePreview.innerHTML = `${header}
+        <div class="ysa-table-wrap">
+          <table class="ysa-table">
+            <thead>${head}</thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        </div>`;
+    } else {
+      // Excel/CSV rows preview
+      const columns = [];
+      rows.forEach((row) => {
+        Object.keys(row || {}).forEach((key) => {
+          if (!columns.includes(key)) columns.push(key);
+        });
       });
-    });
-    const head = columns
-      .map((column) => `<th>${escapeHtml(KNOWLEDGE_FIELD_LABELS[column] || column)}</th>`)
-      .join("");
-    const bodyRows = rows
-      .map(
-        (row) =>
-          `<tr>${columns
-            .map((column) => `<td>${escapeHtml(row?.[column] ?? "")}</td>`)
-            .join("")}</tr>`,
-      )
-      .join("");
-    el.knowledgePreview.innerHTML = `${header}
-      <div class="ysa-table-wrap">
-        <table class="ysa-table">
-          <thead><tr>${head}</tr></thead>
-          <tbody>${bodyRows}</tbody>
-        </table>
-      </div>`;
+      const head = columns
+        .map((column) => `<th>${escapeHtml(KNOWLEDGE_FIELD_LABELS[column] || column)}</th>`)
+        .join("");
+      const bodyRows = rows
+        .map(
+          (row) =>
+            `<tr>${columns
+              .map((column) => `<td>${escapeHtml(row?.[column] ?? "")}</td>`)
+              .join("")}</tr>`,
+        )
+        .join("");
+      el.knowledgePreview.innerHTML = `${header}
+        <div class="ysa-table-wrap">
+          <table class="ysa-table">
+            <thead><tr>${head}</tr></thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        </div>`;
+    }
   } catch {
     el.knowledgePreview.innerHTML =
       '<div class="ysa-knowledge-empty">تعذّر تحميل المعاينة — حاول مرة أخرى.</div>';
