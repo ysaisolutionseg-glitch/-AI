@@ -69,7 +69,7 @@ describe("executeKnowledgeTool", () => {
       price: "3000000",
       location: "التجمع الخامس",
     });
-    expect(result.results[0].file).toMatchObject({ name: "catalogue.xlsx" });
+    expect(result.results[0].fileName).toBe("catalogue.xlsx");
     expect(result.files).toHaveLength(1);
   });
 

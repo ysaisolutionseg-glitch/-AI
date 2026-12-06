@@ -129,7 +129,7 @@ describe("POST /api/knowledge/upload", () => {
   });
 
   it("rejects an unsupported file type with 415", async () => {
-    const { response, json } = await upload(Buffer.from("%PDF-1.7"), "units.pdf", "application/pdf");
+    const { response, json } = await upload(Buffer.from("not a pdf"), "units.doc", "application/msword");
     expect(response.status).toBe(415);
     expect(json.error.code).toBe("UNSUPPORTED_TYPE");
   });
