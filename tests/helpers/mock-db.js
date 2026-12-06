@@ -94,6 +94,26 @@ export const countKnowledgeFiles = vi.fn(async (tenantId) => memory.countKnowled
 
 export const getKnowledgeFileData = vi.fn(async (tenantId, id) => memory.getKnowledgeFileData(tenantId, id));
 
+export const createKnowledgeChunks = vi.fn(async (tenantId, fileId, chunks) =>
+  memory.createKnowledgeChunks(tenantId, fileId, chunks),
+);
+
+export const getKnowledgeChunks = vi.fn(async (tenantId, fileId, options) =>
+  memory.getKnowledgeChunks(tenantId, fileId, options),
+);
+
+export const deleteKnowledgeChunks = vi.fn(async (tenantId, fileId) =>
+  memory.deleteKnowledgeChunks(tenantId, fileId),
+);
+
+export const searchKnowledgeChunks = vi.fn(async (tenantId, options) =>
+  memory.searchKnowledgeChunks(tenantId, options),
+);
+
+export const setKnowledgeFileVectorIndexed = vi.fn(async (tenantId, fileId) =>
+  memory.setKnowledgeFileVectorIndexed(tenantId, fileId),
+);
+
 export const scheduleFollowupsForLead = vi.fn(async (params) => memory.scheduleFollowupsForLead(params));
 
 export const cancelFollowupsForLead = vi.fn(async (leadId, reason) =>
