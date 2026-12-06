@@ -87,6 +87,7 @@ describe("formatKnowledgeAnswer", () => {
   const file = { id: "f1", name: "catalogue.xlsx", updatedAt: "2026-12-06T10:00:00.000Z" };
   const results = [
     {
+      type: "row",
       tenantId: "demo",
       fileId: "f1",
       data: {
@@ -99,6 +100,7 @@ describe("formatKnowledgeAnswer", () => {
       file,
     },
     {
+      type: "row",
       tenantId: "demo",
       fileId: "f1",
       data: { name: "فيلا الشيخ زايد", price: "8000000", location: "الشيخ زايد" },
@@ -119,7 +121,10 @@ describe("formatKnowledgeAnswer", () => {
   it("lists every distinct source file once", () => {
     const other = { id: "f2", name: "october.xlsx", updatedAt: "2026-11-30T09:00:00.000Z" };
     const answer = formatKnowledgeAnswer({
-      results: [results[0], { ...results[1], file: other, fileId: "f2" }],
+      results: [
+        results[0],
+        { ...results[1], file: other, fileId: "f2", type: "row" },
+      ],
       files: [file, other],
     });
     expect(answer).toContain("catalogue.xlsx");
