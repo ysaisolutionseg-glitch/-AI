@@ -19,8 +19,17 @@ import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 import { run as runDatabaseMigration } from "../lib/migrate.js";
-import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, updateTenant } from "../lib/db-service.js";
+import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, updateTenant, createTenant } from "../lib/db-service.js";
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
+import { DEFAULT_TENANT_CONFIG } from "../lib/tenant-defaults.js";
+import {
+  buildEmbedCode,
+  deriveSlug,
+  findAvailableSlug,
+  mergeBrandingConfig,
+  normalizeCreateTenantInput,
+  normalizeUpdateTenantInput,
+} from "../lib/tenant-onboarding.js";
 import { normalizeStatus, statusVariants, validateStatusTransition } from "../lib/lead-status.js";
 import { runLeadHandoff } from "../lib/lead-automation.js";
 import {
@@ -306,6 +315,68 @@ app.get("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
   return res.json({ tenants });
 });
 
+function validationErrorResponse(errors) {
+  const error = { code: "VALIDATION_FAILED", missing: errors.missing };
+  if (errors.invalid && errors.invalid.length > 0) {
+    error.invalid = errors.invalid;
+  }
+  return { error };
+}
+
+app.post("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
+  const normalized = normalizeCreateTenantInput(req.body);
+  if (!normalized.ok) {
+    return res.status(400).json(validationErrorResponse(normalized.errors));
+  }
+  const input = normalized.value;
+
+  const template = getTemplate(input.templateId);
+  if (!template) {
+    return res.status(400).json({
+      error: { code: "INVALID_TEMPLATE", message: "القالب غير موجود", available: Object.keys(TEMPLATES) },
+    });
+  }
+
+  const tenants = await listTenants();
+  const takenSlugs = new Set((tenants || []).map((tenant) => String(tenant.slug || "").trim()).filter(Boolean));
+  let slug;
+  if (input.slug) {
+    if (takenSlugs.has(input.slug)) {
+      return res.status(409).json({
+        error: { code: "SLUG_TAKEN", message: "المعرف مستخدم بالفعل", slug: input.slug },
+      });
+    }
+    slug = input.slug;
+  } else {
+    // Auto-derived slugs never conflict: the first free variant is picked.
+    slug = findAvailableSlug(deriveSlug(input.name), takenSlugs);
+  }
+
+  const tenant = await createTenant({
+    name: input.name,
+    slug,
+    templateId: template.id,
+    industry: template.industry,
+    status: input.status,
+    subscription: "trial",
+    attributes: {},
+    allowedOrigins: input.allowedOrigins,
+    handoffEnabled: false,
+    followupEnabled: false,
+    config: { ...DEFAULT_TENANT_CONFIG, ...input.config },
+  });
+  if (!tenant) {
+    return res.status(409).json({
+      error: { code: "SLUG_TAKEN", message: "المعرف مستخدم بالفعل", slug },
+    });
+  }
+  if (input.allowedOrigins.length > 0) {
+    clearOriginCache();
+  }
+  const embedCode = buildEmbedCode({ slug: tenant.slug, baseUrl: config.appUrl });
+  return res.status(201).json({ tenant, embedCode });
+});
+
 app.get("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => {
   const tenant = await getTenantById(String(req.params.id));
   if (!tenant) {
@@ -343,6 +414,21 @@ app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => 
       return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["attributes"] } });
     }
     patch.attributes = req.body.attributes;
+  }
+  const normalized = normalizeUpdateTenantInput(req.body);
+  if (!normalized.ok) {
+    return res.status(400).json(validationErrorResponse(normalized.errors));
+  }
+  if (normalized.value.name !== undefined) {
+    patch.name = normalized.value.name;
+  }
+  if (normalized.value.status !== undefined) {
+    patch.status = normalized.value.status;
+  }
+  if (normalized.value.config !== undefined) {
+    // Merge before write: send the complete config (stored keys + branding
+    // patch) so unrelated keys such as webhookUrl/webhookSecret survive.
+    patch.config = mergeBrandingConfig(tenant.config, normalized.value.config);
   }
   if (Object.keys(patch).length === 0) {
     return res.status(400).json({ error: { code: "VALIDATION_FAILED", missing: ["templateId"] } });
