@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { vi } from "vitest";
+
+// The tenant mutation routes emit operational metrics through
+// @vercel/functions. Mock it for every test file so tests can assert on the
+// metric() calls and the real implementation never runs outside Vercel.
+vi.mock("@vercel/functions", () => ({ metric: vi.fn() }));
 
 // Vitest runs each test file in its own worker; give each worker a unique
 // temporary data directory so parallel tests cannot clobber each other.

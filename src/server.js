@@ -60,6 +60,7 @@ import {
 } from "../lib/followup.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
+import { metric } from "@vercel/functions";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "..", "public");
@@ -323,7 +324,42 @@ function validationErrorResponse(errors) {
   return { error };
 }
 
-app.post("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
+function collectTakenSlugs(tenants) {
+  const taken = new Set();
+  for (const tenant of tenants || []) {
+    const slug = String(tenant?.slug || "").trim();
+    if (slug) taken.add(slug);
+  }
+  return taken;
+}
+
+/**
+ * Emit low-cardinality operational metrics for one tenant mutation.
+ *
+ * The outcome is decided once, after the handler has set its response status;
+ * the wrapper never runs inside retry loops and never attaches tenant
+ * identifiers to the tags.
+ *
+ * @param {"create" | "update"} operation
+ * @param {object} req
+ * @param {object} res
+ * @param {(req: object, res: object) => Promise<void>} handler
+ */
+async function withTenantMutationMetrics(operation, req, res, handler) {
+  const startedAt = performance.now();
+  let outcome = "error";
+  try {
+    await handler(req, res);
+    outcome = res.statusCode < 400 ? "success" : "error";
+  } finally {
+    const tags = { operation, outcome };
+    const durationMs = performance.now() - startedAt;
+    metric("tenants.mutation", 1, tags);
+    metric("tenants.mutation.duration_ms", durationMs, tags);
+  }
+}
+
+async function handleTenantCreate(req, res) {
   const normalized = normalizeCreateTenantInput(req.body);
   if (!normalized.ok) {
     return res.status(400).json(validationErrorResponse(normalized.errors));
@@ -337,37 +373,41 @@ app.post("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
     });
   }
 
-  const tenants = await listTenants();
-  const takenSlugs = new Set((tenants || []).map((tenant) => String(tenant.slug || "").trim()).filter(Boolean));
-  let slug;
-  if (input.slug) {
-    if (takenSlugs.has(input.slug)) {
-      return res.status(409).json({
-        error: { code: "SLUG_TAKEN", message: "المعرف مستخدم بالفعل", slug: input.slug },
-      });
+  // The store decides inserted-versus-conflict: createTenant resolves to null
+  // when the slug was taken while this request was in flight. An explicitly
+  // supplied slug then answers 409; an auto-derived candidate is recomputed
+  // from fresh state and retried, so concurrent same-name creates never share
+  // a slug.
+  const MAX_SLUG_ATTEMPTS = 5;
+  let tenant = null;
+  let slug = input.slug || "";
+  for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
+    if (!slug) {
+      const tenants = await listTenants();
+      slug = findAvailableSlug(deriveSlug(input.name), collectTakenSlugs(tenants));
     }
-    slug = input.slug;
-  } else {
-    // Auto-derived slugs never conflict: the first free variant is picked.
-    slug = findAvailableSlug(deriveSlug(input.name), takenSlugs);
+    tenant = await createTenant({
+      name: input.name,
+      slug,
+      templateId: template.id,
+      industry: template.industry,
+      status: input.status,
+      subscription: "trial",
+      attributes: {},
+      allowedOrigins: input.allowedOrigins,
+      handoffEnabled: false,
+      followupEnabled: false,
+      config: { ...DEFAULT_TENANT_CONFIG, ...input.config },
+    });
+    if (tenant || input.slug) {
+      break;
+    }
+    // Lost the auto-slug race: derive a fresh candidate next attempt.
+    slug = "";
   }
-
-  const tenant = await createTenant({
-    name: input.name,
-    slug,
-    templateId: template.id,
-    industry: template.industry,
-    status: input.status,
-    subscription: "trial",
-    attributes: {},
-    allowedOrigins: input.allowedOrigins,
-    handoffEnabled: false,
-    followupEnabled: false,
-    config: { ...DEFAULT_TENANT_CONFIG, ...input.config },
-  });
   if (!tenant) {
     return res.status(409).json({
-      error: { code: "SLUG_TAKEN", message: "المعرف مستخدم بالفعل", slug },
+      error: { code: "SLUG_TAKEN", message: "المعرف مستخدم بالفعل", slug: input.slug || deriveSlug(input.name) },
     });
   }
   if (input.allowedOrigins.length > 0) {
@@ -375,7 +415,10 @@ app.post("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
   }
   const embedCode = buildEmbedCode({ slug: tenant.slug, baseUrl: config.appUrl });
   return res.status(201).json({ tenant, embedCode });
-});
+}
+
+app.post("/api/tenants", leadsRateLimit, requireAdmin, (req, res) =>
+  withTenantMutationMetrics("create", req, res, handleTenantCreate));
 
 app.get("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => {
   const tenant = await getTenantById(String(req.params.id));
@@ -393,7 +436,7 @@ app.get("/api/tenants/:id/origins", leadsRateLimit, requireAdmin, async (req, re
   return res.json({ tenantId: tenant.id, allowedOrigins: tenant.allowedOrigins || [] });
 });
 
-app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => {
+async function handleTenantUpdate(req, res) {
   const tenant = await getTenantById(String(req.params.id));
   if (!tenant) {
     return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
@@ -435,7 +478,10 @@ app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => 
   }
   const updated = await updateTenant(tenant.id, patch);
   return res.json({ tenant: updated });
-});
+}
+
+app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, (req, res) =>
+  withTenantMutationMetrics("update", req, res, handleTenantUpdate));
 
 app.put("/api/tenants/:id/origins", leadsRateLimit, requireAdmin, async (req, res) => {
   const tenant = await getTenantById(String(req.params.id));

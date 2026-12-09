@@ -1,10 +1,21 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
+import { metric } from "@vercel/functions";
 import { resetMockDb, createTenant, getTenantById, updateTenant } from "./helpers/mock-db.js";
+import * as memory from "../lib/memory-store.js";
+
+// The mock delegates to the memory store; keep the canonical implementation at
+// hand so the concurrency tests can park it and afterEach can restore it
+// (resetMockDb clears call history but not implementations).
+const canonicalMemoryCreate = (tenant) => memory.createTenant(tenant);
+
+afterEach(() => {
+  createTenant.mockImplementation(async (tenant) => canonicalMemoryCreate(tenant));
+});
 
 let server;
 let baseUrl;
@@ -43,6 +54,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   resetMockDb();
+  metric.mockClear();
 });
 
 describe("POST /api/tenants", () => {
@@ -147,6 +159,106 @@ describe("POST /api/tenants", () => {
     expect(json.error.code).toBe("VALIDATION_FAILED");
     expect(json.error.invalid).toContain("not-a-url");
   });
+
+  it("rejects unknown keys inside config on create", async () => {
+    const { response, json } = await request("/api/tenants", {
+      method: "POST",
+      body: { name: "Cairo Dental Clinic", config: { unknownKey: "x" } },
+    });
+    expect(response.status).toBe(400);
+    expect(json.error.code).toBe("VALIDATION_FAILED");
+    expect(json.error.invalid).toEqual(["unknownKey"]);
+  });
+
+  it("keeps repeated Latin auto-slugs unique", async () => {
+    const first = await request("/api/tenants", { method: "POST", body: { name: "Smile Clinic" } });
+    const second = await request("/api/tenants", { method: "POST", body: { name: "Smile Clinic" } });
+    expect(first.response.status).toBe(201);
+    expect(second.response.status).toBe(201);
+    expect(first.json.tenant.slug).toBe("smile-clinic");
+    expect(second.json.tenant.slug).toBe("smile-clinic-2");
+  });
+
+  it("keeps repeated Arabic auto-slugs unique", async () => {
+    const first = await request("/api/tenants", { method: "POST", body: { name: "عيادة القاهرة" } });
+    const second = await request("/api/tenants", { method: "POST", body: { name: "عيادة القاهرة" } });
+    expect(first.response.status).toBe(201);
+    expect(second.response.status).toBe(201);
+    const slugs = [first.json.tenant.slug, second.json.tenant.slug];
+    expect(slugs.every((slug) => typeof slug === "string" && slug.length > 0)).toBe(true);
+    expect(slugs[0]).not.toBe(slugs[1]);
+  });
+
+  it("resolves a concurrent explicit-slug race with one 201 and one 409", async () => {
+    let releaseFirstInsert;
+    let markFirstInsertEntered;
+    const firstInsertParked = new Promise((resolve) => { releaseFirstInsert = resolve; });
+    const firstInsertEntered = new Promise((resolve) => { markFirstInsertEntered = resolve; });
+    let insertCalls = 0;
+    createTenant.mockImplementation(async (tenant) => {
+      insertCalls += 1;
+      if (insertCalls === 1) {
+        // Park the first insert until the second request has fully completed,
+        // so both requests pass the slug check before either insert lands.
+        markFirstInsertEntered();
+        await firstInsertParked;
+      }
+      return canonicalMemoryCreate(tenant);
+    });
+
+    const firstRequest = request("/api/tenants", {
+      method: "POST",
+      body: { name: "Cairo Dental", slug: "cairo-dental" },
+    });
+    await firstInsertEntered; // the first request is now parked inside its insert
+    const second = await request("/api/tenants", {
+      method: "POST",
+      body: { name: "Cairo Dental Two", slug: "cairo-dental" },
+    });
+    releaseFirstInsert();
+    const first = await firstRequest;
+
+    expect(second.response.status).toBe(201);
+    expect(first.response.status).toBe(409);
+    expect(first.json.error?.code).toBe("SLUG_TAKEN");
+    expect(first.json.tenant).toBeUndefined();
+    // Exactly one tenant owns the slug, and it is the request that won.
+    const owners = memory.listTenants().filter((tenant) => tenant.slug === "cairo-dental");
+    expect(owners).toHaveLength(1);
+    expect(owners[0].name).toBe("Cairo Dental Two");
+  });
+
+  it("gives concurrent same-name creates distinct non-empty auto slugs", async () => {
+    let releaseFirstInsert;
+    let markFirstInsertEntered;
+    const firstInsertParked = new Promise((resolve) => { releaseFirstInsert = resolve; });
+    const firstInsertEntered = new Promise((resolve) => { markFirstInsertEntered = resolve; });
+    let insertCalls = 0;
+    createTenant.mockImplementation(async (tenant) => {
+      insertCalls += 1;
+      if (insertCalls === 1) {
+        markFirstInsertEntered();
+        await firstInsertParked;
+      }
+      return canonicalMemoryCreate(tenant);
+    });
+
+    const firstRequest = request("/api/tenants", { method: "POST", body: { name: "Smile Clinic" } });
+    await firstInsertEntered;
+    const second = await request("/api/tenants", { method: "POST", body: { name: "Smile Clinic" } });
+    releaseFirstInsert();
+    const first = await firstRequest;
+
+    expect(second.response.status).toBe(201);
+    expect(first.response.status).toBe(201);
+    const slugs = [first.json.tenant.slug, second.json.tenant.slug];
+    expect(slugs[0]).toBeTruthy();
+    expect(slugs[1]).toBeTruthy();
+    expect(slugs[0]).not.toBe(slugs[1]);
+    // Two logical mutations, even though one insert had to be retried.
+    const createMutations = metric.mock.calls.filter(([name]) => name === "tenants.mutation");
+    expect(createMutations).toHaveLength(2);
+  });
 });
 
 describe("PATCH /api/tenants/:id", () => {
@@ -211,5 +323,82 @@ describe("PATCH /api/tenants/:id", () => {
     const widget = await request(`/api/widget/${seeded.id}`, { auth: false });
     expect(widget.response.status).toBe(404);
     expect(widget.json.error.code).toBe("TENANT_NOT_FOUND");
+  });
+
+  it("rejects a name longer than 120 characters", async () => {
+    const seeded = await createTenant({ name: "Seeded", slug: "seeded" });
+    const { response, json } = await request(`/api/tenants/${seeded.id}`, {
+      method: "PATCH",
+      body: { name: "x".repeat(121) },
+    });
+    expect(response.status).toBe(400);
+    expect(json.error.code).toBe("VALIDATION_FAILED");
+    expect(json.error.invalid).toEqual(["name"]);
+  });
+});
+
+describe("tenant mutation metrics", () => {
+  it("emits success metrics with bounded tags for a create", async () => {
+    const { response, json } = await request("/api/tenants", {
+      method: "POST",
+      body: { name: "Cairo Dental Clinic" },
+    });
+    expect(response.status).toBe(201);
+    expect(json.tenant.slug).toBe("cairo-dental-clinic");
+
+    expect(metric).toHaveBeenCalledWith("tenants.mutation", 1, {
+      operation: "create",
+      outcome: "success",
+    });
+    const durationCalls = metric.mock.calls.filter(
+      ([name]) => name === "tenants.mutation.duration_ms",
+    );
+    expect(durationCalls).toHaveLength(1);
+    const [name, value, tags] = durationCalls[0];
+    expect(name).toBe("tenants.mutation.duration_ms");
+    expect(value).toBeTypeOf("number");
+    expect(value).toBeGreaterThanOrEqual(0);
+    // Exactly two tags, no tenant id/name/slug or other high-cardinality data.
+    expect(tags).toEqual({ operation: "create", outcome: "success" });
+  });
+
+  it("emits an error outcome for a rejected create and keeps the 400", async () => {
+    const { response, json } = await request("/api/tenants", { method: "POST", body: {} });
+    expect(response.status).toBe(400);
+    expect(json.error.code).toBe("VALIDATION_FAILED");
+
+    expect(metric).toHaveBeenCalledWith("tenants.mutation", 1, {
+      operation: "create",
+      outcome: "error",
+    });
+    expect(metric).toHaveBeenCalledWith(
+      "tenants.mutation.duration_ms",
+      expect.any(Number),
+      { operation: "create", outcome: "error" },
+    );
+  });
+
+  it("emits update metrics for PATCH success and not-found errors", async () => {
+    const seeded = await createTenant({ name: "Seeded", slug: "seeded" });
+    const ok = await request(`/api/tenants/${seeded.id}`, {
+      method: "PATCH",
+      body: { name: "Renamed" },
+    });
+    expect(ok.response.status).toBe(200);
+    expect(metric).toHaveBeenCalledWith("tenants.mutation", 1, {
+      operation: "update",
+      outcome: "success",
+    });
+
+    metric.mockClear();
+    const missing = await request("/api/tenants/no-such-tenant", {
+      method: "PATCH",
+      body: { name: "Renamed" },
+    });
+    expect(missing.response.status).toBe(404);
+    expect(metric).toHaveBeenCalledWith("tenants.mutation", 1, {
+      operation: "update",
+      outcome: "error",
+    });
   });
 });
