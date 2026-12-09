@@ -166,6 +166,78 @@ describe("renderLandingPage", () => {
   });
 });
 
+describe("landing render validation boundaries", () => {
+  const INVALID_LOGOS = [
+    "//evil.example.com/logo.png", // protocol-relative
+    "/logo.png", // relative
+    "logo.png", // bare relative
+    "javascript:alert(1)",
+    "data:image/png;base64,iVBORw0KGgo=",
+    "ftp://example.com/logo.png",
+  ];
+
+  it.each(INVALID_LOGOS)("omits the logo <img> for unsafe logo %j", async (logo) => {
+    await createTenant({ name: "Logo Co", slug: "logo-co", config: { logo } });
+    const { response, text } = await getLanding("logo-co");
+    expect(response.status).toBe(200);
+    expect(text).not.toMatch(/<img/);
+    expect(text).not.toContain(logo);
+  });
+
+  it("keeps the logo <img> for an absolute https URL", async () => {
+    await createTenant({
+      name: "Logo Co",
+      slug: "logo-co",
+      config: { logo: "https://cdn.example.com/logo.png" },
+    });
+    const { text } = await getLanding("logo-co");
+    expect(text).toContain('<img class="landing-logo" src="https://cdn.example.com/logo.png"');
+  });
+
+  it("HTML-escapes special characters in an otherwise valid https logo URL", async () => {
+    const logo = 'https://ok.example.com/logo.png"><script>alert(1)</script>';
+    await createTenant({ name: "Logo Co", slug: "logo-co", config: { logo } });
+    const { response, text } = await getLanding("logo-co");
+    expect(response.status).toBe(200);
+    // isValidLogoUrl accepts it (absolute https), so it is rendered escaped:
+    // the raw attribute breakout must never appear.
+    expect(text).not.toContain('"><script>alert(1)</script>');
+    expect(text).toContain("&quot;&gt;&lt;script&gt;");
+  });
+
+  const INVALID_COLORS = ["#12345", "#1234567", "#12345678", "red", "#fff; background:url(https://evil)", "javascript:alert(1)"];
+
+  it.each(INVALID_COLORS)("falls back to the default primary for %j without CSS injection", (color) => {
+    const html = renderLandingPage({
+      tenant: { name: "C", slug: "c", config: { primaryColor: color, accentColor: "#F59E0B" } },
+      copy: getLandingCopy("realestate", "C"),
+      baseUrl: "https://app.example.com",
+    });
+    expect(html).toContain("--brand-primary: #14b8a6");
+    expect(html).not.toContain(color);
+  });
+
+  it.each(INVALID_COLORS)("falls back to the default accent for %j", (color) => {
+    const html = renderLandingPage({
+      tenant: { name: "C", slug: "c", config: { primaryColor: "#0EA5E9", accentColor: color } },
+      copy: getLandingCopy("realestate", "C"),
+      baseUrl: "https://app.example.com",
+    });
+    expect(html).toContain("--brand-accent: #f59e0b");
+    expect(html).not.toContain(color);
+  });
+
+  it("accepts #rgb and #rrggbb colors verbatim", () => {
+    const html = renderLandingPage({
+      tenant: { name: "C", slug: "c", config: { primaryColor: "#AbC", accentColor: "#0ea5e9" } },
+      copy: getLandingCopy("realestate", "C"),
+      baseUrl: "https://app.example.com",
+    });
+    expect(html).toContain("--brand-primary: #AbC");
+    expect(html).toContain("--brand-accent: #0ea5e9");
+  });
+});
+
 describe("landing metrics", () => {
   it("emits landing.view and landing.duration_ms once with a success outcome", async () => {
     await seedClinic();
