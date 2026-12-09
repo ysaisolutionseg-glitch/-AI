@@ -19,7 +19,9 @@ import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 import { run as runDatabaseMigration } from "../lib/migrate.js";
-import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, updateTenant, createTenant } from "../lib/db-service.js";
+import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant } from "../lib/db-service.js";
+import { getLandingCopy } from "../lib/landing/copy.js";
+import { renderLandingPage } from "../lib/landing/render.js";
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
 import { DEFAULT_TENANT_CONFIG } from "../lib/tenant-defaults.js";
 import {
@@ -310,6 +312,46 @@ app.get("/api/templates", templatesHandler);
 app.get("/api/widget/:clientId", (req, res) => {
   return widgetConfigHandler(req, res);
 });
+
+/**
+ * Emit low-cardinality operational metrics for one landing-page request.
+ *
+ * The outcome is decided once, after the handler has set its response status;
+ * metric() is fire-and-forget (never awaited) and never carries tenant
+ * identifiers in its tags.
+ *
+ * @param {object} req
+ * @param {object} res
+ * @param {(req: object, res: object) => Promise<void>} handler
+ */
+async function withLandingMetrics(req, res, handler) {
+  const startedAt = performance.now();
+  let outcome = "error";
+  try {
+    await handler(req, res);
+    outcome = res.statusCode < 400 ? "success" : "error";
+  } finally {
+    const tags = { outcome };
+    const durationMs = performance.now() - startedAt;
+    metric("landing.view", 1, tags);
+    metric("landing.duration_ms", durationMs, tags);
+  }
+}
+
+async function handleLandingPage(req, res) {
+  const tenant = await getTenantBySlug(String(req.params.slug || ""));
+  if (!tenant || tenant.status !== "active") {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+  const copy = getLandingCopy(tenant.templateId, tenant.name);
+  const html = renderLandingPage({ tenant, copy, baseUrl: config.appUrl });
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  return res.send(html);
+}
+
+// Public per-client landing page; must stay before express.static so
+// /landing/<slug> is rendered by the app instead of hitting public/.
+app.get("/landing/:slug", (req, res) => withLandingMetrics(req, res, handleLandingPage));
 
 app.get("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
   const tenants = await listTenants();
