@@ -10,6 +10,8 @@ const state = {
   tenants: [],
   templates: [],
   settingsTenantId: null,
+  scopeTenantId: "",
+  editingClientId: "",
   analytics: null,
   analyticsDays: 30,
   analyticsLoading: false,
@@ -103,6 +105,25 @@ const el = {
   originsInput: document.getElementById("ysa-origins-input"),
   saveSettings: document.getElementById("ysa-save-settings"),
   settingsStatus: document.getElementById("ysa-settings-status"),
+  analyticsScope: document.getElementById("ysa-analytics-scope"),
+  leadsScope: document.getElementById("ysa-leads-scope"),
+  clientsList: document.getElementById("ysa-clients-list"),
+  clientsStatus: document.getElementById("ysa-clients-status"),
+  clientForm: document.getElementById("ysa-client-form"),
+  clientName: document.getElementById("ysa-client-name"),
+  clientSlug: document.getElementById("ysa-client-slug"),
+  clientTemplate: document.getElementById("ysa-client-template"),
+  clientPrimaryColor: document.getElementById("ysa-client-primary-color"),
+  clientAccentColor: document.getElementById("ysa-client-accent-color"),
+  clientLogo: document.getElementById("ysa-client-logo"),
+  clientPhone: document.getElementById("ysa-client-phone"),
+  clientEmail: document.getElementById("ysa-client-email"),
+  clientGreeting: document.getElementById("ysa-client-greeting"),
+  clientOrigins: document.getElementById("ysa-client-origins"),
+  clientSubmit: document.getElementById("ysa-client-submit"),
+  clientReset: document.getElementById("ysa-client-reset"),
+  clientEmbed: document.getElementById("ysa-client-embed"),
+  clientEmbedCopy: document.getElementById("ysa-client-embed-copy"),
   analyticsDays: document.getElementById("ysa-analytics-days"),
   analyticsRefresh: document.getElementById("ysa-analytics-refresh"),
   analyticsStatus: document.getElementById("ysa-analytics-status"),
@@ -154,6 +175,7 @@ async function loadLeads() {
     if (state.filters.from) params.set("from", state.filters.from);
     if (state.filters.to) params.set("to", state.filters.to);
     if (state.filters.search) params.set("search", state.filters.search);
+    if (state.scopeTenantId) params.set("tenantId", state.scopeTenantId);
     const qs = params.toString();
     const res = await fetch(`/api/leads${qs ? `?${qs}` : ""}`, { credentials: "include", headers: authHeaders });
     if (res.status === 401) {
@@ -231,9 +253,12 @@ function render() {
   let html = "";
   for (const lead of pageLeads) {
     const rowNumber = escapeHtml(lead.rowNumber || "");
+    const tenant = state.tenants.find((item) => item.id === lead.tenantId);
+    const clientName = tenant ? tenant.name : "—";
     html += `<tr data-row="${rowNumber}">`;
     html += `<td>${lead.Timestamp ? escapeHtml(String(lead.Timestamp).slice(0, 10)) : "—"}</td>`;
     html += `<td>${escapeHtml(lead.Name || "—")}</td>`;
+    html += `<td>${escapeHtml(clientName)}</td>`;
     html += `<td dir="ltr">${escapeHtml(lead.Phone || "—")}</td>`;
     html += `<td>${escapeHtml(lead.PropertyType || "—")}</td>`;
     html += `<td>${escapeHtml(lead.Location || "—")}</td>`;
@@ -470,6 +495,9 @@ function renderTenantOptions() {
         `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)} (${escapeHtml(tenant.slug)})</option>`,
     )
     .join("");
+  if (state.settingsTenantId && state.tenants.some((tenant) => tenant.id === state.settingsTenantId)) {
+    el.tenantSelect.value = state.settingsTenantId;
+  }
 }
 
 function renderTemplateOptions(selectedId) {
@@ -494,20 +522,19 @@ function applyTenantSettings(tenantId) {
 
 async function loadSettings() {
   try {
-    const [tenantsRes, templatesRes] = await Promise.all([
-      fetch("/api/tenants", { credentials: "include", headers: authHeaders }),
+    const [clientsLoaded, templatesRes] = await Promise.all([
+      loadClients(),
       fetch("/api/templates", { credentials: "include", headers: authHeaders }),
     ]);
-    if (tenantsRes.status === 401) {
+    if (templatesRes.status === 401) {
       window.location.href = "/admin-login.html";
       return;
     }
-    if (!tenantsRes.ok || !templatesRes.ok) throw new Error("settings");
-    const tenantsBody = await tenantsRes.json();
-    state.tenants = Array.isArray(tenantsBody.tenants) ? tenantsBody.tenants : [];
+    if (!clientsLoaded || !templatesRes.ok) throw new Error("settings");
     state.templates = await templatesRes.json();
     renderTenantOptions();
     applyTenantSettings(state.settingsTenantId);
+    if (!state.editingClientId) resetClientForm();
   } catch {
     setSettingsStatus("تعذّر تحميل إعدادات البوت", "error");
   }
@@ -574,6 +601,400 @@ el.tenantSelect.addEventListener("change", () => {
   loadAIUsage();
 });
 el.saveSettings.addEventListener("click", saveSettings);
+
+// ---------- client onboarding and reporting scope ----------
+function setClientsStatus(text, tone) {
+  if (!el.clientsStatus) return;
+  el.clientsStatus.textContent = text || "";
+  if (tone) el.clientsStatus.dataset.tone = tone;
+  else delete el.clientsStatus.dataset.tone;
+}
+
+function renderClientScopeOptions() {
+  if (state.scopeTenantId && !state.tenants.some((tenant) => tenant.id === state.scopeTenantId)) {
+    state.scopeTenantId = "";
+  }
+  const options = ['<option value="">كل العملاء</option>']
+    .concat(
+      state.tenants.map(
+        (tenant) =>
+          `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)} (${escapeHtml(tenant.slug)})</option>`,
+      ),
+    )
+    .join("");
+  if (el.analyticsScope) {
+    el.analyticsScope.innerHTML = options;
+    el.analyticsScope.value = state.scopeTenantId;
+  }
+  if (el.leadsScope) {
+    el.leadsScope.innerHTML = options;
+    el.leadsScope.value = state.scopeTenantId;
+  }
+}
+
+async function applyClientScope(tenantId) {
+  state.scopeTenantId = String(tenantId || "");
+  if (el.analyticsScope) el.analyticsScope.value = state.scopeTenantId;
+  if (el.leadsScope) el.leadsScope.value = state.scopeTenantId;
+  state.page = 1;
+  await Promise.all([loadLeads(), loadAnalytics()]);
+}
+
+el.analyticsScope?.addEventListener("change", () => applyClientScope(el.analyticsScope.value));
+el.leadsScope?.addEventListener("change", () => applyClientScope(el.leadsScope.value));
+
+function renderClientTemplateOptions(selectedId) {
+  if (!el.clientTemplate) return;
+  const templates = state.templates.length
+    ? state.templates
+    : [{ id: "realestate", name: TEMPLATE_LABELS.realestate }];
+  const selected = selectedId || "realestate";
+  el.clientTemplate.innerHTML = templates
+    .map((template) => {
+      const label = TEMPLATE_LABELS[template.id] || template.name;
+      const isSelected = template.id === selected ? " selected" : "";
+      return `<option value="${escapeHtml(template.id)}"${isSelected}>${escapeHtml(label)} — ${escapeHtml(template.name)}</option>`;
+    })
+    .join("");
+  el.clientTemplate.value = selected;
+}
+
+function getClientEmbedCode(tenant) {
+  const slug = escapeHtml(tenant?.slug || "");
+  return `<script src="${window.location.origin}/widget/embed.js" data-bot-id="${slug}"></script>`;
+}
+
+function renderClients() {
+  if (!el.clientsList) return;
+  if (state.tenants.length === 0) {
+    el.clientsList.innerHTML = '<tr><td colspan="6" class="ysa-knowledge-empty">لا يوجد عملاء بعد.</td></tr>';
+    return;
+  }
+  el.clientsList.innerHTML = state.tenants
+    .map((tenant) => {
+      const config = tenant.config || {};
+      const suspended = tenant.status === "suspended";
+      const statusLabel = suspended ? "موقوف" : "نشط";
+      const statusClass = suspended ? "ysa-badge-unqualified" : "ysa-badge-cold";
+      const templateLabel = TEMPLATE_LABELS[tenant.templateId] || tenant.templateId || "—";
+      const phone = config.phone ? `<span dir="ltr">${escapeHtml(config.phone)}</span>` : "";
+      const email = config.email ? `<span dir="ltr">${escapeHtml(config.email)}</span>` : "";
+      const contact = phone || email ? `<div class="ysa-client-contact">${phone}${email}</div>` : "—";
+      const statusAction = suspended ? "تفعيل" : "تعليق";
+      const nextStatus = suspended ? "active" : "suspended";
+      return `<tr>
+        <td>${escapeHtml(tenant.name || "—")}</td>
+        <td dir="ltr">${escapeHtml(tenant.slug || "—")}</td>
+        <td>${escapeHtml(templateLabel)}</td>
+        <td>${contact}</td>
+        <td><span class="ysa-badge ${statusClass}">${statusLabel}</span></td>
+        <td>
+          <div class="ysa-actions">
+            <button type="button" class="ysa-action-btn" data-client-edit="${escapeHtml(tenant.id)}">تعديل</button>
+            <button type="button" class="ysa-action-btn${suspended ? "" : " ysa-action-btn-danger"}" data-client-status="${escapeHtml(tenant.id)}" data-next-status="${nextStatus}">${statusAction}</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  el.clientsList.querySelectorAll("[data-client-edit]").forEach((button) => {
+    button.addEventListener("click", () => editClient(button.dataset.clientEdit));
+  });
+  el.clientsList.querySelectorAll("[data-client-status]").forEach((button) => {
+    button.addEventListener("click", () => setClientStatus(button.dataset.clientStatus, button.dataset.nextStatus));
+  });
+}
+
+async function loadClients() {
+  if (!el.clientsList) return false;
+  setClientsStatus("جارٍ التحميل…");
+  try {
+    const res = await fetch("/api/tenants", { credentials: "include", headers: authHeaders });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) throw new Error("clients");
+    const body = await res.json();
+    state.tenants = Array.isArray(body.tenants) ? body.tenants : [];
+    renderClients();
+    renderClientScopeOptions();
+    renderTenantOptions();
+    render();
+    setClientsStatus("");
+    return true;
+  } catch {
+    setClientsStatus("تعذّر تحميل العملاء — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+function editClient(tenantId) {
+  const tenant = state.tenants.find((item) => item.id === tenantId);
+  if (!tenant) return;
+  const config = tenant.config || {};
+  state.editingClientId = tenant.id;
+  setClientsStatus("");
+  renderClientTemplateOptions(tenant.templateId || "realestate");
+  el.clientName.value = tenant.name || "";
+  el.clientSlug.value = tenant.slug || "";
+  el.clientPrimaryColor.value = config.primaryColor || "#14b8a6";
+  el.clientAccentColor.value = config.accentColor || "#f59e0b";
+  el.clientLogo.value = config.logo || "";
+  el.clientPhone.value = config.phone || "";
+  el.clientEmail.value = config.email || "";
+  el.clientGreeting.value = config.greeting || "";
+  el.clientOrigins.value = (tenant.allowedOrigins || []).join("\n");
+  el.clientSlug.disabled = true;
+  el.clientTemplate.disabled = true;
+  el.clientSubmit.textContent = "حفظ التعديلات";
+  el.clientEmbed.textContent = getClientEmbedCode(tenant);
+  el.clientEmbedCopy.disabled = !el.clientEmbed.textContent;
+  el.clientName.focus();
+  el.clientForm.scrollIntoView?.({ block: "nearest" });
+}
+
+function resetClientForm() {
+  state.editingClientId = "";
+  el.clientForm.reset?.();
+  el.clientName.value = "";
+  el.clientSlug.value = "";
+  renderClientTemplateOptions("realestate");
+  el.clientPrimaryColor.value = "#14b8a6";
+  el.clientAccentColor.value = "#f59e0b";
+  el.clientLogo.value = "";
+  el.clientPhone.value = "";
+  el.clientEmail.value = "";
+  el.clientGreeting.value = "";
+  el.clientOrigins.value = "";
+  el.clientSlug.disabled = false;
+  el.clientTemplate.disabled = false;
+  el.clientSubmit.textContent = "إنشاء عميل";
+  el.clientEmbed.textContent = "";
+  el.clientEmbedCopy.disabled = true;
+  setClientsStatus("");
+}
+
+function normalizeClientOrigins() {
+  const origins = el.clientOrigins.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const origin of origins) {
+    try {
+      const url = new URL(origin);
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("protocol");
+    } catch {
+      return { error: origin };
+    }
+  }
+  return { origins };
+}
+
+function readClientBranding() {
+  return {
+    primaryColor: el.clientPrimaryColor.value.trim(),
+    accentColor: el.clientAccentColor.value.trim(),
+    greeting: el.clientGreeting.value.trim(),
+    logo: el.clientLogo.value.trim(),
+    phone: el.clientPhone.value.trim(),
+    email: el.clientEmail.value.trim(),
+  };
+}
+
+function upsertClient(tenant) {
+  const index = state.tenants.findIndex((item) => item.id === tenant.id);
+  if (index === -1) state.tenants.push(tenant);
+  else state.tenants[index] = tenant;
+}
+
+async function submitClientForm() {
+  if (el.clientSubmit.disabled) return false;
+  const editingId = state.editingClientId;
+  const existing = editingId ? state.tenants.find((tenant) => tenant.id === editingId) : null;
+  if (editingId && !existing) {
+    setClientsStatus("العميل غير موجود — حدّث القائمة وحاول مرة أخرى", "error");
+    return false;
+  }
+  const name = el.clientName.value.trim();
+  if (!name) {
+    setClientsStatus("اسم العميل مطلوب", "error");
+    el.clientName.focus();
+    return false;
+  }
+  const { origins, error } = normalizeClientOrigins();
+  if (error) {
+    setClientsStatus(`نطاق غير صالح: ${error}`, "error");
+    el.clientOrigins.focus();
+    return false;
+  }
+
+  const creating = !editingId;
+  const config = readClientBranding();
+  el.clientSubmit.disabled = true;
+  el.clientSubmit.textContent = "جارٍ الحفظ…";
+  setClientsStatus("جارٍ الحفظ…");
+  try {
+    let response;
+    if (creating) {
+      const payload = { name, templateId: el.clientTemplate.value, config };
+      const slug = el.clientSlug.value.trim();
+      if (slug) payload.slug = slug;
+      response = await fetch("/api/tenants", {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders,
+        body: JSON.stringify(payload),
+      });
+    } else {
+      response = await fetch(`/api/tenants/${encodeURIComponent(editingId)}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: authHeaders,
+        body: JSON.stringify({ name, status: existing.status || "active", config }),
+      });
+    }
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!response.ok) {
+      setClientsStatus(body?.error?.message || "تعذّر حفظ العميل — حاول مرة أخرى", "error");
+      return false;
+    }
+
+    let tenant = body.tenant;
+    if (!tenant) throw new Error("tenant");
+    let embedCode = body.embedCode || getClientEmbedCode(tenant);
+    upsertClient(tenant);
+    // Switch immediately after a successful create so a failed origins request
+    // can be retried as an edit instead of creating a duplicate client.
+    if (creating) {
+      state.editingClientId = tenant.id;
+      el.clientSlug.disabled = true;
+      el.clientTemplate.disabled = true;
+    }
+
+    const originsRes = await fetch(`/api/tenants/${encodeURIComponent(tenant.id)}/origins`, {
+      method: "PUT",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ origins }),
+    });
+    const originsBody = await originsRes.json().catch(() => ({}));
+    if (originsRes.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!originsRes.ok) {
+      setClientsStatus(originsBody?.error?.message || "تعذّر حفظ النطاقات — حاول مرة أخرى", "error");
+      return false;
+    }
+    tenant = { ...tenant, allowedOrigins: originsBody.allowedOrigins || origins };
+    upsertClient(tenant);
+    await loadClients();
+    editClient(tenant.id);
+    embedCode = embedCode || getClientEmbedCode(tenant);
+    el.clientEmbed.textContent = embedCode;
+    el.clientEmbedCopy.disabled = !embedCode;
+    if (!state.settingsTenantId) applyTenantSettings(tenant.id);
+    setClientsStatus(creating ? "تم إنشاء العميل ✅" : "تم حفظ بيانات العميل ✅");
+    return true;
+  } catch {
+    setClientsStatus("تعذّر حفظ العميل — حاول مرة أخرى", "error");
+    return false;
+  } finally {
+    el.clientSubmit.disabled = false;
+    el.clientSubmit.textContent = state.editingClientId ? "حفظ التعديلات" : "إنشاء عميل";
+  }
+}
+
+async function setClientStatus(tenantId, status) {
+  const tenant = state.tenants.find((item) => item.id === tenantId);
+  if (!tenant || (status !== "active" && status !== "suspended")) return false;
+  setClientsStatus(status === "active" ? "جارٍ تفعيل العميل…" : "جارٍ تعليق العميل…");
+  try {
+    const res = await fetch(`/api/tenants/${encodeURIComponent(tenantId)}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ status }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setClientsStatus(body?.error?.message || "تعذّر تحديث حالة العميل", "error");
+      return false;
+    }
+    if (body.tenant) upsertClient(body.tenant);
+    await loadClients();
+    setClientsStatus(status === "active" ? "تم تفعيل العميل ✅" : "تم تعليق العميل ✅");
+    return true;
+  } catch {
+    setClientsStatus("تعذّر تحديث حالة العميل — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+function copyEmbedWithExecCommand(code) {
+  if (typeof document.execCommand !== "function") return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = code;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  try {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    return document.execCommand("copy");
+  } finally {
+    textarea.remove();
+    el.clientEmbedCopy.focus();
+  }
+}
+
+async function copyEmbedCode() {
+  const code = el.clientEmbed.textContent || "";
+  if (!code) {
+    setClientsStatus("لا يوجد كود للنسخ", "error");
+    return;
+  }
+  let copied = false;
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(code);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+  if (!copied) {
+    try {
+      copied = copyEmbedWithExecCommand(code);
+    } catch {
+      copied = false;
+    }
+  }
+  if (copied) setClientsStatus("تم النسخ ✅");
+  else setClientsStatus("تعذّر النسخ — حاول مرة أخرى", "error");
+}
+
+el.clientForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitClientForm();
+});
+el.clientReset?.addEventListener("click", () => {
+  resetClientForm();
+  el.clientName.focus();
+});
+el.clientEmbedCopy?.addEventListener("click", copyEmbedCode);
 
 // ---------- channel management (Telegram / WhatsApp) ----------
 const CHANNEL_LABELS = {
@@ -848,7 +1269,9 @@ async function loadAnalytics() {
   state.analyticsLoading = true;
   setAnalyticsStatus("جارٍ التحميل…");
   try {
-    const res = await fetch(`/api/analytics/overview?days=${state.analyticsDays}`, {
+    const params = new URLSearchParams({ days: String(state.analyticsDays) });
+    if (state.scopeTenantId) params.set("tenantId", state.scopeTenantId);
+    const res = await fetch(`/api/analytics/overview?${params.toString()}`, {
       credentials: "include",
       headers: authHeaders,
     });
@@ -881,6 +1304,7 @@ el.exportBtn.addEventListener("click", async () => {
   if (state.filters.classification) params.set("classification", state.filters.classification);
   if (state.filters.from) params.set("from", state.filters.from);
   if (state.filters.to) params.set("to", state.filters.to);
+  if (state.scopeTenantId) params.set("tenantId", state.scopeTenantId);
   try {
     const res = await fetch(`/api/analytics/export?${params.toString()}`, {
       credentials: "include",

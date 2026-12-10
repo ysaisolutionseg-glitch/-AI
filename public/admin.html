@@ -47,7 +47,10 @@
       .ysa-input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.85); cursor: pointer; opacity: 0.75; }
       .ysa-select option { background: var(--ys-surface); color: var(--ys-mist); }
       .ysa-input:focus, .ysa-select:focus { border-color: var(--ys-teal); box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2); }
+      .ysa-input:disabled, .ysa-select:disabled { opacity: 0.7; cursor: not-allowed; }
+      .ysa-color-input { min-height: 42px; padding: 4px 8px; }
       .ysa-btn { border: none; border-radius: var(--ys-radius-button); background: var(--ys-amber); color: var(--ys-midnight); padding: 10px 16px; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; transition: background 200ms ease; }
+      .ysa-btn:disabled, .ysa-action-btn:disabled { opacity: 0.65; cursor: wait; }
       .ysa-btn:hover { background: var(--ys-amber-strong); }
       .ysa-btn:focus-visible { outline: none; box-shadow: var(--ys-focus-ring); }
       .ysa-btn-gold { background: var(--ys-amber); color: var(--ys-midnight); }
@@ -64,7 +67,7 @@
       .ysa-badge-unqualified { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
       .ysa-status-select { border: 1px solid var(--line); border-radius: var(--ys-radius-sm); padding: 6px 8px; font-size: 13px; font-family: inherit; background: var(--ys-midnight); color: var(--ys-mist); }
       .ysa-status-select option { background: var(--ys-surface); color: var(--ys-mist); }
-      .ysa-actions { display: flex; gap: 6px; }
+      .ysa-actions { display: flex; flex-wrap: wrap; gap: 6px; }
       .ysa-action-btn { border: 1px solid rgba(20, 184, 166, 0.45); background: transparent; border-radius: var(--ys-radius-sm); padding: 6px 10px; font-size: 12px; font-weight: 600; font-family: inherit; cursor: pointer; color: var(--ys-teal); transition: background 200ms ease; }
       .ysa-action-btn:hover { background: rgba(20, 184, 166, 0.14); }
       .ysa-action-btn-danger { color: var(--ys-danger-fg-on-dark); border-color: rgba(220, 38, 38, 0.45); }
@@ -133,9 +136,15 @@
       .ysa-knowledge-preview { margin-top: 14px; }
       .ysa-knowledge-preview h3 { margin: 0 0 8px; font-size: 14px; color: var(--ys-mist); }
       .ysa-knowledge-empty { font-size: 13px; color: var(--muted); padding: 10px 0; }
+      .ysa-client-form-title { margin: 0 0 12px; font-size: 14px; color: var(--ys-mist); }
+      .ysa-client-form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+      .ysa-client-embed-label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+      .ysa-client-embed { display: block; min-height: 42px; margin-bottom: 8px; padding: 10px 12px; overflow-wrap: anywhere; white-space: pre-wrap; direction: ltr; text-align: left; background: var(--ys-midnight); border: 1px solid var(--line); border-radius: var(--ys-radius-button); color: var(--ys-mist); font-size: 12px; }
+      .ysa-client-contact { display: grid; gap: 4px; }
+      .ysa-clients-table tbody tr { cursor: default; }
       @media (min-width: 720px) {
         .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
-        .ysa-filters-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end; }
+        .ysa-filters-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr auto; align-items: end; }
         .ysa-settings-grid { grid-template-columns: 1fr 1fr; }
         .ysa-field-wide { grid-column: 1 / -1; }
         .ysa-analytics-grid { grid-template-columns: repeat(4, 1fr); }
@@ -166,6 +175,9 @@
         <div class="ysa-panel-head">
           <h2>تحليلات الأداء</h2>
           <div class="ysa-actions">
+            <select id="ysa-analytics-scope" class="ysa-select" aria-label="عميل التحليلات">
+              <option value="">كل العملاء</option>
+            </select>
             <select id="ysa-analytics-days" class="ysa-select" aria-label="مدة التحليل">
               <option value="7">آخر 7 أيام</option>
               <option value="30" selected>آخر 30 يوم</option>
@@ -211,6 +223,83 @@
               <tbody id="ysa-analytics-sources"></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <section class="ysa-panel" id="ysa-clients-section">
+        <div class="ysa-panel-head">
+          <h2>العملاء</h2>
+          <span id="ysa-clients-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
+        </div>
+        <form id="ysa-client-form">
+          <h3 class="ysa-client-form-title">بيانات العميل</h3>
+          <div class="ysa-settings-grid">
+            <label class="ysa-field">
+              <span>اسم العميل</span>
+              <input id="ysa-client-name" class="ysa-input" type="text" maxlength="120" autocomplete="organization" required />
+            </label>
+            <label class="ysa-field">
+              <span>المعرف (اختياري — يُنشأ تلقائيًا عند تركه فارغًا)</span>
+              <input id="ysa-client-slug" class="ysa-input" type="text" maxlength="60" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" dir="ltr" autocapitalize="none" spellcheck="false" />
+            </label>
+            <label class="ysa-field">
+              <span>القالب / المجال</span>
+              <select id="ysa-client-template" class="ysa-select">
+                <option value="realestate">عقارات</option>
+              </select>
+            </label>
+            <label class="ysa-field">
+              <span>اللون الأساسي</span>
+              <input id="ysa-client-primary-color" class="ysa-input ysa-color-input" type="color" value="#14b8a6" dir="ltr" />
+            </label>
+            <label class="ysa-field">
+              <span>اللون المميز</span>
+              <input id="ysa-client-accent-color" class="ysa-input ysa-color-input" type="color" value="#f59e0b" dir="ltr" />
+            </label>
+            <label class="ysa-field">
+              <span>رابط الشعار</span>
+              <input id="ysa-client-logo" class="ysa-input" type="url" dir="ltr" inputmode="url" />
+            </label>
+            <label class="ysa-field">
+              <span>رقم الهاتف</span>
+              <input id="ysa-client-phone" class="ysa-input" type="tel" maxlength="40" dir="ltr" autocomplete="tel" />
+            </label>
+            <label class="ysa-field">
+              <span>البريد الإلكتروني</span>
+              <input id="ysa-client-email" class="ysa-input" type="email" maxlength="120" dir="ltr" autocomplete="email" />
+            </label>
+            <label class="ysa-field ysa-field-wide">
+              <span>رسالة الترحيب</span>
+              <textarea id="ysa-client-greeting" class="ysa-input ysa-textarea" rows="3" maxlength="300"></textarea>
+            </label>
+            <label class="ysa-field ysa-field-wide">
+              <span>النطاقات المسموحة للـ Widget (سطر لكل نطاق)</span>
+              <textarea id="ysa-client-origins" class="ysa-input ysa-textarea" rows="3" dir="ltr" placeholder="https://example.com"></textarea>
+            </label>
+          </div>
+          <div class="ysa-client-form-actions">
+            <button type="submit" id="ysa-client-submit" class="ysa-btn">إنشاء عميل</button>
+            <button type="button" id="ysa-client-reset" class="ysa-action-btn">عميل جديد</button>
+          </div>
+          <div class="ysa-client-embed-label">كود تضمين الـ Widget</div>
+          <code id="ysa-client-embed" class="ysa-client-embed"></code>
+          <button type="button" id="ysa-client-embed-copy" class="ysa-action-btn" disabled>نسخ الكود</button>
+        </form>
+        <h3 class="ysa-client-form-title" style="margin-top: 18px;">العملاء الحاليون</h3>
+        <div class="ysa-table-wrap">
+          <table class="ysa-table ysa-clients-table">
+            <thead>
+              <tr>
+                <th>العميل</th>
+                <th>المعرف</th>
+                <th>القالب</th>
+                <th>بيانات التواصل</th>
+                <th>الحالة</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="ysa-clients-list"></tbody>
+          </table>
         </div>
       </section>
 
@@ -308,6 +397,9 @@
         <div class="ysa-filters">
           <div class="ysa-filters-row">
             <input id="ysa-search" class="ysa-input" type="search" placeholder="🔍 ابحث بالاسم / رقم الموبايل / المكان" />
+            <select id="ysa-leads-scope" class="ysa-select" aria-label="عميل الـ Leads">
+              <option value="">كل العملاء</option>
+            </select>
             <select id="ysa-filter-classification" class="ysa-select">
               <option value="">كل التصنيفات</option>
               <option value="Hot">Hot 🔥</option>
@@ -342,6 +434,7 @@
               <tr>
                 <th data-sort="date">التاريخ</th>
                 <th>الاسم</th>
+                <th>العميل</th>
                 <th>الموبايل</th>
                 <th>نوع العقار</th>
                 <th>المكان</th>
