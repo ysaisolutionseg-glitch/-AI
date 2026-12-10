@@ -209,10 +209,16 @@ app.use("/api/knowledge", leadsRateLimit, requireAdmin, knowledgeRouter);
 // LLM Usage tracking (admin only).
 app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
 
-app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
+async function handleLeadsList(req, res) {
   const { classification, status, from, to, search } = req.query || {};
-  const { leads, count } = await getLeads();
+  const tenantId = String(req.query?.tenantId || "").trim();
+  const { leads, count } = await getLeads(tenantId ? { tenantId } : {});
   let filtered = leads;
+  if (tenantId) {
+    // Defense in depth: the store already filters by tenantId, but the
+    // response must never leak another tenant's leads (legacy rows included).
+    filtered = filtered.filter((lead) => String(lead?.tenantId ?? "") === tenantId);
+  }
   if (classification) {
     filtered = filtered.filter((l) => l.Classification === classification);
   }
@@ -240,16 +246,26 @@ app.get("/api/leads", leadsRateLimit, requireAdmin, async (req, res) => {
     });
   }
   return res.json({ leads: filtered, count: filtered.length, filteredCount: filtered.length });
-});
+}
 
-app.get("/api/analytics", leadsRateLimit, requireAdmin, async (req, res) => {
-  const { leads, count } = await getLeads();
-  const bySource = getLeadsBySource(leads);
-  const byDay = getLeadsByDay(leads, 7);
-  const funnel = getFunnelStats(leads);
-  const topLocations = getTopLocations(leads, 5);
-  return res.json({ leads, count, analytics: { bySource, byDay, funnel, topLocations } });
-});
+app.get("/api/leads", leadsRateLimit, requireAdmin, (req, res) =>
+  withScopedRequestMetrics("leads.list", req, res, handleLeadsList));
+
+async function handleAnalyticsOverview(req, res) {
+  const tenantId = String(req.query?.tenantId || "").trim();
+  const { leads, count } = await getLeads(tenantId ? { tenantId } : {});
+  const scoped = tenantId
+    ? leads.filter((lead) => String(lead?.tenantId ?? "") === tenantId)
+    : leads;
+  const bySource = getLeadsBySource(scoped);
+  const byDay = getLeadsByDay(scoped, 7);
+  const funnel = getFunnelStats(scoped);
+  const topLocations = getTopLocations(scoped, 5);
+  return res.json({ leads: scoped, count, analytics: { bySource, byDay, funnel, topLocations } });
+}
+
+app.get("/api/analytics", leadsRateLimit, requireAdmin, (req, res) =>
+  withScopedRequestMetrics("analytics.view", req, res, handleAnalyticsOverview));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -312,6 +328,35 @@ app.get("/api/templates", templatesHandler);
 app.get("/api/widget/:clientId", (req, res) => {
   return widgetConfigHandler(req, res);
 });
+
+/**
+ * Emit low-cardinality operational metrics for one tenant-scoped read
+ * request (leads list / analytics overview).
+ *
+ * The scope tag only records whether a tenantId was requested — never the
+ * tenant id itself — and metric() is fire-and-forget (never awaited). The
+ * outcome is decided once, after the handler has set its response status.
+ *
+ * @param {string} baseName metric base name, e.g. "leads.list" / "analytics.view"
+ * @param {object} req
+ * @param {object} res
+ * @param {(req: object, res: object) => Promise<void>} handler
+ */
+async function withScopedRequestMetrics(baseName, req, res, handler) {
+  const startedAt = performance.now();
+  const tenantId = String(req.query?.tenantId || "").trim();
+  const scope = tenantId ? "tenant" : "all";
+  let outcome = "error";
+  try {
+    await handler(req, res);
+    outcome = res.statusCode < 400 ? "success" : "error";
+  } finally {
+    const tags = { outcome, scope };
+    const durationMs = performance.now() - startedAt;
+    metric(baseName, 1, tags);
+    metric(`${baseName}.duration_ms`, durationMs, tags);
+  }
+}
 
 /**
  * Emit low-cardinality operational metrics for one landing-page request.
