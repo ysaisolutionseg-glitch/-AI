@@ -24,7 +24,8 @@ const executableAdminSource = adminSource.replace(
 class FakeElement {
   constructor(id = "") {
     this.id = id;
-    this.value = "";
+    this.type = "text";
+    this._value = "";
     this.innerHTML = "";
     this.textContent = "";
     this.hidden = false;
@@ -34,6 +35,19 @@ class FakeElement {
     this.listeners = {};
     this.attributes = {};
     this.parentNode = null;
+  }
+
+  get value() {
+    return this._value;
+  }
+
+  set value(value) {
+    const candidate = String(value ?? "");
+    if (this.type === "color") {
+      this._value = /^#[0-9a-f]{6}$/i.test(candidate) ? candidate.toLowerCase() : "#000000";
+      return;
+    }
+    this._value = candidate;
   }
 
   addEventListener(type, listener) {
@@ -117,7 +131,20 @@ function createAdminHarness(fetchImplementation) {
     },
   };
   vm.runInNewContext(executableAdminSource, context, { filename: "public/admin.js" });
-  return { api: context.__adminTest, document, navigator, fetchMock };
+  const api = context.__adminTest;
+  api.el.clientPrimaryColor.type = "color";
+  api.el.clientAccentColor.type = "color";
+  return { api, document, navigator, fetchMock };
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
 }
 
 function branding(overrides = {}) {
@@ -450,5 +477,156 @@ describe("admin client behavior", () => {
     expect(api.el.clientTemplate.disabled).toBe(false);
     expect(api.el.clientEmbed.textContent).toBe("");
     expect(api.el.clientsStatus.textContent).toBe("");
+  });
+});
+
+describe("admin client regression fixes", () => {
+  it("preserves three-digit primary and accent colors when editing another field", async () => {
+    const existing = {
+      id: "tenant-short-colors",
+      name: "Existing",
+      slug: "existing",
+      templateId: "realestate",
+      status: "active",
+      config: branding({ primaryColor: "#abc", accentColor: "#def" }),
+      allowedOrigins: [],
+    };
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/tenants/tenant-short-colors" && options.method === "PATCH") {
+        return jsonResponse({ tenant: { ...existing, ...JSON.parse(options.body) } });
+      }
+      if (url === "/api/tenants/tenant-short-colors/origins" && options.method === "PUT") {
+        return jsonResponse({ tenant: existing, allowedOrigins: [] });
+      }
+      if (url === "/api/tenants") return jsonResponse({ tenants: [existing] });
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.tenants = [existing];
+    api.state.templates = [{ id: "realestate", name: "Real Estate" }];
+    api.editClient("tenant-short-colors");
+    api.el.clientName.value = "Renamed only";
+
+    await api.submitClientForm();
+
+    const patchCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/tenants/tenant-short-colors" && options?.method === "PATCH");
+    const patchBody = JSON.parse(patchCall[1].body);
+    expect(patchBody.name).toBe("Renamed only");
+    expect(patchBody.config.primaryColor).toBe("#aabbcc");
+    expect(patchBody.config.accentColor).toBe("#ddeeff");
+  });
+
+  it("keeps the latest leads when scope A resolves after scope B", async () => {
+    const leadsA = deferred();
+    const leadsB = deferred();
+    const fields = {
+      Timestamp: "2026-12-07T10:00:00.000Z",
+      Phone: "01000000000",
+      PropertyType: "شقة",
+      Location: "القاهرة",
+      Budget: 100,
+      Score: 80,
+      Classification: "Hot",
+      Status: "new",
+    };
+    const { api } = createAdminHarness(async (url) => {
+      if (url === "/api/leads?tenantId=tenant-a") return leadsA.promise;
+      if (url === "/api/leads?tenantId=tenant-b") return leadsB.promise;
+      if (url.startsWith("/api/analytics/overview")) {
+        return jsonResponse({ totals: {}, byDay: [], funnel: [], bySource: {} });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    const scopeA = api.applyClientScope("tenant-a");
+    const scopeB = api.applyClientScope("tenant-b");
+    leadsB.resolve(jsonResponse({ leads: [{ ...fields, rowNumber: "lead-b", tenantId: "tenant-b", Name: "Lead B" }] }));
+    await scopeB;
+    leadsA.resolve(jsonResponse({ leads: [{ ...fields, rowNumber: "lead-a", tenantId: "tenant-a", Name: "Lead A" }] }));
+    await scopeA;
+
+    expect(api.state.scopeTenantId).toBe("tenant-b");
+    expect(api.el.analyticsScope.value).toBe("tenant-b");
+    expect(api.el.leadsScope.value).toBe("tenant-b");
+    expect(api.state.leads.map((lead) => lead.Name)).toEqual(["Lead B"]);
+    expect(api.el.tbody.innerHTML).toContain("Lead B");
+    expect(api.el.tbody.innerHTML).not.toContain("Lead A");
+  });
+
+  it("keeps the latest analytics when scope A resolves after scope B", async () => {
+    const analyticsA = deferred();
+    const analyticsB = deferred();
+    const { api } = createAdminHarness(async (url) => {
+      if (url.startsWith("/api/leads")) return jsonResponse({ leads: [] });
+      if (url === "/api/analytics/overview?days=30&tenantId=tenant-a") return analyticsA.promise;
+      if (url === "/api/analytics/overview?days=30&tenantId=tenant-b") return analyticsB.promise;
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    const scopeA = api.applyClientScope("tenant-a");
+    const scopeB = api.applyClientScope("tenant-b");
+    analyticsB.resolve(jsonResponse({
+      totals: { leads: 22, conversionRate: 50, hotRate: 25, won: 11 },
+      byDay: [],
+      funnel: [],
+      bySource: { widget: 22 },
+    }));
+    await scopeB;
+    analyticsA.resolve(jsonResponse({
+      totals: { leads: 11, conversionRate: 10, hotRate: 10, won: 1 },
+      byDay: [],
+      funnel: [],
+      bySource: { chat: 11 },
+    }));
+    await scopeA;
+
+    expect(api.state.scopeTenantId).toBe("tenant-b");
+    expect(api.el.analyticsScope.value).toBe("tenant-b");
+    expect(api.el.leadsScope.value).toBe("tenant-b");
+    expect(api.state.analytics.totals.leads).toBe(22);
+    expect(api.el.analyticsTotal.textContent).toBe("22");
+    expect(api.el.analyticsSources.innerHTML).toContain("widget");
+    expect(api.el.analyticsSources.innerHTML).not.toContain("chat");
+  });
+
+  it("lets native validation pass a whitespace-only slug and omits it from the single create", async () => {
+    const created = {
+      id: "tenant-whitespace-slug",
+      name: "Whitespace Slug",
+      slug: "whitespace-slug",
+      templateId: "realestate",
+      status: "active",
+      config: branding({ greeting: "", logo: "", phone: "", email: "" }),
+      allowedOrigins: [],
+    };
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/tenants" && options.method === "POST") {
+        return jsonResponse({ tenant: created, embedCode: '<script src="https://admin.test/widget/embed.js"></script>' }, 201);
+      }
+      if (url === "/api/tenants/tenant-whitespace-slug/origins" && options.method === "PUT") {
+        return jsonResponse({ tenant: created, allowedOrigins: [] });
+      }
+      if (url === "/api/tenants") return jsonResponse({ tenants: [created] });
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.templates = [{ id: "realestate", name: "Real Estate" }];
+    api.el.clientName.value = "Whitespace Slug";
+    api.el.clientSlug.value = "   ";
+    api.el.clientTemplate.value = "realestate";
+    api.el.clientPrimaryColor.value = "#14b8a6";
+    api.el.clientAccentColor.value = "#f59e0b";
+
+    await api.submitClientForm();
+
+    const postCalls = fetchMock.mock.calls.filter(([url, options]) => url === "/api/tenants" && options?.method === "POST");
+    expect(postCalls).toHaveLength(1);
+    const postBody = JSON.parse(postCalls[0][1].body);
+    expect(postBody).not.toHaveProperty("slug");
+
+    const html = await (await fetch(`${baseUrl}/admin.html`)).text();
+    const slugInput = html.match(/<input\s+[^>]*id="ysa-client-slug"[^>]*>/)?.[0];
+    expect(slugInput).toBeTruthy();
+    const pattern = slugInput.match(/\spattern="([^"]*)"/)?.[1];
+    const nativeAcceptsWhitespace = !pattern || new RegExp(`^(?:${pattern})$`).test("   ");
+    expect(nativeAcceptsWhitespace).toBe(true);
   });
 });

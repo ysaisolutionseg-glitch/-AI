@@ -164,7 +164,10 @@ async function ensureAuthed() {
   return true;
 }
 
+let leadsRequestGeneration = 0;
+
 async function loadLeads() {
+  const requestGeneration = ++leadsRequestGeneration;
   state.loading = true;
   state.error = null;
   renderLoading();
@@ -178,20 +181,25 @@ async function loadLeads() {
     if (state.scopeTenantId) params.set("tenantId", state.scopeTenantId);
     const qs = params.toString();
     const res = await fetch(`/api/leads${qs ? `?${qs}` : ""}`, { credentials: "include", headers: authHeaders });
+    if (requestGeneration !== leadsRequestGeneration) return;
     if (res.status === 401) {
       window.location.href = "/admin-login.html";
       return;
     }
     if (!res.ok) throw new Error("load");
     const body = await res.json();
+    if (requestGeneration !== leadsRequestGeneration) return;
     state.leads = body.leads || [];
     render();
   } catch (e) {
+    if (requestGeneration !== leadsRequestGeneration) return;
     state.error = "حدث خطأ في تحميل البيانات — حاول مرة أخرى";
     el.errorBanner.hidden = false;
   } finally {
-    state.loading = false;
-    render();
+    if (requestGeneration === leadsRequestGeneration) {
+      state.loading = false;
+      render();
+    }
   }
 }
 
@@ -730,6 +738,14 @@ async function loadClients() {
   }
 }
 
+function normalizeClientColor(value, fallback) {
+  const color = String(value || "").trim();
+  if (/^#[0-9a-f]{3}$/i.test(color)) {
+    return `#${color.slice(1).split("").map((channel) => channel + channel).join("")}`;
+  }
+  return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
+}
+
 function editClient(tenantId) {
   const tenant = state.tenants.find((item) => item.id === tenantId);
   if (!tenant) return;
@@ -739,8 +755,8 @@ function editClient(tenantId) {
   renderClientTemplateOptions(tenant.templateId || "realestate");
   el.clientName.value = tenant.name || "";
   el.clientSlug.value = tenant.slug || "";
-  el.clientPrimaryColor.value = config.primaryColor || "#14b8a6";
-  el.clientAccentColor.value = config.accentColor || "#f59e0b";
+  el.clientPrimaryColor.value = normalizeClientColor(config.primaryColor, "#14b8a6");
+  el.clientAccentColor.value = normalizeClientColor(config.accentColor, "#f59e0b");
   el.clientLogo.value = config.logo || "";
   el.clientPhone.value = config.phone || "";
   el.clientEmail.value = config.email || "";
@@ -1264,8 +1280,11 @@ function renderAnalytics() {
     : `<tr><td colspan="3" style="color:var(--muted)">لا توجد بيانات</td></tr>`;
 }
 
+let analyticsRequestGeneration = 0;
+
 async function loadAnalytics() {
   if (!el.analyticsChart) return;
+  const requestGeneration = ++analyticsRequestGeneration;
   state.analyticsLoading = true;
   setAnalyticsStatus("جارٍ التحميل…");
   try {
@@ -1275,18 +1294,25 @@ async function loadAnalytics() {
       credentials: "include",
       headers: authHeaders,
     });
+    if (requestGeneration !== analyticsRequestGeneration) return;
     if (res.status === 401) {
       window.location.href = "/admin-login.html";
       return;
     }
     if (!res.ok) throw new Error("analytics");
-    state.analytics = await res.json();
+    const body = await res.json();
+    if (requestGeneration !== analyticsRequestGeneration) return;
+    state.analytics = body;
     renderAnalytics();
     setAnalyticsStatus("");
   } catch {
-    setAnalyticsStatus("تعذّر تحميل التحليلات", "error");
+    if (requestGeneration === analyticsRequestGeneration) {
+      setAnalyticsStatus("تعذّر تحميل التحليلات", "error");
+    }
   } finally {
-    state.analyticsLoading = false;
+    if (requestGeneration === analyticsRequestGeneration) {
+      state.analyticsLoading = false;
+    }
   }
 }
 
