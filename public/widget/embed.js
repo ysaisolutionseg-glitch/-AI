@@ -19,6 +19,7 @@
     '<button class="w-fab" id="w-fab" type="button" aria-label="Open chat">💬</button>' +
     '<div class="w-panel" id="w-panel" hidden>' +
     '<div class="w-header">' +
+    '<img class="w-logo" id="w-logo" alt="" hidden />' +
     '<div class="w-title" id="w-title">YS AI Solutions</div>' +
     '<button class="w-close" id="w-close" type="button" aria-label="Close chat">×</button>' +
     "</div>" +
@@ -41,7 +42,9 @@
     ".w-panel { position: absolute; bottom: 76px; right: 0; width: min(400px, calc(100vw - 24px)); height: min(620px, calc(100vh - 110px)); background: var(--w-bg); color: var(--w-text); font-family: var(--w-font); border: 1px solid rgba(11, 18, 32, 0.08); border-radius: var(--w-radius); box-shadow: 0 24px 70px rgba(11, 18, 32, 0.35); display: flex; flex-direction: column; overflow: hidden; z-index: 3; }",
     ".w-panel[hidden] { display: none; }",
     ".w-header { padding: 14px 16px; background: var(--w-header-bg); color: var(--w-text-inverse); border-bottom: 1px solid rgba(241, 245, 249, 0.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; }",
-    ".w-title { font-size: 15px; font-weight: 700; line-height: 1.3; }",
+    ".w-logo { height: 28px; width: 28px; object-fit: contain; border-radius: 8px; flex: none; }",
+    ".w-logo[hidden] { display: none; }",
+    ".w-title { font-size: 15px; font-weight: 700; line-height: 1.3; flex: 1; }",
     ".w-close { background: transparent; border: none; color: var(--w-text-inverse); font-family: var(--w-font); font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; border-radius: 8px; }",
     ".w-close:hover { background: rgba(241, 245, 249, 0.12); }",
     ".w-messages { flex: 1; overflow-y: auto; padding: 14px; background: var(--w-messages-bg); display: flex; flex-direction: column; gap: 8px; }",
@@ -89,8 +92,33 @@
     return normalizeBaseUrl(raw) || currentOrigin();
   }
 
-  function greetingsSafe(value) {
+  function escapeAttribute(value) {
     return String(value || "").replace(/"/g, "&quot;");
+  }
+
+  // Runtime branding source: the public widget config endpoint. Resolves to
+  // the parsed body on success and to null on any failure (network error,
+  // non-OK status, non-JSON body) — it never throws and never rejects, so a
+  // blocked origin or a missing tenant leaves the widget on its defaults.
+  function fetchWidgetConfig(params) {
+    var base = normalizeBaseUrl(params && params.baseUrl);
+    var id = String((params && params.clientId) || "demo");
+    return Promise.resolve()
+      .then(function () {
+        return fetch(base + "/api/widget/" + encodeURIComponent(id), {
+          headers: { Accept: "application/json" },
+        });
+      })
+      .then(function (res) {
+        if (!res || !res.ok) return null;
+        return res.json();
+      })
+      .then(function (data) {
+        return data && typeof data === "object" ? data : null;
+      })
+      .catch(function () {
+        return null;
+      });
   }
 
   var LEAD_TOPIC_KEYS = ["propertyType", "specialty", "cuisine", "service", "subject", "goal"];
@@ -132,6 +160,7 @@
     var primaryColor = options.primaryColor || DEFAULTS.primaryColor;
     var accentColor = options.accentColor || DEFAULTS.accentColor;
     var greeting = options.greeting || DEFAULTS.greeting;
+    var name = options.name ? String(options.name) : "";
     var position = options.position || DEFAULTS.position;
     var autoOpen = options.autoOpen ? "true" : "false";
     return (
@@ -146,8 +175,10 @@
       '" data-accent-color="' +
       accentColor +
       '" data-greeting="' +
-      greetingsSafe(greeting) +
-      '" data-position="' +
+      escapeAttribute(greeting) +
+      '"' +
+      (name ? ' data-name="' + escapeAttribute(name) + '"' : "") +
+      ' data-position="' +
       position +
       '" data-auto-open="' +
       autoOpen +
@@ -172,6 +203,7 @@
     ensureBrandFont();
     var botId = options.botId;
     var baseUrl = normalizeBaseUrl(options.baseUrl) || currentOrigin();
+    var name = options.name ? String(options.name) : "";
     var primaryColor = options.primaryColor;
     var accentColor = options.accentColor;
     var greeting = options.greeting;
@@ -203,6 +235,7 @@
       inputEl: null,
       sendBtn: null,
       titleEl: null,
+      logoEl: null,
     };
     var state = { step: "intro", data: {}, extractedData: {}, greetingCount: 0 };
     var clientId = String(botId || "demo");
@@ -320,9 +353,42 @@
       if (refs.panel) refs.panel.hidden = true;
     }
 
+    // Title precedence: data-name -> server name -> data-greeting -> default.
+    function resolveTitle(config) {
+      if (name) return name;
+      if (config && config.name) return String(config.name);
+      if (greeting) return String(greeting);
+      return "YS AI Solutions";
+    }
+
+    // Applies a successfully fetched server config. data-* attributes always
+    // win over the server values; every failure is swallowed so the widget
+    // keeps working (and stays silent) on its built-in defaults.
+    function applyWidgetConfig(config) {
+      if (!config || typeof config !== "object") return;
+      var nextPrimary = primaryColor || config.primaryColor || DEFAULTS.primaryColor;
+      var nextAccent = accentColor || config.accentColor || DEFAULTS.accentColor;
+      host.style.setProperty("--w-primary", nextPrimary);
+      host.style.setProperty("--w-accent", nextAccent);
+      if (refs.titleEl) refs.titleEl.textContent = resolveTitle(config);
+      if (refs.logoEl) {
+        var logo = typeof config.logo === "string" ? config.logo.trim() : "";
+        if (logo) {
+          refs.logoEl.onerror = function () {
+            refs.logoEl.hidden = true;
+          };
+          refs.logoEl.src = logo;
+          refs.logoEl.hidden = false;
+        } else {
+          refs.logoEl.hidden = true;
+        }
+      }
+      if (Array.isArray(config.quickReplies)) renderQuickReplies(config.quickReplies);
+    }
+
     function wire() {
       if (destroyed) return;
-      if (refs.titleEl) refs.titleEl.textContent = greeting ? String(greeting) : "YS AI Solutions";
+      if (refs.titleEl) refs.titleEl.textContent = resolveTitle(null);
       if (refs.fab) {
         refs.fab.addEventListener("click", function () {
           if (refs.panel && refs.panel.hidden) open();
@@ -366,10 +432,29 @@
       refs.inputEl = shadow.getElementById("w-input");
       refs.sendBtn = shadow.getElementById("w-send");
       refs.titleEl = shadow.getElementById("w-title");
+      refs.logoEl = shadow.getElementById("w-logo");
       wire();
     }
 
     var ready = Promise.resolve().then(mount);
+
+    // Branding is best-effort: fetched right after mount, applied only on
+    // success, and every failure (including a rejected mount) is swallowed.
+    var branding = ready
+      .then(function () {
+        return fetchWidgetConfig({ baseUrl: baseUrl, clientId: clientId });
+      })
+      .then(function (config) {
+        if (!config || destroyed) return;
+        try {
+          applyWidgetConfig(config);
+        } catch (e) {
+          /* keep the defaults */
+        }
+      })
+      .catch(function () {
+        /* never surface a config failure to the page */
+      });
 
     var autoOpenTimer = null;
     if (autoOpen) {
@@ -407,8 +492,12 @@
     return createWidget({
       botId: botId,
       baseUrl: resolveBaseUrl(script),
-      primaryColor: script.getAttribute("data-primary-color") || DEFAULTS.primaryColor,
-      accentColor: script.getAttribute("data-accent-color") || DEFAULTS.accentColor,
+      name: script.getAttribute("data-name"),
+      // Raw attributes (null when absent): createWidget falls back to the
+      // built-in defaults itself, and a present data-* attribute must win
+      // over the server branding fetched at runtime.
+      primaryColor: script.getAttribute("data-primary-color"),
+      accentColor: script.getAttribute("data-accent-color"),
       greeting: script.getAttribute("data-greeting") || DEFAULTS.greeting,
       position: script.getAttribute("data-position") || DEFAULTS.position,
       autoOpen: script.getAttribute("data-auto-open") === "true",
@@ -420,6 +509,9 @@
   var bootScript = typeof document !== "undefined" ? document.currentScript : null;
 
   function init() {
+    // The boot widget instance is stored so host pages (e.g. the per-client
+    // landing page CTA) can open the panel via window.YSAWidget.instance.open().
+    var instance = bootScript ? initWidgetFromScript(bootScript) : null;
     global.YSAWidget = {
       getEmbedCode: getEmbedCode,
       createWidget: createWidget,
@@ -428,10 +520,8 @@
       buildLeadPayload: buildLeadPayload,
       hasRequiredLeadFields: hasRequiredLeadFields,
       DEFAULT_BASE_URL: DEFAULT_BASE_URL,
+      instance: instance,
     };
-    if (bootScript) {
-      initWidgetFromScript(bootScript);
-    }
   }
 
   if (typeof document !== "undefined" && document.readyState === "loading") {
