@@ -363,3 +363,18 @@ Key rules:
 - Operational metrics emitted via `@vercel/functions`: `tenants.mutation`,
   `leads.list`, `analytics.view`, `landing.view` (plus `.duration_ms`
   counterparts); tags carry `operation`/`outcome`/`scope` only, never tenant ids.
+
+---
+
+## 22. YS Aqar Public Homepage
+
+The public `/` rebrand is scoped to `public/index.html`, `public/css/home.css`, and the YS Aqar SVGs in `public/assets/`. The nine organic `--aqar-*` tokens and all page-local styles live in `home.css`; global `public/css/brand-tokens.css` and the existing admin/widget assets remain unchanged. The homepage uses `logo-ys-aqar.svg`, `logo-ys-aqar-on-moss.svg`, and `favicon-ys-aqar.svg`.
+
+Run the focused checks and full suite:
+
+```bash
+npx vitest run tests/homepage.test.js tests/homepage-css.test.js tests/homepage-assets.test.js
+npm test
+```
+
+For browser verification, run `npm run dev` and open `http://localhost:3000/`. Check desktop and mobile RTL layouts, keyboard focus, both mailto CTAs, the labeled sample-chat action, horizontal overflow, console errors, and Lighthouse before release.
