@@ -3,347 +3,241 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YS AI Solutions — مساعد ذكاء اصطناعي للمتاجر العقارية</title>
-    <meta name="description" content="YS AI Solutions — نظام استخلاص العملاء الذكي للمتاجر العقارية المصرية. مساعد ذكاء اصطناعي يلتقط العملاء المحتملين تلقائياً." />
-    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <title>YS Aqar — مساعد عقاري ذكي</title>
+    <meta name="description" content="YS Aqar — مساعد عقاري ذكي بالمصري يرد على العميل، يفهم الميزانية والمنطقة، ويجهز ملخصه لفريق المبيعات." />
+    <link rel="icon" href="/assets/favicon-ys-aqar.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/css/brand-tokens.css" />
-    <link rel="stylesheet" href="/chat-widget.css" />
-    <style>
-      :root {
-        --navy: var(--ys-midnight);
-        --navy-dark: #070d18;
-        --gold: var(--ys-amber);
-        --gold-dark: var(--ys-amber-strong);
-        --teal: var(--ys-teal);
-        --ink: var(--ys-fg);
-        --muted: var(--ys-fg-muted);
-        --line: var(--ys-border);
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        font-family: var(--ys-font-sans);
-        background: #ffffff;
-        color: var(--ink);
-        line-height: 1.8;
-      }
-
-      .ysa-nav {
-        position: sticky;
-        top: 0;
-        z-index: 50;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 12px 16px;
-        background: rgba(255, 255, 255, 0.92);
-        backdrop-filter: blur(8px);
-        border-bottom: 1px solid var(--line);
-      }
-
-      .ysa-nav-brand {
-        display: block;
-        line-height: 0;
-      }
-
-      .ysa-nav-brand img {
-        height: 44px;
-        width: auto;
-        display: block;
-      }
-
-      .ysa-nav-links {
-        display: flex;
-        gap: 14px;
-        align-items: center;
-      }
-
-      .ysa-nav-links a {
-        color: var(--muted);
-        text-decoration: none;
-        font-size: 14px;
-      }
-
-      .ysa-nav-cta {
-        background: var(--gold);
-        color: var(--navy);
-        border: none;
-        border-radius: 999px;
-        padding: 9px 18px;
-        font-size: 14px;
-        font-weight: 700;
-        font-family: inherit;
-        cursor: pointer;
-      }
-
-      .ysa-hero {
-        background: linear-gradient(160deg, var(--ys-midnight) 0%, #070d18 100%);
-        color: #ffffff;
-        padding: 64px 16px 72px;
-        text-align: center;
-      }
-
-      .ysa-badge {
-        display: inline-block;
-        background: rgba(20, 184, 166, 0.14);
-        color: #5eead4;
-        border: 1px solid rgba(20, 184, 166, 0.45);
-        border-radius: 999px;
-        padding: 6px 16px;
-        font-size: 13px;
-        margin-bottom: 18px;
-      }
-
-      .ysa-hero h1 {
-        margin: 0 0 14px;
-        font-size: clamp(26px, 6vw, 42px);
-        line-height: 1.35;
-      }
-
-      .ysa-hero p {
-        margin: 0 auto 26px;
-        max-width: 520px;
-        color: rgba(255, 255, 255, 0.82);
-        font-size: 16px;
-      }
-
-      .ysa-btn {
-        display: inline-block;
-        background: var(--gold);
-        color: var(--navy);
-        border: none;
-        border-radius: 999px;
-        padding: 13px 30px;
-        font-size: 16px;
-        font-weight: 700;
-        font-family: inherit;
-        cursor: pointer;
-        text-decoration: none;
-      }
-
-      .ysa-btn-outline {
-        background: transparent;
-        color: #ffffff;
-        border: 1px solid rgba(255, 255, 255, 0.5);
-        margin-inline-start: 10px;
-      }
-
-      .ysa-section {
-        padding: 56px 16px;
-        background: #ffffff;
-      }
-
-      .ysa-section-title {
-        font-size: clamp(22px, 4vw, 30px);
-        text-align: center;
-        margin: 0 0 8px;
-        color: var(--navy);
-      }
-
-      .ysa-section-sub {
-        text-align: center;
-        color: var(--muted);
-        max-width: 560px;
-        margin: 0 auto 34px;
-        font-size: 15px;
-      }
-
-      .ysa-steps {
-        display: grid;
-        gap: 16px;
-        max-width: 720px;
-        margin: 0 auto;
-      }
-
-      .ysa-step {
-        background: #f8fafc;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        padding: 20px;
-      }
-
-      .ysa-step-num {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 38px;
-        height: 38px;
-        border-radius: 50%;
-        background: var(--gold);
-        color: var(--navy);
-        font-weight: 800;
-        margin-bottom: 10px;
-      }
-
-      .ysa-step h3 {
-        margin: 0 0 6px;
-        font-size: 18px;
-        color: var(--navy);
-      }
-
-      .ysa-step p {
-        margin: 0;
-        color: var(--muted);
-        font-size: 14px;
-      }
-
-      .ysa-features {
-        display: grid;
-        gap: 16px;
-        max-width: 720px;
-        margin: 0 auto;
-      }
-
-      .ysa-feature {
-        display: flex;
-        gap: 14px;
-        align-items: flex-start;
-        background: #ffffff;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        padding: 18px;
-      }
-
-      .ysa-feature h3 {
-        margin: 0 0 4px;
-        font-size: 17px;
-        color: var(--navy);
-      }
-
-      .ysa-feature p {
-        margin: 0;
-        color: var(--muted);
-        font-size: 14px;
-      }
-
-      .ysa-cta-final {
-        background: linear-gradient(160deg, var(--ys-midnight) 0%, #070d18 100%);
-        color: #ffffff;
-        text-align: center;
-        padding: 64px 16px;
-      }
-
-      .ysa-cta-final h2 {
-        margin: 0 0 12px;
-        font-size: clamp(24px, 5vw, 34px);
-      }
-
-      .ysa-cta-final p {
-        margin: 0 auto 26px;
-        max-width: 480px;
-        color: rgba(255, 255, 255, 0.82);
-      }
-
-      .ysa-footer {
-        background: var(--navy-dark);
-        color: rgba(255, 255, 255, 0.7);
-        text-align: center;
-        padding: 26px 16px;
-        font-size: 14px;
-      }
-
-      @media (min-width: 720px) {
-        .ysa-nav {
-          padding: 14px 28px;
-        }
-
-        .ysa-hero {
-          padding: 90px 24px 100px;
-        }
-
-        .ysa-section {
-          padding: 80px 24px;
-        }
-
-        .ysa-steps,
-        .ysa-features {
-          grid-template-columns: repeat(3, 1fr);
-          gap: 20px;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="/css/home.css" />
+    <link rel="stylesheet" href="/css/chat-widget.css" />
   </head>
   <body>
-    <header class="ysa-nav">
-      <div class="ysa-nav-brand"><img src="/assets/logo-full-dark.svg" alt="YS AI Solutions" /></div>
-      <nav class="ysa-nav-links">
-        <a href="#how">كيف نشتغل</a>
-        <a href="#features">المميزات</a>
-        <a href="#contact">اتصل بنا</a>
-        <button type="button" class="ysa-nav-cta" data-ys-ai-open-chat>ابدأ المحادثة</button>
-      </nav>
+    <a href="#main" class="skip-link">الانتقال للمحتوى الرئيسي</a>
+
+    <header class="nav" role="banner">
+      <div class="nav-inner">
+        <div class="nav-brand">
+          <a href="/" aria-label="YS Aqar - الصفحة الرئيسية">
+            <img src="/assets/logo-ys-aqar.svg" alt="YS Aqar" class="nav-logo" />
+          </a>
+        </div>
+        <nav aria-label="التنقل الرئيسي" class="nav-links">
+          <a href="#how">كيف يشتغل</a>
+          <a href="#features">المميزات</a>
+          <a href="#faq">الأسئلة الشائعة</a>
+          <a href="#contact" class="nav-cta" data-ys-ai-open-chat>اطلب Demo على شغل شركتك</a>
+        </nav>
+      </div>
     </header>
 
-    <main>
-      <section class="ysa-hero">
-        <span class="ysa-badge">ذكاء اصطناعي للمتاجر العقارية</span>
-        <h1>حوّل الزحام البريدي لعملائك المحتملين</h1>
-        <p>مساعد ذكاء اصطناعي من YS AI Solutions يستقبل ويفهم احتياجات عملائك من السوق، ويحوّلهم لمقدمي خدمة مبيعات واضحين.</p>
-        <button type="button" class="ysa-btn" data-ys-ai-open-chat>ابدأ المحادثة مع المساعد</button>
-      </section>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-heading">
+        <div class="container">
+          <span class="hero-badge">مساعد عقاري ذكي بالمصري</span>
+          <h1 id="hero-heading">من أول سؤال لحد السيلز.</h1>
+          <p>مساعد عقاري بالمصري يرد على العميل، يفهم ميزانيته ومنطقته، ويسلّم فريق المبيعات Lead مؤهل بملخص جاهز للمتابعة.</p>
+          <div class="hero-ctas">
+            <a href="mailto:ys.ai.solutions.eg@gmail.com?subject=YS%20Aqar%20Demo%20Request&body=YS%20Aqar%20demo%20request" class="btn-primary">اطلب Demo على شغل شركتك</a>
+            <button type="button" class="btn-secondary" data-ys-ai-open-chat>شوف نموذج المحادثة</button>
+          </div>
 
-      <section class="ysa-section" id="how">
-        <h2 class="ysa-section-title">كيف يعمل؟</h2>
-        <p class="ysa-section-sub">ثلاث خطوات بسيطة تخلّي أي وسيط عقاري يتقاضى عملاء بشكل تلقائي.</p>
-        <div class="ysa-steps">
-          <div class="ysa-step">
-            <span class="ysa-step-num">1</span>
-            <h3>العميل يدخل بياناته</h3>
-            <p>يلتقط العميل تفاصيله (نوع العقار، الميزانية، المكان المفضل) عبر المحادثة.</p>
-          </div>
-          <div class="ysa-step">
-            <span class="ysa-step-num">2</span>
-            <h3>المساعد يفهمه</h3>
-            <p>ذكاء اصطناعي مصري يفهم اللهجة المصرية ويفهم احتياج العميل بدقة.</p>
-          </div>
-          <div class="ysa-step">
-            <span class="ysa-step-num">3</span>
-            <h3>المبيعات يتابع</h3>
-            <p>ينتقل المميز للفريق مع تفاصيل كاملة ومؤهل للتقديم.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="ysa-section" id="features">
-        <h2 class="ysa-section-title">المميزات</h2>
-        <p class="ysa-section-sub">كل اللي تحتاجه لتحصيل العملاء المتساقطين.</p>
-        <div class="ysa-features">
-          <div class="ysa-feature">
-            <div>
-              <h3>استخلاص تلقائي</h3>
-              <p>بيجيب اسم العميل ونوع العقار والميزانية من أول محادثة.</p>
+          <div class="journey-rail" aria-label="رحلة العميل: سؤال، تأهيل، تسليم">
+            <div class="journey-step">
+              <div class="journey-node">
+                <span class="journey-dot" aria-hidden="true"></span>
+                <span class="journey-label">سؤال العميل</span>
+              </div>
             </div>
-          </div>
-          <div class="ysa-feature">
-            <div>
-              <h3>تقييم الميزانية</h3>
-              <p>بيفهم تعبيرات مثل «معايا 3 مليون» أو «من 2 لـ 3 مليون».</p>
+            <div class="journey-step">
+              <div class="journey-node">
+                <span class="journey-dot" aria-hidden="true"></span>
+                <span class="journey-label">تأهيل من بياناتك</span>
+              </div>
             </div>
-          </div>
-          <div class="ysa-feature">
-            <div>
-              <h3>توثيق العمل</h3>
-              <p>بيحفظ كل طلب مؤهل بشكل منظم للفريق.</p>
+            <div class="journey-step">
+              <div class="journey-node">
+                <span class="journey-dot" aria-hidden="true"></span>
+                <span class="journey-label">تسليم لفريق المبيعات</span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="ysa-cta-final">
-        <h2>جاهز تبدأ تلتقط عملاءك؟</h2>
-        <p>جرّب المساعد الذكاء الاصطناعي على واجهة المحادثة وشوف كيف بيستقبل عملاءك.</p>
-        <button type="button" class="ysa-btn" data-ys-ai-open-chat>ابدأ المحادثة</button>
+      <section class="section" id="how" aria-labelledby="how-heading">
+        <div class="container">
+          <h2 id="how-heading" class="section-title">كيف يعمل؟</h2>
+          <p class="section-sub">ثلاث خطوات بسيطة تخلّي فريق المبيعات يستقبل Leads مؤهلة جاهزة للمتابعة.</p>
+          <div class="how-it-works">
+            <article class="step-card">
+              <span class="step-number" aria-hidden="true">1</span>
+              <h3>الاستفسار</h3>
+              <p>رد فوري على كل استفسار جديد من الموقع أو القناة، بالمصري.</p>
+            </article>
+            <article class="step-card">
+              <span class="step-number" aria-hidden="true">2</span>
+              <h3>التأهيل</h3>
+              <p>أسئلة عن الميزانية والمنطقة والغرض من كتالوج بياناتك مع مصدر المعلومة.</p>
+            </article>
+            <article class="step-card">
+              <span class="step-number" aria-hidden="true">3</span>
+              <h3>التسليم</h3>
+              <p>Lead مؤهل بملخص جاهز يوصل لفريق المبيعات.</p>
+            </article>
+          </div>
+        </div>
       </section>
+
+      <section class="section" id="features" aria-labelledby="features-heading">
+        <div class="container">
+          <h2 id="features-heading" class="section-title">YS يُجهّز، العميل يُسلِّم</h2>
+          <p class="section-sub">ما نجهّزه نحن مقابل ما يُقدّمه العميل.</p>
+          <div class="config-contrast">
+            <aside class="config-column">
+              <h3>YS Aqar يُجهّز</h3>
+              <ul class="config-list">
+                <li><span class="icon" aria-hidden="true">تم</span> كتالوج الوحدات والأسعار</li>
+                <li><span class="icon" aria-hidden="true">تم</span> أسئلة التأهيل والمتابعة</li>
+                <li><span class="icon" aria-hidden="true">تم</span> هوية العلامة التجارية والتسليم</li>
+                <li><span class="icon" aria-hidden="true">تم</span> توجيه Lead للمسؤول المناسب</li>
+                <li><span class="icon" aria-hidden="true">تم</span> تعديل المحتوى وفق الكتالوج</li>
+              </ul>
+            </aside>
+            <aside class="config-column">
+              <h3>العميل يُسلِّم</h3>
+              <ul class="config-list">
+                <li><span class="icon" aria-hidden="true">تم</span> كتالوج الوحدات والأسعار المعتمد</li>
+                <li><span class="icon" aria-hidden="true">تم</span> فريق المبيعات الذي يُغلق الصفقة</li>
+                <li><span class="icon" aria-hidden="true">تم</span> المسؤول عن المتابعة اليومية</li>
+              </ul>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="grounded-section" aria-labelledby="grounded-heading">
+        <div class="container">
+          <h2 id="grounded-heading" class="section-title">الإجابات مبنية على بياناتك</h2>
+          <p class="section-sub">الردود على الوحدات والأسعار من كتالوجك المعتمد مع توضيح المصدر.</p>
+          <div class="grounded-grid">
+            <article class="grounded-card">
+              <div class="source">مصدر: كتالوج الوحدات</div>
+              <h4>الأسعار والتوفر</h4>
+              <p>الرد على أسعار الوحدات والتوفر من كتالوجك المعتمد، مع إشارة للمصدر.</p>
+            </article>
+            <article class="grounded-card">
+              <div class="source">مصدر: ملفات المشروع</div>
+              <h4>خطط الدفع والتقسيط</h4>
+              <p>تفاصيل خطط الدفع والتقسيط من ملفات مشروعك المعتمدة.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="lead-summary" aria-labelledby="lead-heading">
+        <div class="container">
+          <h2 id="lead-heading" class="section-title">ملخص الـ Lead ولوحة المدير</h2>
+          <p class="section-sub">Hot / Warm / Cold = أولوية متابعة داخلية، مش ضمان بيع.</p>
+          <div class="lead-badges">
+            <span class="badge badge-hot">Hot</span>
+            <span class="badge badge-warm">Warm</span>
+            <span class="badge badge-cold">Cold</span>
+            <span class="badge badge-unqualified">Unqualified</span>
+          </div>
+          <p class="summary-note">التصنيف أداة لترتيب المتابعة، مش ضمان بيع. فريقك هو صاحب قرار التواصل والمعاينة والإغلاق.</p>
+        </div>
+      </section>
+
+      <section class="pilot-section" aria-labelledby="pilot-heading">
+        <div class="container">
+          <h2 id="pilot-heading" class="section-title">تجربة تشغيلية موجهة</h2>
+          <p>نجرب على سير عمل شركتك: قناة واحدة، كتالوج معتمد، مسؤول متابعة واحد. نتائج تقاس أثناء التجربة — لا أرقام مخترعة.</p>
+          <div class="pilot-metrics">
+            <div class="metric">
+              <span class="metric-value">زمن أول رد</span>
+              <span class="metric-label">أثناء التجربة</span>
+            </div>
+            <div class="metric">
+              <span class="metric-value">اكتمال البيانات</span>
+              <span class="metric-label">الحقول المطلوبة</span>
+            </div>
+            <div class="metric">
+              <span class="metric-value">قبول السيلز</span>
+              <span class="metric-label">Leads المقبولة للمتابعة</span>
+            </div>
+            <div class="metric">
+              <span class="metric-value">متابعة الفريق</span>
+              <span class="metric-label">Leads تم التواصل معها</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="limitations" aria-labelledby="limits-heading">
+        <div class="container">
+          <h2 id="limits-heading" class="section-title">حدود صادقة وتكاليف خارجية</h2>
+          <ul>
+            <li>
+              <span class="icon" aria-hidden="true"></span>
+              <div>
+                <strong>الفريق يُغلق الصفقة</strong> — YS Aqar يؤهل ويسلّم، فريقك يبيع.</div>
+            </li>
+            <li>
+              <span class="icon" aria-hidden="true"></span>
+              <div>
+                <strong>الذكاء الاصطناعي قد يخطئ</strong> — الإجابات من بياناتك مع تراجع للمناطق غير المغطاة.</div>
+            </li>
+            <li>
+              <span class="icon" aria-hidden="true"></span>
+              <div>
+                <strong>تكاليف واتساب/ميتا</strong> — رسوم Meta على حساب العميل، بموافقة مسبقة.</div>
+            </li>
+            <li>
+              <span class="icon" aria-hidden="true"></span>
+              <div>
+                <strong>لا ضمان للمبيعات</strong> — التصنيف أداة ترتيب، مش ضمان بيع.</div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="faq" aria-labelledby="faq-heading">
+        <div class="container">
+          <h2 id="faq-heading" class="section-title">الأسئلة الشائعة</h2>
+          <details>
+            <summary>هل YS Aqar يستبدل فريق المبيعات؟</summary>
+            <p>لا. YS Aqar يرد فورًا، يؤهل، ويسلّم Lead منظم لفريقك. فريقك يبقى صاحب قرار التواصل والمعاينة والإغلاق.</p>
+          </details>
+          <details>
+            <summary>هل الإجابات عن الأسعار والوحدات مضمونة؟</summary>
+            <p>الردود من كتالوجك المعتمد مع ذكر المصدر. الأسئلة خارج الكتالوج تتحول لرد تراجع (fallback) ولا تُخترع إجابة.</p>
+          </details>
+          <details>
+            <summary>كم تكلفة واتساب؟</summary>
+            <p>رسوم Meta/WhatsApp على حساب العميل، بموافقة مسبقة. نحن لا نمول ولا ندير رسوم القنوات الخارجية.</p>
+          </details>
+          <details>
+            <summary>ماذا نقيس في التجربة؟</summary>
+            <p>زمن أول رد، اكتمال البيانات، Leads المقبولة من السيلز، المتابعة الفعلية، وردود غير مدعومة بالكتالوج.</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="cta-final" aria-labelledby="final-cta-heading">
+        <div class="container">
+          <h2 id="final-cta-heading">جاهز تجرب YS Aqar على سير عملك؟</h2>
+          <p>نجهز التجربة على بياناتك، ونقيس النتائج مع فريقك.</p>
+          <a href="mailto:ys.ai.solutions.eg@gmail.com?subject=YS%20Aqar%20Demo%20Request&body=YS%20Aqar%20demo%20request" class="btn-primary">اطلب Demo على شغل شركتك</a>
+          <p class="email-fallback">أو راسلنا مباشرة: <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
+          <button type="button" class="btn-secondary" data-ys-ai-open-chat>شوف نموذج المحادثة</button>
+        </div>
+      </section>
+
+      <footer class="footer" role="contentinfo">
+        <div class="container">
+          <p>YS Aqar — منتج من YS-Software</p>
+        </div>
+      </footer>
     </main>
-
-    <footer class="ysa-footer">
-      <div>YS AI Solutions — مساعد ذكاء اصطناعي للمتاجر العقارية</div>
-    </footer>
 
     <div id="ys-ai-widget-root"></div>
     <script src="/chat-widget.js"></script>
