@@ -9,8 +9,11 @@ Base URL: `https://ys-ai.vercel.app` (local: `http://localhost:3000`).
 Returns service health.
 
 ```json
-{ "status": "ok", "uptime": 123, "timestamp": "2026-11-30T00:00:00.000Z", "version": "0.0.0", "sheets": "connected", "tenants": 1 }
+{ "status": "ok", "database": "connected", "tenants": 1, "uptime": 123, "timestamp": "2026-12-11T00:00:00.000Z", "version": "0.0.0" }
 ```
+
+`database` is `"connected"` when `DATABASE_URL` (Neon PostgreSQL) answers,
+`"disconnected"` when the in-memory fallback is in use.
 
 ### GET /ping
 
@@ -60,9 +63,44 @@ Only active tenants are returned. Errors: `404 TENANT_NOT_FOUND`.
 
 ## Tenants (protected)
 
+Admin session required (all endpoints below return `401` without it). The
+onboarding runbook with examples is [onboarding.md](./onboarding.md).
+
 ### GET /api/tenants
 
 Response: `{ tenants }` with `{ id, name, slug, config, status, subscription, templateId, industry, attributes, allowedOrigins }`.
+
+### POST /api/tenants
+
+Creates a client. Body:
+
+```json
+{
+  "name": "Cairo Real Estate",
+  "slug": "cairo-real-estate",
+  "templateId": "realestate",
+  "config": { "primaryColor": "#0EA5E9", "accentColor": "#F97316", "greeting": "…", "logo": "https://…/logo.svg", "phone": "…", "email": "…" },
+  "allowedOrigins": ["https://client-site.example"],
+  "status": "active"
+}
+```
+
+- `name` required (trimmed, max 120 chars); the rest optional.
+- `slug` optional, auto-derived from the name when omitted (unique `base-2`,
+  `base-3`, … variants on collision). Explicit slug taken → `409 SLUG_TAKEN`.
+- `config` accepts only the branding keys `primaryColor`, `accentColor`,
+  `greeting`, `logo`, `phone`, `email`. Colors must be `#rgb`/`#rrggbb`; `logo`
+  empty or absolute `http(s)://` URL; `greeting` ≤ 300, `phone` ≤ 40,
+  `email` ≤ 120 chars. Unknown keys or bad values → `400 VALIDATION_FAILED`
+  with `missing` / `invalid` lists.
+- `allowedOrigins`: array of absolute `http(s)://` origins (≤ 255 chars each).
+- `status`: `active` (default) or `suspended`. New tenants get
+  `subscription: "trial"`, empty `attributes`, handoff/follow-up disabled.
+
+Response: `201 { tenant, embedCode }` where `embedCode` is
+`<script src="{APP_URL}/widget/embed.js" data-bot-id="{slug}"></script>`.
+Errors: `400 VALIDATION_FAILED`, `400 INVALID_TEMPLATE` (with `available` list),
+`409 SLUG_TAKEN`, `401`.
 
 ### GET /api/tenants/:id
 
@@ -70,8 +108,27 @@ Response: `{ tenant }`. Errors: `404 TENANT_NOT_FOUND`.
 
 ### PATCH /api/tenants/:id
 
-Body: `{ templateId?, attributes? }`. Changing `templateId` also updates `industry`. Errors:
-`400 INVALID_TEMPLATE`, `400 VALIDATION_FAILED`, `404 TENANT_NOT_FOUND`.
+Body: `{ name?, status?, templateId?, attributes?, config? }` — all optional,
+but at least one field must be present.
+
+- `templateId` must be a registered template; changing it also updates
+  `industry`. `400 INVALID_TEMPLATE` otherwise.
+- `attributes` must be a plain JSON object.
+- `config` is validated like on create (branding keys only) and **merged** into
+  the stored config, so unrelated stored keys (`webhookUrl`, `webhookSecret`,
+  …) survive.
+- `name` trimmed, max 120 chars; `status` is `active` | `suspended`.
+
+Response: `200 { tenant }`. Errors: `400 VALIDATION_FAILED` (empty patch →
+`missing: ["templateId"]`), `400 INVALID_TEMPLATE`, `404 TENANT_NOT_FOUND`.
+
+### GET /landing/:slug (public)
+
+Renders the per-client RTL Arabic landing page (brand colors, logo, name,
+contact info from the tenant config; invalid values fall back to defaults and
+all tenant values are HTML-escaped) with the embedded widget. Only `active`
+tenants are served. Response: `200` HTML. Errors: `404 TENANT_NOT_FOUND` for
+unknown or suspended slugs.
 
 ### GET /api/tenants/:id/origins
 
@@ -86,7 +143,10 @@ Response: `{ tenant, allowedOrigins }`.
 
 ### GET /api/leads
 
-Query: `classification`, `status`, `from`, `to`, `search`. Response: `{ leads, count, filteredCount, analytics: { bySource, byDay, funnel, topLocations } }`.
+Query: `tenantId`, `classification`, `status`, `from`, `to`, `search`.
+`tenantId` scopes the result to one client; the response never includes other
+tenants' leads. Without it the list is unscoped (legacy behaviour). Response:
+`{ leads, count, filteredCount, analytics: { bySource, byDay, funnel, topLocations } }`.
 
 ### GET /api/leads/:row
 
@@ -145,6 +205,8 @@ All analytics endpoints accept `days` (`1..365`, default 30), `from`, `to`, and
 ### GET /api/analytics (admin)
 
 Legacy aggregate payload: bySource, byDay (7 days), funnel, topLocations.
+Accepts `tenantId` like every analytics endpoint below, scoping the aggregates
+to one client.
 
 ### GET /api/analytics/overview
 
@@ -277,4 +339,7 @@ Body: `{ filePath }`.
 
 ## Error format
 
-All errors: `{ "error": { "code": "...", "message": "..." } }`.
+All errors: `{ "error": { "code": "...", "message": "..." } }`. Codes used by
+the tenant/onboarding routes: `VALIDATION_FAILED` (with `missing` and/or
+`invalid` field lists), `INVALID_TEMPLATE`, `SLUG_TAKEN`, `TENANT_NOT_FOUND` —
+plus the shared `401` for missing admin authentication.

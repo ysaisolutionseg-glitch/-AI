@@ -15,39 +15,37 @@ leads, and an admin dashboard manages the pipeline.
 - AI conversation engine with full qualification state machine (mock provider in dev, OpenAI-compatible in production).
 - Lead validation: Egyptian phone normalization (`^(\+?20|0020|0)?1[0-9]{9}$`), Arabic budget parsing.
 - Lead scoring: Hot / Warm / Cold / Unqualified.
-- Google Sheets persistence (Leads + Conversations sheets) via REST API v4.
+- PostgreSQL (Neon) persistence for leads, conversations, and tenants via `pg`, with an in-memory fallback when no database is configured.
 - Admin auth (HMAC session cookie) + rate limiting.
 - Admin dashboard: stats, filters, sorting, pagination, lead detail, status updates, CSV export.
 - Embeddable chat widget (Shadow DOM, customizable colors/greeting, auto-open, mobile full-screen).
-- Multi-tenant foundation (default tenant + config per client).
+- Multi-tenant foundation (default tenant + config per client) with client onboarding, white-label branding and per-client landing pages — see [onboarding.md](./onboarding.md).
 - Lead webhook notifications (retry, backoff, HMAC signature, error log).
 - Landing page template (RTL Arabic, hero, property highlights, embedded widget, contact form fallback).
 - Analytics helpers (source breakdown, daily counts, funnel, top locations).
 - Monitoring (health, ping, error log, slow request log, daily summary).
-- Backup (ZIP of local data JSON, restore, sheets CSV backup).
+- Backup (ZIP snapshot of the database data, restore; local JSON files when no database is configured).
 - Security hardening (helmet, CSP, CORS allowlist, sanitization, prompt injection guard, rate limits).
 
 ## 3. Tech Stack
 
-- Node.js 20+ (ESM)
+- Node.js (ESM; `engines.node` is `>=20` in package.json)
 - Express 5
 - helmet, cors, cookie-parser, express-rate-limit, dotenv
+- Neon PostgreSQL via `pg` (pooled connection string in `DATABASE_URL`); in-memory fallback store when unset
 - Vitest (testing)
-- Google Sheets REST API v4 (via fetch)
 
 ## 4. Architecture
 
 ```
-Client Widget / Landing
+Client Widget / Landing (/landing/:slug)
         │  POST /api/chat, POST /api/widget/lead
         ▼
-API (api/chat.js, api/lead.js, api/widget.js)
+API (src/server.js → api/chat.js, api/lead.js, api/widget.js)
         │  AI adapter → engine → validate → score
         ▼
 lib (ai, conversation, phones, budget, scoring, sanitize, prompt-guard, security, tenant, webhook, monitoring, backup, analytics)
-        │  save → Google Sheets
-        ▼
-Sheets / Local JSON
+        │  save → PostgreSQL (Neon) / in-memory fallback
         ▼
 Admin Dashboard (public/admin.html) ← GET /api/leads, PATCH /api/leads/:row, POST /api/admin/*
 ```
@@ -92,15 +90,31 @@ Set `DATABASE_URL` to your Neon pooled connection string. On startup the app run
 
 ## 9. Embedding the Widget
 
+Each client gets a slug at onboarding; the snippet carries only the slug and
+the widget reads the branding (name, colors, logo, greeting, quick replies)
+from `GET /api/widget/<slug>` at runtime:
+
 ```html
-<script src="https://ys-ai.vercel.app/widget/embed.js" data-bot-id="CLIENT_ID"></script>
+<script src="https://ys-ai.vercel.app/widget/embed.js" data-bot-id="client-slug"></script>
 ```
 
-Options: `data-primary-color`, `data-accent-color`, `data-greeting`, `data-position` (bottom-right | bottom-left), `data-auto-open`.
+Options (these `data-*` attributes override the server values): `data-primary-color`, `data-accent-color`, `data-greeting`, `data-name`, `data-position` (bottom-right | bottom-left), `data-auto-open`.
 
-## 10. Multi-Tenant Setup
+The client site's origin must be registered in the client's `allowed_origins`
+(otherwise CORS blocks the config request and the widget keeps its default
+colors). See the operator runbook: [onboarding.md](./onboarding.md).
 
-Tenants are stored in PostgreSQL; the default tenant is `demo` (`ys-demo`). Config per tenant: primaryColor, accentColor, greeting, logo, phone, email, webhookUrl, webhookSecret. Only active tenants are served publicly.
+## 10. Multi-Tenant Setup & Client Onboarding
+
+Tenants are stored in the `tenants` PostgreSQL table; the default tenant is
+`demo` (`ys-demo`). New clients are onboarded from the admin dashboard's
+Clients panel or via `POST /api/tenants` — create the client, set the branding
+config (primaryColor, accentColor, greeting, logo, phone, email — plus
+webhookUrl/webhookSecret), copy the returned embed snippet, register the
+client's origin, upload the catalogue and connect a channel. Step-by-step:
+[onboarding.md](./onboarding.md). Only active tenants are served by the public
+widget API and `GET /landing/:slug`. Leads and analytics can be scoped per
+client with the `tenantId` query parameter.
 
 ## 11. Webhook Integration
 
@@ -117,56 +131,9 @@ Tenants are stored in PostgreSQL; the default tenant is `demo` (`ys-demo`). Conf
 ## 13. Troubleshooting
 
 - AI provider not configured → mock used.
-- Sheets not configured → fallback.
+- `DATABASE_URL` not set → in-memory fallback store (data is lost on restart).
 - Admin lockout → reset ADMIN_PASSWORD.
 
 ## 14. Contributing, 15. License, 16. Contact
 
-See repo metadata. YS Software.
-
----
-
-Now docs/client-guide.md (Arabic) and docs/api.md (OpenAPI-style). Let me write them.</think>Now writing the three documentation files:<tool_call>write<arg_key>content</arg_key><arg_value># دليل عميل YS AI Solutions — البوت الذكي ولوحة التحكم
-
-مرحباً بك في YS AI Solutions. هذا الدليل مخصص لعملاء الوكالات والمستثمرين المصريين.
-
-## كيف تركب البوت على موقعك
-
-1. أضف الكود التالي في موقعك (مثال: `https://ys-ai.vercel.app/widget/embed.js`):
-   ```html
-   <script src="https://ys-ai.vercel.app/widget/embed.js" data-bot-id="CLIENT_ID"></script>
-   ```
-2. عرّض الألوان: `data-primary-color` و `data-accent-color`.
-3. عرّض رسالة الترحيب: `data-greeting`.
-4. موضع الزر: `data-position` (`bottom-right` أو `bottom-left`).
-5. فعّل `data-auto-open="true"` ليفتح البوت تلقائياً بعد 5 ثوانٍ.
-
-## كيف تقرأ Dashboard
-
-- تدخل عبر `https://ys-ai.vercel.app/admin-login.html` بكلمة المرور.
-- بطاقات الإحصاء: إجمالي Leads اليوم، Leads الأسبوع، Hot Leads، معدل التحويل.
-- الفلاتر: حسب التصنيف، الحالة، التاريخ، البحث.
-- البحث بالاسم / الموبايل / المكان.
-- عرض تفاصيل Lead كاملة + Notes + تغيير الحالة.
-- Export CSV للـ Excel.
-
-## كيف تضيف Webhook
-
-- من لوحة التحكم أو من ملف التنفيذ، حدد `webhookUrl` في إعدادات العميل.
-- عند حفظ Lead يُرسل payload: `{ event: 'lead.created', lead, tenant }` مع توقيع HMAC-SHA256.
-- عدد المحاولات: 3 مع backoff موجي (1s, 2s, 4s) و timeout 10s.
-
-## كيف تصدر البيانات
-
-- Export CSV من لوحة التحكم.
-- Backup تلقائي/يدوي للـ data files + backup دوري للـ Google Sheets.
-
-## الأسئلة الشائعة
-
-- هل البوت يفهم اللهجة المصرية؟ نعم.
-- هل يطلب رقم الموبايل إجبارياً؟ نعم — بدون رقم لا يُحفظ Lead.
-- كيف أغير رسالة البوت؟ عبر `data-greeting` أو إعدادات العميل.
-
-## دعم
-
-- Email: support@ys.ai · Phone: +20 100 000 0000
+See repo metadata. YS Software.</think>Now writing the three documentation files:<tool_call>write<arg_key>content</arg_key><arg_value># دليل عميل YS AI Solutions — البوت الذكي ولوحة التحكم

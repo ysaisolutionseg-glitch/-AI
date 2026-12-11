@@ -19,6 +19,9 @@ dashboard manages the pipeline.
 - Admin dashboard: stats, filters, sorting, pagination, lead detail, status updates, CSV export.
 - Embeddable chat widget (Shadow DOM, customizable colors/greeting, auto-open, mobile full-screen).
 - Multi-tenant foundation (default tenant + per-tenant config).
+- Client onboarding: `POST /api/tenants` create with slug derivation, branding validation and an embed snippet, `PATCH /api/tenants/:id` edit, and an admin Clients panel — see [docs/onboarding.md](docs/onboarding.md).
+- White-label branding per client (colors, greeting, logo, phone, email) applied to the widget at runtime via `GET /api/widget/:clientId` and to the public per-client landing page `GET /landing/:slug`, gated by per-tenant allowed origins.
+- Client-scoped reporting: `tenantId` query parameter on `GET /api/leads` and all `GET /api/analytics/*` endpoints.
 - Multi-industry conversation templates (real estate, clinics, restaurants, beauty, education, gym) with a declarative registry, per-tenant template selection, and allowed widget origins.
 - Excel/CSV knowledge base per tenant: automatic Arabic/English column mapping, idempotent re-import, per-row errors, preview/delete/reindex APIs and an admin section.
 - Grounded answers: the bot answers catalogue questions from stored rows with the source file and last-update date, and never invents a unit.
@@ -177,9 +180,13 @@ status, handoff, follow-up and analytics suites. Phase 4 (channels) adds the
 adapter registry, Telegram and WhatsApp adapters, multi-channel handler, storage,
 webhook routes, management APIs and admin UI. Phase 5 (Excel/CSV knowledge base)
 adds storage, upload validation and parsing, import/file APIs, grounded search and
-Arabic answers, LLM tool calling, and the admin knowledge section. The suite
-currently reports 485 passed | 8 skipped (the 8th skipped test is the opt-in
-Neon knowledge integration test).
+Arabic answers, LLM tool calling, and the admin knowledge section. Phase 7
+(client onboarding, white-label branding, landing pages, client-scoped
+leads/analytics, admin Clients panel) adds the tenant onboarding, landing,
+scope, branding and admin-client suites. The suite currently reports
+**745 passed | 8 skipped (753 total) across 71 passed test files and 1 skipped
+test file**; the skipped file is the opt-in Neon integration suite
+(`tests/integration`), skipped unless `YSP_TEST_DATABASE_URL` is set.
 
 ---
 
@@ -323,3 +330,41 @@ Key rules:
 
 The admin dashboard has a **قاعدة المعرفة (Excel / CSV / PDF)** section with
 chunks column, PDF preview (chunk index, tokens, page estimate), and vector index status.
+
+---
+
+## 21. Client Onboarding & White-Label Branding (Phase 7)
+
+Operators onboard a client end-to-end from the admin dashboard's **العملاء
+(Clients)** panel or the API — full runbook: [docs/onboarding.md](docs/onboarding.md).
+
+```
+POST   /api/tenants                       # create client → 201 { tenant, embedCode }
+PATCH  /api/tenants/:id                   # edit name/status/template/attributes/branding config
+GET    /landing/:slug                     # public per-client landing page (active tenants only)
+GET    /api/leads?tenantId=…              # client-scoped leads
+GET    /api/analytics/*?tenantId=…        # client-scoped analytics (days/from/to unchanged)
+```
+
+Key rules:
+
+- Slugs are derived from the client name when omitted and made unique
+  (`base-2`, `base-3`, …); an explicitly supplied taken slug returns
+  `409 SLUG_TAKEN`. Unknown templates return `400 INVALID_TEMPLATE`; bad
+  branding values return `400 VALIDATION_FAILED` naming the invalid keys.
+- Branding config is limited to `primaryColor`, `accentColor`, `greeting`,
+  `logo`, `phone`, `email` (hex colors, absolute http(s) logo URL, length
+  caps) and is merged into the stored config on update.
+- The embed snippet is `<script src="{APP_URL}/widget/embed.js" data-bot-id="{slug}"></script>`;
+  the widget fetches `GET /api/widget/:clientId` at runtime and applies the
+  client name, colors, logo, greeting and quick replies. A site whose origin is
+  not in the client's `allowed_origins` gets no CORS access to that endpoint,
+  so the widget falls back to its default colors (`#14b8a6` / `#f59e0b`).
+- `PUT /api/tenants/:id/origins` manages the allowed origins (absolute
+  `http(s)://` only) and clears the 30 s origin cache.
+- `GET /landing/:slug` renders an RTL Arabic landing page with the client's
+  brand (invalid colors/logo fall back to defaults; everything HTML-escaped)
+  and returns `404 TENANT_NOT_FOUND` for unknown or suspended slugs.
+- Operational metrics emitted via `@vercel/functions`: `tenants.mutation`,
+  `leads.list`, `analytics.view`, `landing.view` (plus `.duration_ms`
+  counterparts); tags carry `operation`/`outcome`/`scope` only, never tenant ids.
