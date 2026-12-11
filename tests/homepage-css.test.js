@@ -84,4 +84,36 @@ describe("YS Aqar homepage CSS", () => {
     const body = await res.text();
     expect(body).not.toContain("url(");
   });
+
+  it("uses the approved organic surfaces without the legacy dark neon theme", async () => {
+    const res = await fetch(`${baseUrl}/css/home.css`);
+    const body = await res.text();
+    expect(body).not.toMatch(/--ys-midnight|#0b1220|#14b8a6|#f59e0b|linear-gradient|--aqar-amber/);
+    expect(body).toMatch(/body\s*\{[^}]*background:\s*var\(--aqar-sand\)[^}]*color:\s*var\(--aqar-ink\)/s);
+    expect(body).toMatch(/\.hero\s*\{[^}]*background:\s*var\(--aqar-sand\)[^}]*color:\s*var\(--aqar-ink\)/s);
+  });
+
+  it("keeps step numbers and classification badges on verified contrast pairs", async () => {
+    const res = await fetch(`${baseUrl}/css/home.css`);
+    const body = await res.text();
+    expect(body).toMatch(/\.step-number\s*\{[^}]*background:\s*var\(--aqar-moss\)[^}]*color:\s*var\(--aqar-on-moss\)/s);
+    expect(body).toMatch(/\.badge\s*\{[^}]*background:\s*var\(--aqar-sand\)[^}]*color:\s*var\(--aqar-ink\)/s);
+  });
+
+  it("provides wrapping navigation and CTA layouts for narrow screens", async () => {
+    const res = await fetch(`${baseUrl}/css/home.css`);
+    const body = await res.text();
+    expect(body).toMatch(/\.nav-inner\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(body).toMatch(/\.nav-links\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(body).toMatch(/\.hero-ctas(?:\s*,[^{]+)?\s*\{[^}]*flex-wrap:\s*wrap/s);
+  });
+
+  it("uses visible focus outlines and native FAQ markers", async () => {
+    const res = await fetch(`${baseUrl}/css/home.css`);
+    const body = await res.text();
+    expect(body).toMatch(/:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--aqar-ink\)/s);
+    expect(body).toMatch(/\.cta-final\s+:focus-visible\s*\{[^}]*outline-color:\s*var\(--aqar-on-moss\)/s);
+    expect(body).not.toContain('content: "+"');
+    expect(body).not.toMatch(/\.faq summary\s*\{[^}]*list-style:\s*none/s);
+  });
 });
