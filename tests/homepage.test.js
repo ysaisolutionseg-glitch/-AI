@@ -30,11 +30,23 @@ describe("YS Aqar public homepage", () => {
       expect(body).toContain('meta name="description" content="YS Aqar');
       expect(body).toContain('<link rel="icon" href="/assets/favicon-ys-aqar.svg"');
       expect(body).toContain('<link rel="stylesheet" href="/css/brand-tokens.css"');
-      expect(body).toContain('<link rel="stylesheet" href="/css/chat-widget.css"');
+      expect(body).toContain('<link rel="stylesheet" href="/chat-widget.css"');
       expect(body).toContain('<link rel="stylesheet" href="/css/home.css"');
       const csp = res.headers.get("content-security-policy") || "";
       expect(csp).toContain("script-src 'self'");
       expect(csp).toContain("script-src-attr 'none'");
+    });
+
+    it("resolves every linked stylesheet with a CSS content type", async () => {
+      const res = await fetch(`${baseUrl}/`);
+      const body = await res.text();
+      const hrefs = [...body.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]);
+      expect(hrefs.length).toBe(3);
+      for (const href of hrefs) {
+        const stylesheet = await fetch(`${baseUrl}${href}`);
+        expect(stylesheet.status, href).toBe(200);
+        expect(stylesheet.headers.get("content-type") || "", href).toContain("text/css");
+      }
     });
 
     it("CSP hygiene: no inline <style>, no inline event handlers, only chat-widget.js script", async () => {
