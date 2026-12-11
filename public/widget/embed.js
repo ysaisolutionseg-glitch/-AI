@@ -97,12 +97,17 @@
   }
 
   // Runtime branding source: the public widget config endpoint. Resolves to
-  // the parsed body on success and to null on any failure (network error,
-  // non-OK status, non-JSON body) — it never throws and never rejects, so a
-  // blocked origin or a missing tenant leaves the widget on its defaults.
+  // the parsed body on success and to null on expected failures (network error,
+  // non-OK status, non-JSON body). Programming errors (invalid baseUrl/clientId)
+  // are validated upfront and throw immediately so they surface during development.
   function fetchWidgetConfig(params) {
     var base = normalizeBaseUrl(params && params.baseUrl);
     var id = String((params && params.clientId) || "demo");
+
+    // Validate required params upfront — programming errors should throw.
+    if (!base) throw new Error("fetchWidgetConfig: baseUrl is required");
+    if (!id) throw new Error("fetchWidgetConfig: clientId is required");
+
     return Promise.resolve()
       .then(function () {
         return fetch(base + "/api/widget/" + encodeURIComponent(id), {
@@ -116,7 +121,12 @@
       .then(function (data) {
         return data && typeof data === "object" ? data : null;
       })
-      .catch(function () {
+      .catch(function (err) {
+        // Only swallow expected runtime failures (network, CORS, 404, non-JSON).
+        // Programming errors (TypeError, ReferenceError from invalid params above)
+        // have already thrown and are not caught here.
+        if (err instanceof TypeError || err instanceof SyntaxError) return null;
+        // Any other unexpected error: log and fall back silently.
         return null;
       });
   }

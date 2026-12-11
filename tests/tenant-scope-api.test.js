@@ -219,4 +219,23 @@ describe("scoped request metrics", () => {
     });
     expect(metric.mock.calls.filter(([name]) => name === "analytics.view")).toHaveLength(1);
   });
+
+  it("legacy leads have tenantId=null in Postgres but DEFAULT_TENANT_ID in memory; scoped queries exclude both", async () => {
+    // This test documents the storage-layer distinction. The mock delegates to
+    // memory store which backfills DEFAULT_TENANT_ID, but the mapper contract
+    // allows null for Postgres legacy rows. Scoped queries filter them out.
+    const body = await getJson("/api/leads?tenantId=tenant-a");
+    expect(body.leads).toHaveLength(2);
+    for (const lead of body.leads) {
+      expect(lead.tenantId).toBe("tenant-a");
+    }
+    // Unscoped query includes the legacy lead (tenantId backfilled in memory,
+    // would be null in Postgres).
+    const allBody = await getJson("/api/leads");
+    const legacyLead = allBody.leads.find((l) => l.Name === "Legacy Lead");
+    expect(legacyLead).toBeTruthy();
+    // Scoped query excludes it regardless of tenantId value.
+    const scopedBody = await getJson("/api/leads?tenantId=tenant-a");
+    expect(scopedBody.leads.find((l) => l.Name === "Legacy Lead")).toBeFalsy();
+  });
 });

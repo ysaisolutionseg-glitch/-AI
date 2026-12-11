@@ -136,6 +136,16 @@ const adminLoginRateLimit = rateLimit({
   },
 });
 
+const landingRateLimit = rateLimit({
+  windowMs: config.rateLimit.landing.windowMs,
+  limit: config.rateLimit.landing.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
+  },
+});
+
 app.use((req, res, next) => {
   const startAt = Date.now();
   res.on("finish", () => {
@@ -396,7 +406,7 @@ async function handleLandingPage(req, res) {
 
 // Public per-client landing page; must stay before express.static so
 // /landing/<slug> is rendered by the app instead of hitting public/.
-app.get("/landing/:slug", (req, res) => withLandingMetrics(req, res, handleLandingPage));
+app.get("/landing/:slug", landingRateLimit, (req, res) => withLandingMetrics(req, res, handleLandingPage));
 
 app.get("/api/tenants", leadsRateLimit, requireAdmin, async (req, res) => {
   const tenants = await listTenants();

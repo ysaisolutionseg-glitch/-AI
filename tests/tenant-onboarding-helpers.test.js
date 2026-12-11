@@ -105,6 +105,19 @@ describe("lib/tenant-onboarding — findAvailableSlug", () => {
   it("composes the Arabic fallback with the numeric suffix", () => {
     expect(findAvailableSlug(deriveSlug("عيادة القاهرة"), ["client"])).toBe("client-2");
   });
+
+  it("normalizes dirty input (whitespace, case, special chars) like deriveSlug", () => {
+    // Dirty input with spaces, uppercase, punctuation should be normalized
+    expect(findAvailableSlug("  CAIRO DENTAL  ", [])).toBe("cairo-dental");
+    expect(findAvailableSlug("Cairo!  Dental -- Clinic", [])).toBe("cairo-dental-clinic");
+    expect(findAvailableSlug("CLINIC", ["clinic"])).toBe("clinic-2");
+    // Length limit still applies after normalization
+    const longDirty = "  " + "A".repeat(70) + "  ";
+    const slug = findAvailableSlug(longDirty, []);
+    expect(slug.length).toBeLessThanOrEqual(MAX_SLUG_LENGTH);
+    expect(slug.startsWith("-")).toBe(false);
+    expect(slug.endsWith("-")).toBe(false);
+  });
 });
 
 describe("lib/tenant-onboarding — value validators", () => {
@@ -287,6 +300,18 @@ describe("lib/tenant-onboarding — normalizeCreateTenantInput", () => {
     const result = normalizeCreateTenantInput({ name: "Cairo Dental", slug: "Cairo-Dental" });
     expect(result.ok).toBe(true);
     expect(result.value.slug).toBe("cairo-dental");
+  });
+
+  it("treats whitespace-only slug as omitted (auto-derivation)", () => {
+    const result = normalizeCreateTenantInput({ name: "Cairo Dental", slug: "   " });
+    expect(result.ok).toBe(true);
+    expect(result.value).not.toHaveProperty("slug");
+  });
+
+  it("treats empty string slug as omitted (auto-derivation)", () => {
+    const result = normalizeCreateTenantInput({ name: "Cairo Dental", slug: "" });
+    expect(result.ok).toBe(true);
+    expect(result.value).not.toHaveProperty("slug");
   });
 
   it("rejects a name longer than the limit", () => {

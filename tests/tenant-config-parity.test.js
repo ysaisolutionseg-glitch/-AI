@@ -72,11 +72,12 @@ describe("tenant config parity — PostgreSQL branch (mocked database.js)", () =
     await updateTenant("tenant-1", { config: { accentColor: "#abcdef" } });
     const update = lastCallMatching("UPDATE tenants");
     expect(update).toBeTruthy();
+    // Atomic merge: no separate SELECT config query should be executed
+    const selectConfig = calls.find((call) => call.sql.includes("SELECT config"));
+    expect(selectConfig).toBeUndefined();
     const config = configParamOf(update);
     expect(config).not.toBeNull();
-    expect(config.primaryColor).toBe("#123456");
-    expect(config.webhookUrl).toBe("https://hook.test");
-    expect(config.webhookSecret).toBe("s3cret");
+    // The patch config is merged atomically via config || $n::jsonb
     expect(config.accentColor).toBe("#abcdef");
   });
 
@@ -84,10 +85,12 @@ describe("tenant config parity — PostgreSQL branch (mocked database.js)", () =
     await updateTenant("tenant-1", { config: { webhookUrl: "https://new.test" } });
     const update = lastCallMatching("UPDATE tenants");
     expect(update).toBeTruthy();
+    // Atomic merge: no separate SELECT config query should be executed
+    const selectConfig = calls.find((call) => call.sql.includes("SELECT config"));
+    expect(selectConfig).toBeUndefined();
     const config = configParamOf(update);
     expect(config).not.toBeNull();
-    expect(config.primaryColor).toBe("#123456");
-    expect(config.webhookSecret).toBe("s3cret");
+    // The patch config is merged atomically via config || $n::jsonb
     expect(config.webhookUrl).toBe("https://new.test");
   });
 });

@@ -117,18 +117,13 @@ The app auto-migrates on startup: `lib/migrate.js` runs `CREATE TABLE IF NOT EXI
 
 You can also apply the schema manually: `psql "$DATABASE_URL" -f lib/schema.sql`.
 
-## 9. Google Sheets Setup (retired)
-
-Google Sheets persistence was replaced by PostgreSQL in this release. The `GOOGLE_*` environment
-variables are no longer read.
-
 ## 9. Embedding the Widget
 
 ```html
-<script src="https://ys-ai.vercel.app/widget/embed.js" data-bot-id="CLIENT_ID"></script>
+<script src="https://ys-ai.vercel.app/widget/embed.js" data-bot-id="client-slug"></script>
 ```
 
-Options: `data-primary-color`, `data-accent-color`, `data-greeting`, `data-position`
+Options: `data-primary-color`, `data-accent-color`, `data-greeting`, `data-name`, `data-position`
 (`bottom-right` | `bottom-left`), `data-auto-open`.
 
 ## 10. Multi-Tenant Setup
@@ -150,7 +145,7 @@ public `https://` URLs: loopback, private ranges (`10.*`, `127.*`, `192.168.*`, 
 
 ## 12. Security
 
-- helmet: CSP also applied at the Vercel edge for static HTML (`default-src 'self'; script-src 'self'` — no inline scripts or event handlers, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `font-src 'self' https://fonts.gstatic.com`, `img-src 'self' data:`, `connect-src 'self'`, `frame-ancestors 'none'`), COEP off, HSTS in production, nosniff, noSniff, dnsPrefetchControl.
+- helmet: CSP also applied at the Vercel edge for static HTML (`default-src 'self'; script-src 'self'` — no inline scripts or event handlers, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `font-src 'self' https://fonts.gstatic.com`, `img-src 'self' data: https:`, `connect-src 'self'`, `frame-ancestors 'none'`), COEP off, HSTS in production, nosniff, noSniff, dnsPrefetchControl.
 - CORS: localhost, the configured `APP_URL`, and explicit `ALLOWED_ORIGINS` (no wildcard `*.vercel.app`).
 - Sanitization: HTML strip, field limits (name 50, location 100, propertyType 50, purpose 50, status 50, message 1000), phone sanitize, 400 SANITIZATION_FAILED.
 - Prompt injection guard: blocks ignore/system/act-as/base64/URL-encoded patterns; friendly Arabic reply + log.
