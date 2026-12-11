@@ -16,3 +16,6 @@ data/backups/
 .DS_Store
 *.log
 .vercel
+
+# Turborepo
+.turbo
