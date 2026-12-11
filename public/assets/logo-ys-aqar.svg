@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 80" width="300" height="80" role="img" aria-labelledby="ysAqarLogoTitle">
+  <title id="ysAqarLogoTitle">YS Aqar</title>
+  <!-- Journey monogram: inquiry → qualification → handoff -->
+  <!-- Ink #263026 + Moss #606c38 on sand/oat surfaces -->
+  <path
+    d="M40 40 L80 30 L120 40"
+    stroke="#263026"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    fill="none"
+  />
+  <circle cx="40" cy="40" r="4" fill="#606c38" />
+  <circle cx="80" cy="30" r="4" fill="#606c38" />
+  <circle cx="120" cy="40" r="4" fill="#606c38" />
+  <text
+    x="140"
+    y="48"
+    text-anchor="middle"
+    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
+    font-size="24"
+    font-weight="700"
+    fill="#263026"
+  >YS</text>
+  <text
+    x="175"
+    y="48"
+    text-anchor="middle"
+    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
+    font-size="24"
+    font-weight="700"
+    fill="#606c38"
+  >AQAR</text>
+  <title>YS Aqar — من أول سؤال لحد السيلز</title>
+</svg>
