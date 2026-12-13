@@ -1,0 +1,16 @@
+/* Shared professional lead form for YS Dalil and vertical pages */
+.lead-form { display: grid; gap: 16px; margin-block-start: 20px; }
+.form-field { display: grid; gap: 6px; text-align: start; }
+.form-field label { font-weight: 600; }
+.form-field input { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--dalil-sage, var(--aqar-sage)); border-radius: 14px; background: var(--dalil-sand, var(--aqar-sand)); color: var(--dalil-ink, var(--aqar-ink)); font: inherit; }
+.form-field input::placeholder { color: var(--dalil-ink, var(--aqar-ink)); opacity: 0.68; }
+.form-error { min-height: 26px; margin: 0; color: var(--dalil-ink, var(--aqar-ink)); font-weight: 600; }
+.form-note { margin: 0; color: var(--dalil-ink, var(--aqar-ink)); font-size: 15px; }
+.direct-contact { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; overflow-wrap: anywhere; }
+@media (min-width: 640px) {
+  .lead-form { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+  .lead-form .form-submit, .lead-form .form-error, .lead-form .form-note { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .lead-form .btn-primary { width: 100%; max-width: 340px; }
+}

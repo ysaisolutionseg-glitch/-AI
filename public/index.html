@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YS Aqar — مساعد عقاري ذكي</title>
-    <meta name="description" content="YS Aqar — مساعد عقاري ذكي بالمصري يرد على العميل، يفهم الميزانية والمنطقة، ويجهز ملخصه لفريق المبيعات." />
-    <link rel="icon" href="/assets/favicon-ys-aqar.svg" type="image/svg+xml" />
+    <title>YS Dalil — مساعد مبيعات مصري لكل شركة</title>
+    <meta name="description" content="YS Dalil — منصة تابعة لـ YS-Software تبني مساعد مبيعات بالمصري: يرد من بياناتك، يفهم احتياج العميل، ويسلّم فريق المبيعات Lead منظمًا للمتابعة." />
+    <link rel="icon" href="/assets/favicon-ys-dalil.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/css/brand-tokens.css" />
-    <link rel="stylesheet" href="/css/home.css" />
-    <link rel="stylesheet" href="/chat-widget.css" />
+    <link rel="stylesheet" href="/css/platform.css" />
+    <link rel="stylesheet" href="/css/lead-form.css" />
   </head>
   <body>
     <a href="#main" class="skip-link">الانتقال للمحتوى الرئيسي</a>
@@ -16,15 +16,15 @@
     <header class="nav" role="banner">
       <div class="nav-inner">
         <div class="nav-brand">
-          <a href="/" aria-label="YS Aqar - الصفحة الرئيسية">
-            <img src="/assets/logo-ys-aqar.svg" alt="YS Aqar" class="nav-logo" />
+          <a href="/" aria-label="YS Dalil - الصفحة الرئيسية">
+            <img src="/assets/logo-ys-dalil.svg" alt="YS Dalil" class="nav-logo" />
           </a>
         </div>
         <nav aria-label="التنقل الرئيسي" class="nav-links">
-          <a href="#how">كيف يشتغل</a>
-          <a href="#features">المميزات</a>
+          <a href="#how">كيف يعمل</a>
+          <a href="#product">المنتجات</a>
           <a href="#faq">الأسئلة الشائعة</a>
-          <a href="mailto:ys.ai.solutions.eg@gmail.com?subject=YS%20Aqar%20Demo%20Request&body=I%20would%20like%20a%20YS%20Aqar%20demo%20on%20my%20company%20workflow." class="nav-cta">اطلب Demo على شغل شركتك</a>
+          <a href="https://wa.me/201000703581?text=YS%20Dalil%20Demo%20Request" target="_blank" rel="noopener noreferrer" class="nav-cta">اطلب Demo على شغل شركتك</a>
         </nav>
       </div>
     </header>
@@ -32,12 +32,12 @@
     <main id="main">
       <section class="hero" aria-labelledby="hero-heading">
         <div class="container">
-          <span class="hero-badge">مساعد عقاري ذكي بالمصري</span>
-          <h1 id="hero-heading">من أول سؤال لحد السيلز.</h1>
-          <p>مساعد عقاري بالمصري يرد على العميل، يفهم ميزانيته ومنطقته، ويسلّم فريق المبيعات Lead مؤهل بملخص جاهز للمتابعة.</p>
+          <span class="hero-badge">منصة مستقلة من YS-Software</span>
+          <h1 id="hero-heading">رد على العميل، افهم احتياجه، وسلّمه للسيلز جاهز.</h1>
+          <p>نبني لك مساعد مبيعات بالمصري لشركتك: يرد من بياناتك، يسأل الأسئلة المناسبة لمجالك، ويسلّم فريقك Lead منظم للمتابعة.</p>
           <div class="hero-ctas">
-            <a href="mailto:ys.ai.solutions.eg@gmail.com?subject=YS%20Aqar%20Demo%20Request&body=I%20would%20like%20a%20YS%20Aqar%20demo%20on%20my%20company%20workflow." class="btn-primary">اطلب Demo على شغل شركتك</a>
-            <button type="button" class="btn-secondary" data-ys-ai-open-chat="true">شوف نموذج المحادثة التجريبي</button>
+            <a href="https://wa.me/201000703581?text=YS%20Dalil%20Demo%20Request" target="_blank" rel="noopener noreferrer" class="btn-primary">اطلب Demo على شغل شركتك</a>
+            <a href="/aqar/" class="btn-secondary">شوف YS Aqar للعقارات</a>
           </div>
 
           <div class="journey-rail" aria-label="رحلة العميل: سؤال، تأهيل، تسليم">
@@ -65,199 +65,151 @@
 
       <section class="section" id="how" aria-labelledby="how-heading">
         <div class="container">
-          <h2 id="how-heading" class="section-title">كيف يعمل؟</h2>
-          <p class="section-sub">ثلاث خطوات بسيطة تخلّي فريق المبيعات يستقبل Leads مؤهلة جاهزة للمتابعة.</p>
-          <div class="how-it-works">
-            <article class="step-card">
-              <span class="step-number" aria-hidden="true">1</span>
-              <h3>الاستفسار</h3>
-              <p>رد فوري على كل استفسار جديد من الموقع أو القناة، بالمصري.</p>
+          <h2 id="how-heading" class="section-title">نظام واحد، شغل مخصص لكل شركة</h2>
+          <p class="section-sub">نستخدم نفس البنية التقنية الموثوقة، ونجهز المحادثة والكتالوج والتسليم حسب مجال العميل وطريقة فريقه.</p>
+          <div class="card-grid">
+            <article class="info-card">
+              <h3>الرد من بياناتك</h3>
+              <p>الأسعار والوحدات والخدمات والمواعيد تأتي من كتالوجك المعتمد، مع مصدر المعلومة ورد تراجع واضح عند غيابها.</p>
             </article>
-            <article class="step-card">
-              <span class="step-number" aria-hidden="true">2</span>
-              <h3>التأهيل</h3>
-              <p>أسئلة عن الميزانية والمنطقة والغرض من كتالوج بياناتك مع مصدر المعلومة.</p>
+            <article class="info-card">
+              <h3>تأهيل يناسب المجال</h3>
+              <p>أسئلة العقارات مختلفة عن الحجز والخدمات. كل Tenant يحصل على القالب والحقول والردود السريعة المناسبة لعمله.</p>
             </article>
-            <article class="step-card">
-              <span class="step-number" aria-hidden="true">3</span>
-              <h3>التسليم</h3>
-              <p>Lead مؤهل بملخص جاهز يوصل لفريق المبيعات.</p>
+            <article class="info-card">
+              <h3>ملخص جاهز للمتابعة</h3>
+              <p>الاسم، رقم التواصل، الاحتياج، المصدر، وسياق المحادثة يصلوا لفريقك منظمين بدل إعادة بناء المحادثة من الأول.</p>
             </article>
           </div>
         </div>
       </section>
 
-      <section class="section" id="features" aria-labelledby="features-heading">
+      <section class="platform-section alt" id="product" aria-labelledby="product-heading">
         <div class="container">
-          <h2 id="features-heading" class="section-title">YS يُجهّز، العميل يُسلِّم</h2>
-          <p class="section-sub">ما نجهّزه نحن مقابل ما يُقدّمه العميل.</p>
-          <div class="config-contrast">
-            <aside class="config-column">
-              <h3>YS Aqar يُجهّز</h3>
-              <ul class="config-list">
-                <li>كتالوج الوحدات والأسعار</li>
-                <li>أسئلة التأهيل والمتابعة</li>
-                <li>هوية العلامة التجارية والتسليم</li>
-                <li>توجيه Lead للمسؤول المناسب</li>
-                <li>تعديل المحتوى وفق الكتالوج</li>
-              </ul>
-            </aside>
-            <aside class="config-column">
-              <h3>العميل يُسلِّم</h3>
-              <ul class="config-list">
-                <li>كتالوج الوحدات والأسعار المعتمد</li>
-                <li>فريق المبيعات الذي يُغلق الصفقة</li>
-                <li>المسؤول عن المتابعة اليومية</li>
-              </ul>
-            </aside>
-          </div>
-        </div>
-      </section>
-
-      <section class="grounded-section" aria-labelledby="grounded-heading">
-        <div class="container">
-          <h2 id="grounded-heading" class="section-title">الإجابات مبنية على بياناتك</h2>
-          <p class="section-sub">الردود على الوحدات والأسعار من كتالوجك المعتمد مع توضيح المصدر، والسؤال خارج الكتالوج يتحول لرد تراجع بدل اختراع إجابة.</p>
-          <div class="grounded-grid">
-            <article class="grounded-card">
-              <div class="source">مصدر: كتالوج الوحدات</div>
-              <h4>الأسعار والتوفر</h4>
-              <p>الرد على أسعار الوحدات والتوفر من كتالوجك المعتمد، مع إشارة للمصدر.</p>
-            </article>
-            <article class="grounded-card">
-              <div class="source">مصدر: ملفات المشروع</div>
-              <h4>خطط الدفع والتقسيط</h4>
-              <p>تفاصيل خطط الدفع والتقسيط من ملفات مشروعك المعتمدة.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="lead-summary" aria-labelledby="lead-heading">
-        <div class="container">
-          <h2 id="lead-heading" class="section-title">ملخص الـ Lead ولوحة المدير</h2>
-          <p class="section-sub">Hot / Warm / Cold = أولوية متابعة داخلية، مش ضمان بيع.</p>
-          <div class="lead-badges" aria-label="تصنيفات أولوية المتابعة">
-            <span class="badge badge-hot">Hot</span>
-            <span class="badge badge-warm">Warm</span>
-            <span class="badge badge-cold">Cold</span>
-            <span class="badge badge-unqualified">Unqualified</span>
-          </div>
-          <div class="lead-grid">
-            <article class="lead-card">
-              <h3>ملخص جاهز للسيلز</h3>
+          <h2 id="product-heading" class="section-title">البداية التجارية: YS Aqar</h2>
+          <p class="section-sub">منتج متخصص لشركات العقارات وفِرق المبيعات المصرية، داخل نفس المنصة المستقلة.</p>
+          <div class="card-grid">
+            <article class="product-card featured">
+              <span class="product-tag">متاح كمنتج عقاري</span>
+              <h3>YS Aqar — من أول سؤال لحد السيلز.</h3>
+              <p>مساعد عقاري بالمصري يرد على العميل، يفهم ميزانيته ومنطقته، ويجهز Lead مؤهل بملخص لفريق المبيعات.</p>
               <ul>
-                <li>الميزانية والمنطقة والغرض من الشراء</li>
-                <li>رقم التواصل ومصدر الاستفسار</li>
-                <li>إجابات العميل وسياق المحادثة المطلوب للمتابعة</li>
+                <li>تأهيل حسب نوع العقار والغرض والميزانية والمنطقة.</li>
+                <li>إجابات من كتالوج الوحدات مع الإشارة للمصدر.</li>
+                <li>تسليم Hot / Warm / Cold كأولوية متابعة داخلية، مش ضمان بيع.</li>
               </ul>
+              <a href="/aqar/" class="product-link">اكتشف YS Aqar</a>
             </article>
-            <article class="lead-card">
-              <h3>لوحة المدير</h3>
-              <ul>
-                <li>مصدر الاستفسار وحالة التأهيل</li>
-                <li>مسؤول المتابعة ونتيجة المتابعة</li>
-                <li>الردود والمصادر المستخدمة أثناء المحادثة</li>
-              </ul>
-            </article>
-          </div>
-          <p class="summary-note">التصنيف أداة لترتيب المتابعة، مش ضمان بيع. فريقك هو صاحب قرار التواصل والمعاينة والإغلاق.</p>
-        </div>
-      </section>
-
-      <section class="pilot-section" aria-labelledby="pilot-heading">
-        <div class="container">
-          <h2 id="pilot-heading" class="section-title">تجربة تشغيلية موجهة</h2>
-          <p>نجرب على سير عمل شركتك: قناة واحدة، كتالوج معتمد، مسؤول متابعة واحد. نتائج تقاس أثناء التجربة — لا أرقام مخترعة.</p>
-          <div class="pilot-metrics">
-            <div class="metric">
-              <span class="metric-value">زمن أول رد</span>
-              <span class="metric-label">أثناء التجربة</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">اكتمال البيانات</span>
-              <span class="metric-label">الحقول المطلوبة</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">قبول السيلز</span>
-              <span class="metric-label">Leads المقبولة للمتابعة</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">متابعة الفريق</span>
-              <span class="metric-label">Leads تم التواصل معها</span>
-            </div>
           </div>
         </div>
       </section>
 
-      <section class="limitations" aria-labelledby="limits-heading">
+      <section class="platform-section" aria-labelledby="future-heading">
         <div class="container">
-          <h2 id="limits-heading" class="section-title">حدود صادقة وتكاليف خارجية</h2>
+          <h2 id="future-heading" class="section-title">تخصصات قادمة</h2>
+          <p class="section-sub">البنية تدعمها تقنيًا. لن نعرضها كمنتجات جاهزة للبيع قبل إثبات تجربتها مع عملاء حقيقيين.</p>
+          <ul class="future-list" aria-label="مجالات مستقبلية غير مفعلة تجاريًا">
+            <li>العيادات — قريبًا</li>
+            <li>المطاعم — قريبًا</li>
+            <li>التجميل والسبا — قريبًا</li>
+            <li>التعليم — قريبًا</li>
+            <li>الجيم — قريبًا</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="platform-section alt limitations" aria-labelledby="limits-heading">
+        <div class="container">
+          <h2 id="limits-heading" class="section-title">وعود واضحة من أول يوم</h2>
           <ul>
-            <li>
-              <div>
-                <strong>الفريق يُغلق الصفقة</strong> — YS Aqar يؤهل ويسلّم، فريقك يبيع.</div>
+            <li class="limit-card">
+              <h3>فريقك صاحب الإغلاق</h3>
+              <p>المساعد يرد ويؤهل وينظم. فريق المبيعات يقرر التواصل والمعاينة والإغلاق.</p>
             </li>
-            <li>
-              <div>
-                <strong>الذكاء الاصطناعي قد يخطئ</strong> — الإجابات من بياناتك مع تراجع للمناطق غير المغطاة.</div>
+            <li class="limit-card">
+              <h3>المعلومة قبل الإجابة</h3>
+              <p>الرد على بياناتك يعتمد على جودة كتالوجك وتحديثه. السؤال خارج البيانات لا نخترع له إجابة.</p>
             </li>
-            <li>
-              <div>
-                <strong>تكاليف واتساب/ميتا</strong> — رسوم Meta على حساب العميل، بموافقة مسبقة.</div>
+            <li class="limit-card">
+              <h3>النتائج تُقاس</h3>
+              <p>أي ادعاء تجاري يحتاج تجربة حقيقية. الاختبارات التقنية تثبت سلوك النظام، ولا تثبت مبيعات أو وفر أو نمو.</p>
             </li>
-            <li>
-              <div>
-                <strong>لا ضمان للمبيعات</strong> — التصنيف أداة ترتيب، مش ضمان بيع.</div>
+            <li class="limit-card">
+              <h3>تكاليف القنوات منفصلة</h3>
+              <p>رسوم WhatsApp/Meta وغيرها على حساب العميل وبموافقته، وليست ممولة منا.</p>
             </li>
           </ul>
         </div>
       </section>
 
-      <section class="faq" aria-labelledby="faq-heading">
+      <section class="faq" id="faq" aria-labelledby="faq-heading">
         <div class="container">
           <h2 id="faq-heading" class="section-title">الأسئلة الشائعة</h2>
           <details>
-            <summary>هل YS Aqar يستبدل فريق المبيعات؟</summary>
-            <p>لا. YS Aqar يرد فورًا، يؤهل، ويسلّم Lead منظم لفريقك. فريقك يبقى صاحب قرار التواصل والمعاينة والإغلاق.</p>
+            <summary>هل YS Dalil منتج منفصل عن YS Aqar؟</summary>
+            <p>المنصة YS Dalil مستقلة تقنيًا وتشغيليًا وبصريًا وتابعة لـ YS-Software. YS Aqar هو المنتج المتخصص في العقارات داخلها.</p>
           </details>
           <details>
-            <summary>هل الإجابات عن الأسعار والوحدات مضمونة؟</summary>
-            <p>الردود من كتالوجك المعتمد مع ذكر المصدر. الأسئلة خارج الكتالوج تتحول لرد تراجع (fallback) ولا تُخترع إجابة.</p>
+            <summary>هل أحتاج أغيّر نظامي أو أضيف فريق تقني؟</summary>
+            <p>نجهز الـTenant والكتالوج والقناة والتسليم معك. موقعك يمكنه استخدام صفحة هبوط أو ودجت Embed بعد إعداد الأصول المسموحة.</p>
           </details>
           <details>
-            <summary>كم تكلفة واتساب؟</summary>
-            <p>رسوم Meta/WhatsApp على حساب العميل، بموافقة مسبقة. نحن لا نمول ولا ندير رسوم القنوات الخارجية.</p>
+            <summary>هل المجالات الأخرى متاحة للبيع الآن؟</summary>
+            <p>لا. العقارات هي البداية التجارية. باقي القوالب تقنية وتُفعّل بعد اكتمال تجربتها وعرضها بوضوح.</p>
           </details>
           <details>
-            <summary>ماذا نقيس في التجربة؟</summary>
-            <p>زمن أول رد، اكتمال البيانات، Leads المقبولة من السيلز، المتابعة الفعلية، وردود غير مدعومة بالكتالوج.</p>
+            <summary>هل بيانات الفورم تُحفظ عندكم؟</summary>
+            <p>لا. الفورم يبني رسالة واتساب على جهازك فقط ولا يرسل بياناتك إلى خادمنا. راجع رسالتك ثم أرسلها من تطبيق واتساب.</p>
           </details>
         </div>
       </section>
 
-      <section class="cta-final" id="contact" aria-labelledby="final-cta-heading">
+      <section class="cta-final" id="contact" aria-labelledby="contact-heading">
         <div class="container">
-          <h2 id="final-cta-heading">جاهز تجرب YS Aqar على سير عملك؟</h2>
-          <p>نجهز التجربة على بياناتك، ونقيس النتائج مع فريقك.</p>
-          <div class="final-ctas">
-            <a href="mailto:ys.ai.solutions.eg@gmail.com?subject=YS%20Aqar%20Demo%20Request&body=I%20would%20like%20a%20YS%20Aqar%20demo%20on%20my%20company%20workflow." class="btn-primary">اطلب Demo على شغل شركتك</a>
-            <button type="button" class="btn-secondary" data-ys-ai-open-chat="true">شوف نموذج المحادثة التجريبي</button>
+          <div class="form-card">
+            <h2 id="contact-heading">اطلب تجربة على شغل شركتك</h2>
+            <p>اكتب بيانات بسيطة، ونحوّلها لرسالة واتساب جاهزة ترسلها أنت بنفسك.</p>
+            <form class="lead-form" data-ys-lead-form novalidate>
+              <input type="hidden" name="vertical" value="العقارات" />
+              <div class="form-field">
+                <label for="lead-name">الاسم</label>
+                <input id="lead-name" name="name" type="text" autocomplete="name" required placeholder="مثال: أحمد" />
+              </div>
+              <div class="form-field">
+                <label for="lead-company">الشركة</label>
+                <input id="lead-company" name="company" type="text" autocomplete="organization" required placeholder="مثال: شركة النيل العقارية" />
+              </div>
+              <div class="form-field">
+                <label for="lead-inquiries">عدد الاستفسارات الشهرية تقريبًا</label>
+                <input id="lead-inquiries" name="inquiries" type="text" inputmode="numeric" placeholder="مثال: 50" />
+              </div>
+              <div class="form-submit">
+                <button type="submit" class="btn-primary">جهز رسالة واتساب</button>
+              </div>
+              <p class="form-error" data-ys-form-error role="alert" aria-live="polite"></p>
+              <p class="form-note">لا نحفظ هذه البيانات ولا نرسلها لخادمنا. ستظهر لك رسالة لمراجعتها في واتساب قبل الإرسال.</p>
+            </form>
+            <p>
+              أو افتح واتساب مباشرة:
+              <a class="direct-contact" href="https://wa.me/201000703581?text=YS%20Dalil%20Demo%20Request" target="_blank" rel="noopener noreferrer">اطلب Demo على شغل شركتك</a>
+            </p>
+            <p class="email-fallback">وتقدر تراسلنا بالإيميل: <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
           </div>
-          <p class="email-fallback">أو راسلنا مباشرة: <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
         </div>
       </section>
     </main>
 
     <footer class="footer" role="contentinfo">
       <div class="container">
-        <img src="/assets/logo-ys-aqar-on-moss.svg" alt="YS Aqar" class="footer-logo" />
-        <p>YS Aqar — منتج من YS-Software</p>
-        <p><a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
+        <img src="/assets/logo-ys-dalil-on-cedar.svg" alt="YS Dalil" class="footer-logo" />
+        <p>YS Dalil — منتج مستقل من YS-Software</p>
+        <div class="footer-links">
+          <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a>
+          <a href="https://www.tiktok.com/@ys_systemsoftware" target="_blank" rel="noopener noreferrer">تابع YS-Software على TikTok</a>
+        </div>
       </div>
     </footer>
 
-    <div id="ys-ai-widget-root"></div>
-    <script src="/chat-widget.js"></script>
+    <script src="/lead-form.js"></script>
   </body>
 </html>

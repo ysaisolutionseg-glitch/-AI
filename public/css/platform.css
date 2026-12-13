@@ -90,14 +90,6 @@ a, button { -webkit-tap-highlight-color: transparent; }
 .faq summary { min-height: 44px; color: var(--dalil-ink); font-weight: 600; cursor: pointer; }
 .faq p { margin: 12px 0 0; }
 
-.lead-form { display: grid; gap: 16px; margin-block-start: 20px; }
-.form-field { display: grid; gap: 6px; text-align: start; }
-.form-field label { color: var(--dalil-ink); font-weight: 600; }
-.form-field input { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--dalil-sage); border-radius: 14px; background: var(--dalil-sand); color: var(--dalil-ink); }
-.form-field input::placeholder { color: var(--dalil-ink); opacity: 0.68; }
-.form-error { min-height: 26px; margin: 0; color: var(--dalil-ink); font-weight: 600; }
-.form-note { margin: 0; color: var(--dalil-ink); font-size: 15px; }
-.direct-contact { display: inline-flex; align-items: center; min-height: 44px; color: var(--dalil-cedar); font-weight: 700; overflow-wrap: anywhere; }
 
 .cta-final { padding-block: 48px; background: var(--dalil-cedar); color: var(--dalil-on-cedar); text-align: center; }
 .cta-final h2 { margin: 0 0 12px; color: var(--dalil-on-cedar); font-size: clamp(26px, 5vw, 36px); line-height: 1.4; }
@@ -118,8 +110,6 @@ a, button { -webkit-tap-highlight-color: transparent; }
 @media (min-width: 640px) {
   .journey-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .journey-rail::before { inset-block: 8px auto; inset-inline: 16.66%; width: auto; height: 2px; transform: none; }
-  .lead-form { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
-  .lead-form .form-submit, .lead-form .form-error, .lead-form .form-note { grid-column: 1 / -1; }
 }
 @media (min-width: 768px) {
   .container { padding-inline: 24px; }
@@ -127,7 +117,7 @@ a, button { -webkit-tap-highlight-color: transparent; }
 }
 @media (max-width: 640px) {
   .nav-links { justify-content: flex-start; }
-  .hero-ctas .btn-primary, .hero-ctas .btn-secondary, .final-ctas .btn-primary, .final-ctas .btn-secondary, .lead-form .btn-primary { width: 100%; max-width: 340px; }
+  .hero-ctas .btn-primary, .hero-ctas .btn-secondary, .final-ctas .btn-primary, .final-ctas .btn-secondary { width: 100%; max-width: 340px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
