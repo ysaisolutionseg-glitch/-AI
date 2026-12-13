@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 80" width="300" height="80" role="img" aria-labelledby="title">
+  <title id="title">YS Dalil</title>
+  <path d="M28 50 L72 28 L116 50" fill="none" stroke="#e8dcc7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="28" cy="50" r="7" fill="#e8dcc7"/>
+  <circle cx="72" cy="28" r="7" fill="#d4b895"/>
+  <circle cx="116" cy="50" r="7" fill="#e8dcc7"/>
+  <text x="142" y="48" font-family="IBM Plex Sans Arabic, Segoe UI, Tahoma, sans-serif" font-size="27" font-weight="700" fill="#ffffff">YS</text>
+  <text x="190" y="48" font-family="IBM Plex Sans Arabic, Segoe UI, Tahoma, sans-serif" font-size="21" font-weight="600" fill="#e8dcc7">DALIL</text>
+</svg>
