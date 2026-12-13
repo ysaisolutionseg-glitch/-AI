@@ -23,6 +23,7 @@
 
 .ys-ai-launcher {
   position: fixed;
+  z-index: 2147483000;
   inset-inline-end: 16px;
   bottom: 16px;
   width: 60px;
@@ -56,6 +57,7 @@
 
 .ys-ai-panel {
   position: fixed;
+  z-index: 2147483000;
   inset-inline-end: 16px;
   bottom: 84px;
   width: min(100vw - 24px, 400px);

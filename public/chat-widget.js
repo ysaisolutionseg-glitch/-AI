@@ -6,14 +6,14 @@
   var DEFAULT_CONFIG = {
     apiUrl: "/api/chat",
     leadUrl: "/api/lead",
-    title: "مساعد YS AI",
-    subtitle: "YS AI Solutions",
-    greeting: "أهلاً بيك! 👋 معاك المساعد العقاري من YS AI Solutions. هساعدك تلاقي العقار المناسب ليك، نبدأ؟",
+    title: "مساعد YS Aqar",
+    subtitle: "من أول سؤال لحد السيلز.",
+    greeting: "أهلًا بيك. معاك مساعد YS Aqar العقاري. هساعدك تلاقي العقار المناسب ليك، نبدأ؟",
     placeholder: "اكتب رسالتك هنا...",
     quickReplies: ["شقة", "فيلا", "مكتب"],
   };
 
-  var ERROR_TEXT = "عايزين نتكلم أكتر؟ حاول تاني تاني تاني — وش أخبارك؟";
+  var ERROR_TEXT = "حدث خطأ في الاتصال. جرّب تاني.";
 
   function readConfig() {
     var source = window.YS_AI_WIDGET || window.YS_AI || {};
@@ -89,7 +89,7 @@
     var panel = document.createElement("div");
     panel.className = "ys-ai-panel";
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "محادثة المساعد العقاري من YS AI Solutions");
+    panel.setAttribute("aria-label", "محادثة مساعد YS Aqar العقاري");
     panel.setAttribute("aria-live", "polite");
 
     var header = document.createElement("div");

@@ -219,6 +219,23 @@ function messageTexts(api) {
 
 // ---- Tests ---------------------------------------------------------------
 
+describe("public/chat-widget mobile stacking and visible copy", () => {
+  it("places the panel and launcher above journey labels and dots", () => {
+    const css = fs.readFileSync(path.join(rootDir, "public/chat-widget.css"), "utf8");
+    expect(css).toMatch(/\.ys-ai-panel\s*\{[^}]*z-index:\s*2147483000/s);
+    expect(css).toMatch(/\.ys-ai-launcher\s*\{[^}]*z-index:\s*2147483000/s);
+  });
+
+  it("uses professional YS Aqar defaults instead of legacy branding or placeholder errors", () => {
+    const code = fs.readFileSync(path.join(rootDir, "public/chat-widget.js"), "utf8");
+    expect(code).toContain('title: "مساعد YS Aqar"');
+    expect(code).toContain('subtitle: "من أول سؤال لحد السيلز."');
+    expect(code).toContain('var ERROR_TEXT = "حدث خطأ في الاتصال. جرّب تاني."');
+    expect(code).not.toContain("تاني تاني تاني");
+    expect(code).not.toContain("👋");
+  });
+});
+
 describe("public/chat-widget.js — state management", () => {
   it("adopts the state returned by the server on every turn", async () => {
     const fetchMock = vi.fn(async (url) => {
