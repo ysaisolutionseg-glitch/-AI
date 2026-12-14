@@ -253,6 +253,27 @@ CREATE TABLE IF NOT EXISTS llm_usage (
   PRIMARY KEY (tenant_id, date)
 );
 
+-- AI Provider Registry — per-tenant (or global) AI provider configurations.
+-- tenant_id = '' (empty string) means global fallback provider.
+CREATE TABLE IF NOT EXISTS ai_providers (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id           TEXT NOT NULL DEFAULT '',
+  name                TEXT NOT NULL,
+  base_url            TEXT NOT NULL,
+  api_key_encrypted   TEXT NOT NULL,
+  enabled             BOOLEAN NOT NULL DEFAULT true,
+  priority            INTEGER NOT NULL DEFAULT 100,
+  rate_limit_rpm      INTEGER NOT NULL DEFAULT 60,
+  rate_limit_tpm      INTEGER NOT NULL DEFAULT 100000,
+  monthly_budget_usd  NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_providers_tenant ON ai_providers (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_ai_providers_tenant_enabled ON ai_providers (tenant_id, enabled, priority);
+
 CREATE INDEX IF NOT EXISTS idx_llm_usage_tenant ON llm_usage (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_date ON llm_usage (date);
 
