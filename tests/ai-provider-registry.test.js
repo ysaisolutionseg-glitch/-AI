@@ -289,13 +289,14 @@ describe("provider-registry", () => {
 
       expect(chain).toEqual([]);
       expect(consoleSpy).toHaveBeenCalled();
-      const logCall = consoleSpy.mock.calls[0][0];
+      // Inspect ALL console.error arguments joined together
+      const logged = consoleSpy.mock.calls.flat().join(" ");
       // Should log event name only, no sensitive details
-      expect(typeof logCall).toBe("string");
-      expect(logCall).toContain("getChain");
-      expect(logCall).not.toContain("ECONNREFUSED");
-      expect(logCall).not.toContain("db.internal");
-      expect(logCall).not.toContain("5432");
+      expect(logged).toContain("getChain");
+      expect(logged).not.toContain("ECONNREFUSED");
+      expect(logged).not.toContain("db.internal");
+      expect(logged).not.toContain("5432");
+      expect(logged).not.toContain("connection refused");
       consoleSpy.mockRestore();
     });
   });
