@@ -9,7 +9,7 @@ import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
 import { query } from "../lib/database.js";
 import { createProviderRegistry } from "../lib/ai/provider-registry.js";
-import { encryptSecret } from "../lib/ai/provider-secrets.js";
+import { encryptSecret, decryptSecret } from "../lib/ai/provider-secrets.js";
 
 let server;
 let baseUrl;
@@ -19,6 +19,7 @@ const cookie = `ys_ai_admin=${createSessionToken()}`;
 const realFetch = globalThis.fetch.bind(globalThis);
 const MASK_KEY = "sk-test-1234567890abcdef";
 const ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const API_KEY_MASK = "********";
 
 let stored = [];
 
@@ -46,25 +47,23 @@ function resetStore() {
       const id = params[0];
       const row = stored.find((r) => r.id === id);
       if (!row) return { rows: [] };
-      // params: [...set values, updated_at], last param is updated_at
+      // Parse SET columns from the SQL so each value maps to its real field.
+      const setClause = lower.slice(lower.indexOf("set ") + 4, lower.indexOf(" where"));
+      const columns = setClause.split(",").map((part) => part.trim().split("=")[0].trim());
       const setValues = params.slice(1, -1);
-      const columns = ["enabled", "priority", "rate_limit_rpm", "rate_limit_tpm", "monthly_budget_usd", "base_url", "api_key_encrypted", "model"];
-      // crude: map by order of setClauses; tests only flip enabled or set apiKey
       const updatedAt = params[params.length - 1];
       row.updated_at = updatedAt;
-      let setIndex = 0;
-      for (let i = 0; i < setValues.length; i += 1) {
-        const col = columns[setIndex] || `col_${setIndex}`;
-        if (col === "api_key_encrypted") row.api_key_encrypted = setValues[i];
-        else if (col === "base_url") row.base_url = setValues[i];
-        else if (col === "enabled") row.enabled = setValues[i];
-        else if (col === "priority") row.priority = setValues[i];
-        else if (col === "rate_limit_rpm") row.rate_limit_rpm = setValues[i];
-        else if (col === "rate_limit_tpm") row.rate_limit_tpm = setValues[i];
-        else if (col === "monthly_budget_usd") row.monthly_budget_usd = setValues[i];
-        else if (col === "model") row.model = setValues[i];
-        setIndex += 1;
-      }
+      setValues.forEach((value, i) => {
+        const col = columns[i];
+        if (col === "enabled") row.enabled = value;
+        else if (col === "priority") row.priority = value;
+        else if (col === "rate_limit_rpm") row.rate_limit_rpm = value;
+        else if (col === "rate_limit_tpm") row.rate_limit_tpm = value;
+        else if (col === "monthly_budget_usd") row.monthly_budget_usd = value;
+        else if (col === "base_url") row.base_url = value;
+        else if (col === "api_key_encrypted") row.api_key_encrypted = value;
+        else if (col === "model") row.model = value;
+      });
       return { rows: [row] };
     }
 
@@ -312,6 +311,36 @@ describe("PATCH /api/ai-providers/:id — masked edit preserving the key", () =>
       body: { baseUrl: "http://localhost:11434" },
     });
     expect(response.status).toBe(400);
+  });
+
+  it("PATCH with mask literal preserves the stored apiKey", async () => {
+    seedProvider();
+    const { response, json } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { enabled: false, apiKey: API_KEY_MASK },
+    });
+    expect(response.status).toBe(200);
+    expect(json.provider.enabled).toBe(false);
+    // The stored key must be untouched: the UPDATE must not touch api_key_encrypted.
+    const updateCall = query.mock.calls.find((call) =>
+      String(call[0]).includes("UPDATE ai_providers"),
+    );
+    expect(updateCall).toBeDefined();
+    expect(String(updateCall[0])).not.toContain("api_key_encrypted");
+    const row = stored.find((r) => r.id === "prov-seed-1");
+    expect(decryptSecret(row.api_key_encrypted)).toBe(MASK_KEY);
+  });
+
+  it("PATCH with a new apiKey replaces the stored key", async () => {
+    seedProvider();
+    const newKey = "sk-new-replacement-key-abcdef";
+    const { response } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { apiKey: newKey },
+    });
+    expect(response.status).toBe(200);
+    const row = stored.find((r) => r.id === "prov-seed-1");
+    expect(decryptSecret(row.api_key_encrypted)).toBe(newKey);
   });
 });
 

@@ -21,6 +21,10 @@ const BLOCKED_HOSTNAMES = new Set([
   "[::1]",
 ]);
 
+// A masked/empty apiKey value in a PATCH body must preserve the existing
+// stored key; only a real, non-mask value replaces it.
+const API_KEY_MASK = "********";
+
 function isPrivateIp(ip) {
   const value = String(ip || "").toLowerCase();
   const bare = value.replace(/^\[|\]$/g, "");
@@ -126,7 +130,10 @@ export async function updateProviderHandler(req, res) {
   if (body.monthlyBudgetUsd !== undefined) updates.monthlyBudgetUsd = Number(body.monthlyBudgetUsd);
   if (body.baseUrl !== undefined) updates.baseUrl = String(body.baseUrl);
   if (body.model !== undefined) updates.model = String(body.model);
-  if (body.apiKey !== undefined) updates.apiKey = String(body.apiKey);
+  const rawKey = body.apiKey;
+  if (rawKey !== undefined && rawKey !== "" && String(rawKey) !== API_KEY_MASK) {
+    updates.apiKey = String(rawKey);
+  }
   try {
     const provider = await registry.update(id, updates);
     return res.json({ provider });
