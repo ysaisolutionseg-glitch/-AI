@@ -49,7 +49,7 @@ function isPrivateIp(ip) {
   return true;
 }
 
-function validateBaseUrl(url) {
+export function validateBaseUrl(url) {
   const value = String(url || "");
   let parsed;
   try {

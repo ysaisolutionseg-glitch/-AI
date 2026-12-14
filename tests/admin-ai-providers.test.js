@@ -13,6 +13,7 @@ const executableAdminSource = adminSource.replace(
     render,
     loadAIProviders: typeof loadAIProviders === "function" ? loadAIProviders : undefined,
     renderAIProviders: typeof renderAIProviders === "function" ? renderAIProviders : undefined,
+    editAIProvider: typeof editAIProvider === "function" ? editAIProvider : undefined,
     submitAIProviderForm: typeof submitAIProviderForm === "function" ? submitAIProviderForm : undefined,
     resetAIProviderForm: typeof resetAIProviderForm === "function" ? resetAIProviderForm : undefined,
     testAIProvider: typeof testAIProvider === "function" ? testAIProvider : undefined,
@@ -238,33 +239,31 @@ describe("Phase 2B admin AI provider behavior", () => {
   const sampleProviders = [
     {
       id: "prov-1",
-      tenant_id: "tenant-1",
+      tenantId: "tenant-1",
       name: "openai",
-      base_url: "https://api.openai.com",
+      baseUrl: "https://api.openai.com",
       model: "gpt-4o-mini",
       enabled: true,
       priority: 10,
-      rate_limit_rpm: 60,
-      rate_limit_tpm: 100000,
-      monthly_budget_usd: 100,
-      api_key_encrypted: "encrypted-key-1",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      rateLimitRpm: 60,
+      rateLimitTpm: 100000,
+      monthlyBudgetUsd: 100,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     },
     {
       id: "prov-2",
-      tenant_id: "tenant-1",
+      tenantId: "tenant-1",
       name: "anthropic",
-      base_url: "https://api.anthropic.com",
+      baseUrl: "https://api.anthropic.com",
       model: "claude-3-haiku",
       enabled: false,
       priority: 20,
-      rate_limit_rpm: 50,
-      rate_limit_tpm: 50000,
-      monthly_budget_usd: 50,
-      api_key_encrypted: "encrypted-key-2",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      rateLimitRpm: 50,
+      rateLimitTpm: 50000,
+      monthlyBudgetUsd: 50,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     },
   ];
 
@@ -284,12 +283,16 @@ describe("Phase 2B admin AI provider behavior", () => {
     await api.loadAIProviders();
 
     expect(fetchMock).toHaveBeenCalledWith("/api/ai-providers?tenantId=tenant-1", expect.any(Object));
-    expect(api.el.aiProvidersList.innerHTML).toContain("openai");
-    expect(api.el.aiProvidersList.innerHTML).toContain("anthropic");
+    expect(api.el.aiProvidersList.innerHTML).toContain("OpenAI");
+    expect(api.el.aiProvidersList.innerHTML).toContain("Anthropic");
+    expect(api.el.aiProvidersList.innerHTML).toContain("https://api.openai.com");
+    expect(api.el.aiProvidersList.innerHTML).toContain("gpt-4o-mini");
+    expect(api.el.aiProvidersList.innerHTML).toContain(">60</td>");
+    expect(api.el.aiProvidersList.innerHTML).toContain(">100000</td>");
+    expect(api.el.aiProvidersList.innerHTML).toContain("100 $");
     expect(api.el.aiProvidersList.innerHTML).toContain("مفعّل");
     expect(api.el.aiProvidersList.innerHTML).toContain("معطّل");
     // API key must be masked (never show encrypted or raw)
-    expect(api.el.aiProvidersList.innerHTML).not.toContain("encrypted-key-1");
     expect(api.el.aiProvidersList.innerHTML).not.toContain("sk-");
     expect(api.el.aiProvidersList.innerHTML).toContain("********");
   });
@@ -297,18 +300,17 @@ describe("Phase 2B admin AI provider behavior", () => {
   it("creates a provider via POST and refreshes list", async () => {
     const created = {
       id: "prov-new",
-      tenant_id: "tenant-1",
+      tenantId: "tenant-1",
       name: "groq",
-      base_url: "https://api.groq.com",
+      baseUrl: "https://api.groq.com",
       model: "llama-3.1-70b-versatile",
       enabled: true,
       priority: 5,
-      rate_limit_rpm: 60,
-      rate_limit_tpm: 100000,
-      monthly_budget_usd: 0,
-      api_key_encrypted: "encrypted-new",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      rateLimitRpm: 60,
+      rateLimitTpm: 100000,
+      monthlyBudgetUsd: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
     const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
       if (url === "/api/ai-providers" && options.method === "POST") {
@@ -395,6 +397,50 @@ describe("Phase 2B admin AI provider behavior", () => {
     expect(patchBody.apiKey).toBe("********"); // mask literal
     expect(patchBody).not.toHaveProperty("name"); // name not editable
     expect(patchBody).not.toHaveProperty("baseUrl"); // baseUrl not editable in edit
+  });
+
+  it("populates and submits the edit form from the API response shape", async () => {
+    const existing = sampleProviders[0];
+    let patchBody = null;
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/prov-1" && options.method === "PATCH") {
+        patchBody = JSON.parse(options.body);
+        return jsonResponse({ provider: { ...existing, ...patchBody } });
+      }
+      if (url.startsWith("/api/ai-providers") && options.method !== "PATCH") {
+        return jsonResponse({ providers: [existing] });
+      }
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }] });
+      if (url.startsWith("/api/templates")) return jsonResponse([{ id: "realestate", name: "Real Estate" }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+    api.state.tenants = [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }];
+    api.state.aiProviders = [existing];
+
+    expect(api.editAIProvider).toBeTypeOf("function");
+    api.editAIProvider("prov-1");
+
+    expect(api.el.aiProviderBaseUrl.value).toBe("https://api.openai.com");
+    expect(api.el.aiProviderModel.value).toBe("gpt-4o-mini");
+    expect(api.el.aiProviderApiKey.value).toBe("********");
+    expect(api.el.aiProviderRateLimitRpm.value).toBe("60");
+    expect(api.el.aiProviderRateLimitTpm.value).toBe("100000");
+    expect(api.el.aiProviderMonthlyBudget.value).toBe("100");
+
+    await api.submitAIProviderForm();
+
+    expect(patchBody).toMatchObject({
+      model: "gpt-4o-mini",
+      enabled: true,
+      priority: 10,
+      rateLimitRpm: 60,
+      rateLimitTpm: 100000,
+      monthlyBudgetUsd: 100,
+      apiKey: "********",
+    });
+    expect(patchBody).not.toHaveProperty("name");
+    expect(patchBody).not.toHaveProperty("baseUrl");
   });
 
   it("tests a provider connection and shows sanitized result", async () => {

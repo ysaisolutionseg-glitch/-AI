@@ -1807,14 +1807,14 @@ function renderAIProviders() {
       const statusClass = provider.enabled ? "ysa-badge-cold" : "ysa-badge-unqualified";
       return `<tr data-provider-id="${escapeHtml(provider.id)}">
         <td>${escapeHtml(label)}</td>
-        <td dir="ltr">${escapeHtml(provider.base_url || "—")}</td>
+        <td dir="ltr">${escapeHtml(provider.baseUrl || "—")}</td>
         <td dir="ltr">${escapeHtml(provider.model || "—")}</td>
         <td dir="ltr"><code>********</code></td>
         <td><span class="ysa-badge ${statusClass}">${escapeHtml(statusLabel)}</span></td>
         <td>${escapeHtml(String(provider.priority ?? "—"))}</td>
-        <td>${escapeHtml(String(provider.rate_limit_rpm ?? "—"))}</td>
-        <td>${escapeHtml(String(provider.rate_limit_tpm ?? "—"))}</td>
-        <td>${escapeHtml(formatBudget(provider.monthly_budget_usd))}</td>
+        <td>${escapeHtml(String(provider.rateLimitRpm ?? "—"))}</td>
+        <td>${escapeHtml(String(provider.rateLimitTpm ?? "—"))}</td>
+        <td>${escapeHtml(formatBudget(provider.monthlyBudgetUsd))}</td>
         <td>
           <div class="ysa-actions">
             <button type="button" class="ysa-action-btn" data-ai-provider-edit="${escapeHtml(provider.id)}">تعديل</button>
@@ -1883,14 +1883,14 @@ function editAIProvider(providerId) {
   state.editingAIProviderId = providerId;
   setAIProvidersStatus("");
   el.aiProviderName.value = provider.name;
-  el.aiProviderBaseUrl.value = provider.base_url || "";
+  el.aiProviderBaseUrl.value = provider.baseUrl || "";
   el.aiProviderApiKey.value = "********"; // masked
   el.aiProviderModel.value = provider.model || "";
   el.aiProviderEnabled.value = provider.enabled ? "true" : "false";
   el.aiProviderPriority.value = String(provider.priority ?? 100);
-  el.aiProviderRateLimitRpm.value = String(provider.rate_limit_rpm ?? 60);
-  el.aiProviderRateLimitTpm.value = String(provider.rate_limit_tpm ?? 100000);
-  el.aiProviderMonthlyBudget.value = String(provider.monthly_budget_usd ?? 0);
+  el.aiProviderRateLimitRpm.value = String(provider.rateLimitRpm ?? 60);
+  el.aiProviderRateLimitTpm.value = String(provider.rateLimitTpm ?? 100000);
+  el.aiProviderMonthlyBudget.value = String(provider.monthlyBudgetUsd ?? 0);
   el.aiProviderSubmit.textContent = "حفظ التعديلات";
   el.aiProviderForm.scrollIntoView?.({ block: "nearest" });
 }
