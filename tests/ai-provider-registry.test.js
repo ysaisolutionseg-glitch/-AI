@@ -47,15 +47,16 @@ describe("provider-registry", () => {
   });
 
   describe("create", () => {
-    it("creates a new provider with encrypted apiKey", async () => {
+    it("creates a new provider with encrypted apiKey and model", async () => {
       mockQuery.mockResolvedValueOnce({ rows: [] }); // No existing
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() }] });
 
       const provider = await registry.create({
         tenantId: "tenant-1",
         name: "openai",
         baseUrl: "https://api.openai.com",
         apiKey: testKey,
+        model: "gpt-4o-mini",
         enabled: true,
         priority: 10,
         rateLimitRpm: 60,
@@ -68,6 +69,7 @@ describe("provider-registry", () => {
         tenantId: "tenant-1",
         name: "openai",
         baseUrl: "https://api.openai.com",
+        model: "gpt-4o-mini",
         enabled: true,
         priority: 10,
         rateLimitRpm: 60,
@@ -78,14 +80,16 @@ describe("provider-registry", () => {
       expect(mockQuery).toHaveBeenCalledTimes(2);
       const insertCall = mockQuery.mock.calls[1];
       expect(insertCall[0]).toContain("INSERT INTO ai_providers");
-      // apiKey should be encrypted in the insert (5th param, index 4)
-      const encryptedParam = insertCall[1][4];
+      // apiKey should be encrypted in the insert (6th param, index 5, after model)
+      const encryptedParam = insertCall[1][5];
       expect(typeof encryptedParam).toBe("string");
       expect(encryptedParam.length).toBeGreaterThan(0);
       // Should be valid base64
       expect(() => Buffer.from(encryptedParam, "base64")).not.toThrow();
       // Should decrypt to original key
       expect(decryptSecret(encryptedParam)).toBe(testKey);
+      // model should be in the insert params
+      expect(insertCall[1]).toContain("gpt-4o-mini");
     });
 
     it("rejects duplicate provider name for same tenant", async () => {
@@ -96,6 +100,7 @@ describe("provider-registry", () => {
         name: "openai",
         baseUrl: "https://api.openai.com",
         apiKey: testKey,
+        model: "gpt-4o-mini",
       })).rejects.toThrow("Provider 'openai' already exists for this tenant");
     });
 
@@ -107,6 +112,7 @@ describe("provider-registry", () => {
         name: "local",
         baseUrl: "http://localhost:11434", // HTTP + localhost
         apiKey: testKey,
+        model: "test-model",
       })).rejects.toThrow("Invalid baseUrl: must be HTTPS and not point to localhost/private IPs");
 
       await expect(registry.create({
@@ -114,6 +120,7 @@ describe("provider-registry", () => {
         name: "local2",
         baseUrl: "https://10.0.0.1", // Private IP
         apiKey: testKey,
+        model: "test-model",
       })).rejects.toThrow("Invalid baseUrl: must be HTTPS and not point to localhost/private IPs");
 
       await expect(registry.create({
@@ -121,6 +128,7 @@ describe("provider-registry", () => {
         name: "local3",
         baseUrl: "https://192.168.1.1", // Private IP
         apiKey: testKey,
+        model: "test-model",
       })).rejects.toThrow("Invalid baseUrl: must be HTTPS and not point to localhost/private IPs");
 
       await expect(registry.create({
@@ -128,21 +136,24 @@ describe("provider-registry", () => {
         name: "local4",
         baseUrl: "https://169.254.169.254", // Link-local (AWS metadata)
         apiKey: testKey,
+        model: "test-model",
       })).rejects.toThrow("Invalid baseUrl: must be HTTPS and not point to localhost/private IPs");
     });
 
     it("accepts valid HTTPS URLs", async () => {
       mockQuery.mockResolvedValueOnce({ rows: [] });
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "custom", base_url: "https://api.example.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "custom", base_url: "https://api.example.com", model: "custom-model", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() }] });
 
       const provider = await registry.create({
         tenantId: "tenant-1",
         name: "custom",
         baseUrl: "https://api.example.com",
         apiKey: testKey,
+        model: "custom-model",
       });
 
       expect(provider.baseUrl).toBe("https://api.example.com");
+      expect(provider.model).toBe("custom-model");
     });
 
     it("requires apiKey", async () => {
@@ -153,18 +164,38 @@ describe("provider-registry", () => {
         name: "openai",
         baseUrl: "https://api.openai.com",
         apiKey: "",
+        model: "gpt-4o-mini",
       })).rejects.toThrow("apiKey is required");
+    });
+
+    it("requires model", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      await expect(registry.create({
+        tenantId: "tenant-1",
+        name: "openai",
+        baseUrl: "https://api.openai.com",
+        apiKey: testKey,
+        model: "",
+      })).rejects.toThrow("model is required");
+    });
+
+    it("requires model on update when provided", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai" }] });
+
+      await expect(registry.update("prov-1", { model: "" })).rejects.toThrow("model cannot be empty");
     });
 
     it("uses default values for optional fields", async () => {
       mockQuery.mockResolvedValueOnce({ rows: [] });
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 100, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 0, created_at: new Date(), updated_at: new Date() }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 100, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 0, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() }] });
 
       const provider = await registry.create({
         tenantId: "tenant-1",
         name: "openai",
         baseUrl: "https://api.openai.com",
         apiKey: testKey,
+        model: "gpt-4o-mini", // model is required, no default
       });
 
       expect(provider.enabled).toBe(true);
@@ -172,6 +203,7 @@ describe("provider-registry", () => {
       expect(provider.rateLimitRpm).toBe(60);
       expect(provider.rateLimitTpm).toBe(100000);
       expect(provider.monthlyBudgetUsd).toBe(0);
+      expect(provider.model).toBe("gpt-4o-mini");
     });
   });
 
@@ -180,9 +212,9 @@ describe("provider-registry", () => {
       // Mock returns pre-sorted data (as the SQL ORDER BY would produce)
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "3", tenant_id: "tenant-1", name: "groq", base_url: "https://api.groq.com", enabled: true, priority: 5, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
-          { id: "2", tenant_id: "tenant-1", name: "anthropic", base_url: "https://api.anthropic.com", enabled: false, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
-          { id: "1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "3", tenant_id: "tenant-1", name: "groq", base_url: "https://api.groq.com", model: "llama-3.1-70b-versatile", enabled: true, priority: 5, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "2", tenant_id: "tenant-1", name: "anthropic", base_url: "https://api.anthropic.com", model: "claude-3-haiku", enabled: false, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
 
@@ -191,8 +223,11 @@ describe("provider-registry", () => {
       expect(providers).toHaveLength(3);
       // Ordered by priority ASC, then name ASC
       expect(providers[0].name).toBe("groq"); // priority 5
+      expect(providers[0].model).toBe("llama-3.1-70b-versatile");
       expect(providers[1].name).toBe("anthropic"); // priority 10, name "anthropic" < "openai"
+      expect(providers[1].model).toBe("claude-3-haiku");
       expect(providers[2].name).toBe("openai");
+      expect(providers[2].model).toBe("gpt-4o-mini");
       // apiKey never returned
       providers.forEach(p => expect(p.apiKey).toBeUndefined());
     });
@@ -200,7 +235,7 @@ describe("provider-registry", () => {
     it("returns global providers when tenantId is empty string", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "1", tenant_id: "", name: "global-openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "1", tenant_id: "", name: "global-openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
 
@@ -209,6 +244,7 @@ describe("provider-registry", () => {
       expect(providers).toHaveLength(1);
       expect(providers[0].tenantId).toBe("");
       expect(providers[0].name).toBe("global-openai");
+      expect(providers[0].model).toBe("gpt-4o-mini");
     });
 
     it("filters by enabled status", async () => {
@@ -245,7 +281,7 @@ describe("provider-registry", () => {
   describe("update", () => {
     it("updates provider fields except apiKey", async () => {
       mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai" }] }); // EXISTS check
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: false, priority: 20, rate_limit_rpm: 120, rate_limit_tpm: 200000, monthly_budget_usd: 200, created_at: new Date(), updated_at: new Date() }] }); // UPDATE return
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o", enabled: false, priority: 20, rate_limit_rpm: 120, rate_limit_tpm: 200000, monthly_budget_usd: 200, created_at: new Date(), updated_at: new Date() }] }); // UPDATE return
 
       const provider = await registry.update("prov-1", {
         enabled: false,
@@ -253,6 +289,7 @@ describe("provider-registry", () => {
         rateLimitRpm: 120,
         rateLimitTpm: 200000,
         monthlyBudgetUsd: 200,
+        model: "gpt-4o",
       });
 
       expect(provider.enabled).toBe(false);
@@ -260,13 +297,14 @@ describe("provider-registry", () => {
       expect(provider.rateLimitRpm).toBe(120);
       expect(provider.rateLimitTpm).toBe(200000);
       expect(provider.monthlyBudgetUsd).toBe(200);
+      expect(provider.model).toBe("gpt-4o");
     });
 
     it("updates apiKey when provided (re-encrypts)", async () => {
       mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai" }] });
       const newKey = "sk-new-key-abcdef123456";
       const encryptedNewKey = encryptSecret(newKey);
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] });
 
       const provider = await registry.update("prov-1", {
         apiKey: newKey,
@@ -280,6 +318,20 @@ describe("provider-registry", () => {
       const encryptedParam = updateCall[1].find(p => typeof p === "string" && p.length > 20 && p !== "prov-1" && !p.includes("2026"));
       expect(encryptedParam).toBeDefined();
       expect(decryptSecret(encryptedParam)).toBe(newKey);
+    });
+
+    it("updates model when provided", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai" }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] });
+
+      const provider = await registry.update("prov-1", {
+        model: "gpt-4o",
+      });
+
+      expect(provider.model).toBe("gpt-4o");
+      const updateCall = mockQuery.mock.calls[1];
+      expect(updateCall[0]).toContain("UPDATE ai_providers");
+      expect(updateCall[1]).toContain("gpt-4o");
     });
 
     it("rejects update to non-existent provider", async () => {
@@ -337,14 +389,14 @@ describe("provider-registry", () => {
       // Tenant providers (only enabled ones returned by SQL)
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "1", tenant_id: "tenant-1", name: "tenant-groq", base_url: "https://api.groq.com", enabled: true, priority: 5, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "1", tenant_id: "tenant-1", name: "tenant-groq", base_url: "https://api.groq.com", model: "llama-3.1-70b-versatile", enabled: true, priority: 5, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
       // Global providers (only enabled ones returned by SQL)
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "4", tenant_id: "", name: "global-openai", base_url: "https://api.openai.com", enabled: true, priority: 5, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
-          { id: "3", tenant_id: "", name: "global-anthropic", base_url: "https://api.anthropic.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "4", tenant_id: "", name: "global-openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 5, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "3", tenant_id: "", name: "global-anthropic", base_url: "https://api.anthropic.com", model: "claude-3-haiku", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
 
@@ -353,11 +405,14 @@ describe("provider-registry", () => {
       expect(chain).toHaveLength(3);
       // Tenant enabled first (priority 5)
       expect(chain[0].name).toBe("tenant-groq");
+      expect(chain[0].model).toBe("llama-3.1-70b-versatile");
       expect(chain[0].tenantId).toBe("tenant-1");
       // Global enabled ordered by priority
       expect(chain[1].name).toBe("global-openai"); // priority 5
+      expect(chain[1].model).toBe("gpt-4o-mini");
       expect(chain[1].tenantId).toBe("");
       expect(chain[2].name).toBe("global-anthropic"); // priority 10
+      expect(chain[2].model).toBe("claude-3-haiku");
       expect(chain[2].tenantId).toBe("");
       // All providers in chain are enabled
       chain.forEach(p => expect(p.enabled).toBe(true));
@@ -367,25 +422,27 @@ describe("provider-registry", () => {
       mockQuery.mockResolvedValueOnce({ rows: [] }); // No tenant providers
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "1", tenant_id: "", name: "global-openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "1", tenant_id: "", name: "global-openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
 
       const chain = await registry.getChain({ tenantId: "tenant-1" });
       expect(chain).toHaveLength(1);
       expect(chain[0].tenantId).toBe("");
+      expect(chain[0].model).toBe("gpt-4o-mini");
     });
 
     it("decrypts apiKey for each provider in chain", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
       mockQuery.mockResolvedValueOnce({ rows: [] });
 
       const chain = await registry.getChain({ tenantId: "tenant-1" });
       expect(chain[0].apiKey).toBe(testKey);
+      expect(chain[0].model).toBe("gpt-4o-mini");
     });
   });
 
@@ -393,7 +450,7 @@ describe("provider-registry", () => {
     it("returns success for valid connection", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
       mockFetchImpl.mockResolvedValueOnce({
@@ -422,7 +479,7 @@ describe("provider-registry", () => {
     it("returns failure for HTTP error", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
       mockFetchImpl.mockResolvedValueOnce({
@@ -439,20 +496,38 @@ describe("provider-registry", () => {
       });
     });
 
-    it("returns failure for network error", async () => {
+    it("returns failure for network error with sanitized message", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
-      mockFetchImpl.mockRejectedValueOnce(new Error("ENOTFOUND"));
+      mockFetchImpl.mockRejectedValueOnce(new Error("ENOTFOUND: getaddrinfo ENOTFOUND api.openai.com"));
 
       const result = await registry.testConnection("prov-1");
       expect(result).toMatchObject({
         success: false,
         providerId: "prov-1",
-        error: expect.stringContaining("ENOTFOUND"),
+        error: "Connection failed",
       });
+      // Regression test: error should NOT leak raw network details
+      expect(result.error).not.toContain("ENOTFOUND");
+      expect(result.error).not.toContain("getaddrinfo");
+      expect(result.error).not.toContain("api.openai.com");
+    });
+
+    it("returns failure for network error with generic message for various error types", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+        ],
+      });
+      mockFetchImpl.mockRejectedValueOnce(new Error("ECONNREFUSED: Connection refused to 10.0.0.1:443"));
+
+      const result = await registry.testConnection("prov-1");
+      expect(result.error).toBe("Connection failed");
+      expect(result.error).not.toContain("ECONNREFUSED");
+      expect(result.error).not.toContain("10.0.0.1");
     });
 
     it("rejects for non-existent provider", async () => {
@@ -463,7 +538,7 @@ describe("provider-registry", () => {
     it("rejects for disabled provider", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: false, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: false, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
       await expect(registry.testConnection("prov-1")).rejects.toThrow("Provider is disabled");
@@ -472,7 +547,7 @@ describe("provider-registry", () => {
     it("uses /v1/models endpoint by default for OpenAI-compatible", async () => {
       mockQuery.mockResolvedValueOnce({
         rows: [
-          { id: "prov-1", tenant_id: "tenant-1", name: "custom", base_url: "https://api.custom.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+          { id: "prov-1", tenant_id: "tenant-1", name: "custom", base_url: "https://api.custom.com", model: "custom-model", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
         ],
       });
       mockFetchImpl.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
@@ -488,8 +563,8 @@ describe("provider-registry", () => {
   describe("key preservation", () => {
     it("create -> getChain preserves and decrypts apiKey", async () => {
       mockQuery.mockResolvedValueOnce({ rows: [] }); // No existing for create
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] }); // Create return
-      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() }] }); // getChain tenant
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, created_at: new Date(), updated_at: new Date() }] }); // Create return
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o-mini", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() }] }); // getChain tenant
       mockQuery.mockResolvedValueOnce({ rows: [] }); // getChain global
 
       await registry.create({
@@ -497,10 +572,12 @@ describe("provider-registry", () => {
         name: "openai",
         baseUrl: "https://api.openai.com",
         apiKey: testKey,
+        model: "gpt-4o-mini",
       });
 
       const chain = await registry.getChain({ tenantId: "tenant-1" });
       expect(chain[0].apiKey).toBe(testKey);
+      expect(chain[0].model).toBe("gpt-4o-mini");
     });
   });
 });

@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS ai_providers (
   tenant_id           TEXT NOT NULL DEFAULT '',
   name                TEXT NOT NULL,
   base_url            TEXT NOT NULL,
+  model               TEXT NOT NULL DEFAULT '',
   api_key_encrypted   TEXT NOT NULL,
   enabled             BOOLEAN NOT NULL DEFAULT true,
   priority            INTEGER NOT NULL DEFAULT 100,
@@ -270,6 +271,9 @@ CREATE TABLE IF NOT EXISTS ai_providers (
   updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, name)
 );
+
+-- Add model column for existing tables (idempotent)
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS model TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_ai_providers_tenant ON ai_providers (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_ai_providers_tenant_enabled ON ai_providers (tenant_id, enabled, priority);
