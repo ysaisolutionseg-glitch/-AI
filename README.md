@@ -401,8 +401,8 @@ Provider API keys are encrypted at rest with AES-256-GCM and are never returned 
 Verification:
 
 ```bash
-npx vitest run tests/ai-provider-secrets.test.js tests/ai-provider-registry.test.js tests/ai-providers-api.test.js tests/ai-provider-chat.test.js tests/ai-chat-handler-fallback.test.js tests/admin-ai-providers.test.js
+npx vitest run tests/ai-provider-secrets.test.js tests/ai-provider-registry.test.js tests/ai-providers-api.test.js tests/ai-provider-chat.test.js tests/ai-chat-handler-fallback.test.js tests/ai-provider-native-import.test.js tests/admin-ai-providers.test.js
 npm test
 ```
 
-Observed on 2026-12-14: focused **6 files / 104 tests passed**; full suite **86 files passed, 1 skipped; 921 tests passed, 8 skipped**.
+Observed on 2026-12-14: focused **7 files / 106 tests passed**; full suite **87 files passed, 1 skipped; 923 tests passed, 8 skipped**.
