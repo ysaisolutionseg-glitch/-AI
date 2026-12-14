@@ -84,10 +84,10 @@ describe("ai-provider-chat fallback", () => {
     });
 
     it("tries tenant providers before global providers (priority order)", async () => {
-      // Tenant provider with priority 20
-      const tenantProvider = makeRow({ id: "tenant-1", name: "tenant-openai", priority: 20, tenant_id: "tenant-1" });
-      // Global provider with priority 10 (higher priority = lower number)
-      const globalProvider = makeRow({ id: "global-1", name: "global-openai", priority: 10, tenant_id: "" });
+      // Tenant provider with priority 20 - distinct URL
+      const tenantProvider = makeRow({ id: "tenant-1", name: "tenant-openai", priority: 20, tenant_id: "tenant-1", base_url: "https://api.tenant-provider.com" });
+      // Global provider with priority 10 (higher priority = lower number) - distinct URL
+      const globalProvider = makeRow({ id: "global-1", name: "global-openai", priority: 10, tenant_id: "", base_url: "https://api.global-provider.com" });
 
       mockQuery.mockResolvedValueOnce({ rows: [tenantProvider] }); // tenant
       mockQuery.mockResolvedValueOnce({ rows: [globalProvider] }); // global
@@ -104,11 +104,41 @@ describe("ai-provider-chat fallback", () => {
         checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
       });
 
-      // Should try tenant provider first (priority 20) even though global has priority 10
-      expect(callOrder[0]).toContain("api.openai.com"); // Both use same URL but different providers
+      // Should try tenant provider first (tenant providers precede global regardless of priority)
+      expect(callOrder[0]).toContain("api.tenant-provider.com");
       // The tenant provider should be tried first
       expect(result).not.toBeNull();
       expect(result.reply).toBe("ok");
+    });
+
+    it("falls back to global provider when tenant provider fails", async () => {
+      // Tenant provider with distinct URL - will fail
+      const tenantProvider = makeRow({ id: "tenant-1", name: "tenant-openai", priority: 20, tenant_id: "tenant-1", base_url: "https://api.tenant-provider.com" });
+      // Global provider with distinct URL - will succeed
+      const globalProvider = makeRow({ id: "global-1", name: "global-openai", priority: 10, tenant_id: "", base_url: "https://api.global-provider.com" });
+
+      mockQuery.mockResolvedValueOnce({ rows: [tenantProvider] }); // tenant
+      mockQuery.mockResolvedValueOnce({ rows: [globalProvider] }); // global
+
+      let callOrder = [];
+      mockFetchImpl
+        .mockRejectedValueOnce(new Error("Network error")) // Tenant provider fails
+        .mockImplementation(async (url) => {
+          callOrder.push(url);
+          return { ok: true, json: async () => ({ choices: [{ message: { content: '{"reply": "global success"}' } }] }) };
+        }); // Global succeeds
+
+      const result = await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hello" },
+        checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
+      });
+
+      // Should try tenant first, then global
+      expect(callOrder[0]).toContain("api.global-provider.com");
+      expect(callOrder).toHaveLength(1); // Only global was called (tenant failed before fetch)
+      expect(result).not.toBeNull();
+      expect(result.reply).toBe("global success");
     });
 
     it("returns first successful provider response", async () => {
