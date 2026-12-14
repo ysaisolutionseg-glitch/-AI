@@ -55,6 +55,13 @@ import {
 import { knowledgeRouter } from "../api/knowledge.js";
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
+  listProviders,
+  createProvider,
+  updateProvider,
+  deleteProvider,
+  testConnection as testProviderConnection,
+} from "../api/ai-providers.js";
+import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
   validateFollowupSequence,
@@ -218,6 +225,13 @@ app.use("/api/knowledge", leadsRateLimit, requireAdmin, knowledgeRouter);
 
 // LLM Usage tracking (admin only).
 app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
+
+// AI Provider management (admin only).
+app.get("/api/ai-providers", leadsRateLimit, requireAdmin, listProviders);
+app.post("/api/ai-providers", leadsRateLimit, requireAdmin, createProvider);
+app.patch("/api/ai-providers/:id", leadsRateLimit, requireAdmin, updateProvider);
+app.delete("/api/ai-providers/:id", leadsRateLimit, requireAdmin, deleteProvider);
+app.post("/api/ai-providers/:id/test", leadsRateLimit, requireAdmin, testProviderConnection);
 
 async function handleLeadsList(req, res) {
   const { classification, status, from, to, search } = req.query || {};
