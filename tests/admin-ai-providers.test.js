@@ -353,13 +353,14 @@ describe("Phase 2B admin AI provider behavior", () => {
     expect(api.el.aiProvidersStatus.textContent).toContain("تم إنشاء المزود");
   });
 
-  it("edits a provider via PATCH with masked API key preserving the stored key", async () => {
+  it("edits a provider via PATCH with masked API key — omits apiKey field to preserve stored key", async () => {
     const existing = sampleProviders[0];
     const updated = { ...existing, enabled: false, priority: 15 };
     const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
       if (url === "/api/ai-providers/prov-1" && options.method === "PATCH") {
         const body = JSON.parse(options.body);
-        expect(body.apiKey).toBe("********"); // mask literal preserves key
+        // Masked edit should omit apiKey entirely (undefined), not send the mask literal
+        expect(body).not.toHaveProperty("apiKey");
         return jsonResponse({ provider: updated });
       }
       if (url.startsWith("/api/ai-providers") && options.method !== "PATCH") {
@@ -394,9 +395,49 @@ describe("Phase 2B admin AI provider behavior", () => {
     const patchBody = JSON.parse(patchCall[1].body);
     expect(patchBody.enabled).toBe(false);
     expect(patchBody.priority).toBe(15);
-    expect(patchBody.apiKey).toBe("********"); // mask literal
+    // apiKey should be omitted entirely for masked edit
+    expect(patchBody).not.toHaveProperty("apiKey");
     expect(patchBody).not.toHaveProperty("name"); // name not editable
     expect(patchBody).not.toHaveProperty("baseUrl"); // baseUrl not editable in edit
+  });
+
+  it("explicit new API key replacement still works (sends apiKey in payload)", async () => {
+    const existing = sampleProviders[0];
+    const updated = { ...existing, enabled: true, priority: 20 };
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/prov-1" && options.method === "PATCH") {
+        const body = JSON.parse(options.body);
+        // Explicit new key should be sent
+        expect(body.apiKey).toBe("sk-new-replacement-key");
+        return jsonResponse({ provider: updated });
+      }
+      if (url.startsWith("/api/ai-providers") && options.method !== "PATCH") {
+        return jsonResponse({ providers: [updated] });
+      }
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }] });
+      if (url.startsWith("/api/templates")) return jsonResponse([{ id: "realestate", name: "Real Estate" }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+    api.state.tenants = [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }];
+    api.state.aiProviders = sampleProviders;
+
+    api.state.editingAIProviderId = "prov-1";
+    api.el.aiProviderName.value = "openai";
+    api.el.aiProviderBaseUrl.value = "https://api.openai.com";
+    api.el.aiProviderApiKey.value = "sk-new-replacement-key"; // explicit new key
+    api.el.aiProviderModel.value = "gpt-4o-mini";
+    api.el.aiProviderEnabled.value = "true";
+    api.el.aiProviderPriority.value = "20";
+    api.el.aiProviderRateLimitRpm.value = "60";
+    api.el.aiProviderRateLimitTpm.value = "100000";
+    api.el.aiProviderMonthlyBudget.value = "100";
+
+    await api.submitAIProviderForm();
+
+    const patchCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/ai-providers/prov-1" && options?.method === "PATCH");
+    const patchBody = JSON.parse(patchCall[1].body);
+    expect(patchBody.apiKey).toBe("sk-new-replacement-key");
   });
 
   it("populates and submits the edit form from the API response shape", async () => {
@@ -430,6 +471,7 @@ describe("Phase 2B admin AI provider behavior", () => {
 
     await api.submitAIProviderForm();
 
+    // Masked edit should omit apiKey entirely
     expect(patchBody).toMatchObject({
       model: "gpt-4o-mini",
       enabled: true,
@@ -437,8 +479,8 @@ describe("Phase 2B admin AI provider behavior", () => {
       rateLimitRpm: 60,
       rateLimitTpm: 100000,
       monthlyBudgetUsd: 100,
-      apiKey: "********",
     });
+    expect(patchBody).not.toHaveProperty("apiKey");
     expect(patchBody).not.toHaveProperty("name");
     expect(patchBody).not.toHaveProperty("baseUrl");
   });

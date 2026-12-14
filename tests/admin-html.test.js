@@ -131,3 +131,28 @@ describe("Phase 4 admin channel management", () => {
     expect(changeHandler).toContain("loadChannels");
   });
 });
+
+describe("Phase 2B admin AI provider management — provider dropdown", () => {
+  it("includes only supported provider types: openai and custom (OpenAI-compatible)", async () => {
+    const res = await fetch(`${baseUrl}/admin.html`);
+    const body = await res.text();
+    // Extract the provider name select options
+    const selectMatch = body.match(/id="ysa-ai-provider-name"[\s\S]*?<\/select>/);
+    expect(selectMatch).toBeTruthy();
+    const selectHtml = selectMatch[0];
+    
+    // Should have openai and custom options
+    expect(selectHtml).toContain('value="openai"');
+    expect(selectHtml).toContain('OpenAI'); // label
+    expect(selectHtml).toContain('value="custom"');
+    expect(selectHtml).toContain('OpenAI-compatible'); // label for custom
+    
+    // Should NOT have unsupported provider types
+    expect(selectHtml).not.toContain('value="anthropic"');
+    expect(selectHtml).not.toContain('value="groq"');
+    expect(selectHtml).not.toContain('value="google"');
+    expect(selectHtml).not.toContain('Anthropic');
+    expect(selectHtml).not.toContain('Groq');
+    expect(selectHtml).not.toContain('Gemini');
+  });
+});

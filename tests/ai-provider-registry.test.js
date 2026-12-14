@@ -207,6 +207,99 @@ describe("provider-registry", () => {
     });
   });
 
+  describe("generateReplyWithProviders — rate limit handling", () => {
+    // Helper to create a mock provider row (mirror from ai-provider-chat.test.js)
+    const makeRow = (overrides = {}) => ({
+      id: "prov-1",
+      tenant_id: "tenant-1",
+      name: "openai",
+      base_url: "https://api.openai.com",
+      model: "gpt-4o-mini",
+      enabled: true,
+      priority: 10,
+      rate_limit_rpm: 60,
+      rate_limit_tpm: 100000,
+      monthly_budget_usd: 100,
+      api_key_encrypted: encryptedTestKey,
+      created_at: new Date(),
+      updated_at: new Date(),
+      ...overrides,
+    });
+
+    it("continues to next provider when current provider is rate limited", async () => {
+      // Provider A is rate limited, Provider B succeeds
+      const providerA = makeRow({ id: "prov-a", name: "provider-a", base_url: "https://api.provider-a.com" });
+      const providerB = makeRow({ id: "prov-b", name: "provider-b", base_url: "https://api.provider-b.com" });
+      mockQuery.mockResolvedValueOnce({ rows: [providerA, providerB] });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      let callOrder = [];
+      mockFetchImpl.mockImplementation(async (url) => {
+        callOrder.push(url);
+        return { ok: true, json: async () => ({ choices: [{ message: { content: '{"reply": "from provider B"}' } }] }) };
+      });
+
+      const checkRateLimit = vi.fn()
+        .mockResolvedValueOnce({ allowed: false, reason: "rate_limit_exceeded" }) // Provider A rate limited
+        .mockResolvedValueOnce({ allowed: true }); // Provider B allowed
+
+      const result = await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hello" },
+        checkRateLimit,
+      });
+
+      // Should skip rate-limited provider A and use provider B
+      expect(result).not.toBeNull();
+      expect(result.reply).toBe("from provider B");
+      // Provider A was checked for rate limit but fetch not called
+      // Provider B was called
+      expect(callOrder).toHaveLength(1);
+      expect(callOrder[0]).toContain("api.provider-b.com");
+      expect(checkRateLimit).toHaveBeenCalledTimes(2);
+    });
+
+    it("returns null when all providers are rate limited", async () => {
+      const providerA = makeRow({ id: "prov-a", name: "provider-a" });
+      const providerB = makeRow({ id: "prov-b", name: "provider-b" });
+      mockQuery.mockResolvedValueOnce({ rows: [providerA, providerB] });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      const checkRateLimit = vi.fn().mockResolvedValue({ allowed: false, reason: "rate_limit_exceeded" });
+
+      const result = await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hello" },
+        checkRateLimit,
+      });
+
+      expect(result).toBeNull();
+      expect(checkRateLimit).toHaveBeenCalledTimes(2);
+      expect(mockFetchImpl).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getChain — error logging", () => {
+    it("logs sanitized error on database failure and returns empty chain", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      mockQuery.mockRejectedValueOnce(new Error("ECONNREFUSED: connection refused to db.internal:5432"));
+      mockQuery.mockRejectedValueOnce(new Error("ECONNREFUSED: connection refused to db.internal:5432"));
+
+      const chain = await registry.getChain({ tenantId: "tenant-1" });
+
+      expect(chain).toEqual([]);
+      expect(consoleSpy).toHaveBeenCalled();
+      const logCall = consoleSpy.mock.calls[0][0];
+      // Should log event name only, no sensitive details
+      expect(typeof logCall).toBe("string");
+      expect(logCall).toContain("getChain");
+      expect(logCall).not.toContain("ECONNREFUSED");
+      expect(logCall).not.toContain("db.internal");
+      expect(logCall).not.toContain("5432");
+      consoleSpy.mockRestore();
+    });
+  });
+
   describe("list", () => {
     it("returns providers for a tenant ordered by priority then name", async () => {
       // Mock returns pre-sorted data (as the SQL ORDER BY would produce)

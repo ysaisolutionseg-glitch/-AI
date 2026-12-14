@@ -44,20 +44,24 @@ function getProviderRegistry() {
   return providerRegistry;
 }
 
-// Simple in-memory rate limit tracker for provider RPM limits
-const providerRateLimitState = new Map(); // key: providerId -> { count, windowStart }
+// Simple in-memory rate limit tracker for provider RPM limits, isolated by tenant
+// Key format: `${tenantId}:${providerId}` - ensures one tenant's rate limit doesn't block another
+const providerRateLimitState = new Map();
 
 /**
  * Checks if a provider is rate limited based on its RPM limit.
  * @param {Object} provider - Provider with id and rateLimitRpm
+ * @param {string} tenantId - Tenant ID for isolation
  * @returns {Promise<{allowed: boolean, reason?: string}>}
  */
-async function checkProviderRateLimit(provider) {
+async function checkProviderRateLimit(provider, tenantId) {
   const now = Date.now();
   const windowMs = 60 * 1000; // 1 minute window
   const limit = provider.rateLimitRpm || 60;
 
-  const state = providerRateLimitState.get(provider.id) || { count: 0, windowStart: now };
+  // Use composite key for tenant isolation
+  const key = `${tenantId}:${provider.id}`;
+  const state = providerRateLimitState.get(key) || { count: 0, windowStart: now };
 
   // Reset window if expired
   if (now - state.windowStart >= windowMs) {
@@ -70,7 +74,7 @@ async function checkProviderRateLimit(provider) {
   }
 
   state.count++;
-  providerRateLimitState.set(provider.id, state);
+  providerRateLimitState.set(key, state);
   return { allowed: true };
 }
 
@@ -149,7 +153,7 @@ export async function chatHandler(req, res) {
   let aiResult = await registry.generateReplyWithProviders({
     tenantId,
     args: aiArgs,
-    checkRateLimit: checkProviderRateLimit,
+    checkRateLimit: (provider) => checkProviderRateLimit(provider, tenantId),
   });
 
   // Fall back to default adapter if no configured providers or all failed

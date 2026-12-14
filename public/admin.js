@@ -1923,7 +1923,7 @@ async function submitAIProviderForm() {
     el.aiProviderModel.focus();
     return false;
   }
-  // For create, apiKey is required. For edit, if masked (********), we send the mask to preserve key.
+  // For create, apiKey is required. For edit, if masked (********), we omit apiKey to preserve the stored key.
   const creating = !editingId;
   if (creating && !apiKey) {
     setAIProvidersStatus("مفتاح API مطلوب", "error");
@@ -1957,7 +1957,11 @@ async function submitAIProviderForm() {
       payload.name = name;
       payload.baseUrl = baseUrl;
     }
-    payload.apiKey = apiKey === "********" && !creating ? "********" : apiKey;
+    // Only include apiKey on create or when explicitly providing a new key (not masked)
+    if (creating || (apiKey !== "********")) {
+      payload.apiKey = apiKey;
+    }
+    // For masked edit, apiKey is omitted entirely - the API treats undefined as preserve-key
     if (creating) {
       response = await fetch("/api/ai-providers", {
         method: "POST",
