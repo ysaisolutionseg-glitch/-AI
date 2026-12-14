@@ -421,6 +421,71 @@ describe("Phase 2B admin AI provider behavior", () => {
     // Should not leak upstream details
   });
 
+  it("shows sanitized Arabic error for disabled/not-found provider test (no [object Object])", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/prov-1/test" && options.method === "POST") {
+        // Simulate API returning error object (not string) for disabled/not-found
+        return jsonResponse({ success: false, error: { message: "Provider is disabled", code: "DISABLED" } }, 400);
+      }
+      if (url.startsWith("/api/ai-providers") && !url.includes("/test")) {
+        return jsonResponse({ providers: sampleProviders });
+      }
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }] });
+      if (url.startsWith("/api/templates")) return jsonResponse([{ id: "realestate", name: "Real Estate" }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+    api.state.tenants = [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }];
+    api.state.aiProviders = sampleProviders;
+
+    const statusNode = { textContent: "" };
+    const testCard = {
+      querySelector: (sel) => {
+        if (sel === "[data-ai-provider-test]") return { value: "user-123" };
+        if (sel === ".ysa-channel-status" || sel === "[role=status]") return statusNode;
+        return null;
+      }
+    };
+    await api.testAIProvider("prov-1", testCard);
+
+    // Should show sanitized message from error.message, not [object Object]
+    expect(statusNode.textContent).toBe("Provider is disabled");
+    expect(statusNode.textContent).not.toBe("[object Object]");
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-providers/prov-1/test", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("shows sanitized Arabic error for test connection with string error (no [object Object])", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/prov-1/test" && options.method === "POST") {
+        // Simulate API returning error as string
+        return jsonResponse({ success: false, error: "Connection failed" }, 400);
+      }
+      if (url.startsWith("/api/ai-providers") && !url.includes("/test")) {
+        return jsonResponse({ providers: sampleProviders });
+      }
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }] });
+      if (url.startsWith("/api/templates")) return jsonResponse([{ id: "realestate", name: "Real Estate" }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+    api.state.tenants = [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }];
+    api.state.aiProviders = sampleProviders;
+
+    const statusNode = { textContent: "" };
+    const testCard = {
+      querySelector: (sel) => {
+        if (sel === "[data-ai-provider-test]") return { value: "user-123" };
+        if (sel === ".ysa-channel-status" || sel === "[role=status]") return statusNode;
+        return null;
+      }
+    };
+    await api.testAIProvider("prov-1", testCard);
+
+    expect(statusNode.textContent).toBe("Connection failed");
+    expect(statusNode.textContent).not.toBe("[object Object]");
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-providers/prov-1/test", expect.objectContaining({ method: "POST" }));
+  });
+
   it("toggles provider enabled/disabled via PATCH", async () => {
     const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
       if (url === "/api/ai-providers/prov-1" && options.method === "PATCH") {

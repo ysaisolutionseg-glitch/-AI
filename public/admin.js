@@ -2020,7 +2020,10 @@ async function testAIProvider(providerId, card) {
       if (statusNode) statusNode.textContent = `نجاح (${body.latencyMs}ms) ✅`;
       else setAIProvidersStatus(`اختبار ناجح (${body.latencyMs}ms) ✅`);
     } else {
-      const msg = body.error || "فشل الاتصال";
+      const rawError = body.error;
+      const msg = typeof rawError === "string"
+        ? rawError
+        : (rawError?.message || "فشل الاتصال");
       if (statusNode) statusNode.textContent = msg;
       else setAIProvidersStatus(msg, "error");
     }
