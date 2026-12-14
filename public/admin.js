@@ -19,6 +19,8 @@ const state = {
   knowledgeFiles: [],
   knowledgePendingFile: null,
   aiUsage: null,
+  aiProviders: [],
+  editingAIProviderId: "",
 };
 
 const TEMPLATE_LABELS = {
@@ -150,6 +152,20 @@ const el = {
   aiProvidersBody: document.getElementById("ysa-ai-providers-body"),
   aiAlerts: document.getElementById("ysa-ai-alerts"),
   aiUsageStatus: document.getElementById("ysa-ai-usage-status"),
+  aiProviderForm: document.getElementById("ysa-ai-provider-form"),
+  aiProviderName: document.getElementById("ysa-ai-provider-name"),
+  aiProviderBaseUrl: document.getElementById("ysa-ai-provider-base-url"),
+  aiProviderApiKey: document.getElementById("ysa-ai-provider-api-key"),
+  aiProviderModel: document.getElementById("ysa-ai-provider-model"),
+  aiProviderEnabled: document.getElementById("ysa-ai-provider-enabled"),
+  aiProviderPriority: document.getElementById("ysa-ai-provider-priority"),
+  aiProviderRateLimitRpm: document.getElementById("ysa-ai-provider-rate-limit-rpm"),
+  aiProviderRateLimitTpm: document.getElementById("ysa-ai-provider-rate-limit-tpm"),
+  aiProviderMonthlyBudget: document.getElementById("ysa-ai-provider-monthly-budget"),
+  aiProviderSubmit: document.getElementById("ysa-ai-provider-submit"),
+  aiProviderReset: document.getElementById("ysa-ai-provider-reset"),
+  aiProvidersList: document.getElementById("ysa-ai-providers-list"),
+  aiProvidersStatus: document.getElementById("ysa-ai-providers-status"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -607,6 +623,7 @@ el.tenantSelect.addEventListener("change", () => {
   loadChannels();
   loadKnowledge();
   loadAIUsage();
+  loadAIProviders();
 });
 el.saveSettings.addEventListener("click", saveSettings);
 
@@ -1755,6 +1772,302 @@ el.knowledgeFile?.addEventListener("change", () => {
   setKnowledgeStatus("");
 });
 
+// ---------- AI Provider Management ----------
+const AI_PROVIDER_LABELS = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  groq: "Groq",
+  google: "Google (Gemini)",
+  custom: "مخصص",
+};
+
+function setAIProvidersStatus(text, tone) {
+  if (!el.aiProvidersStatus) return;
+  el.aiProvidersStatus.textContent = text || "";
+  if (tone) el.aiProvidersStatus.dataset.tone = tone;
+  else delete el.aiProvidersStatus.dataset.tone;
+}
+
+function formatBudget(value) {
+  const num = Number(value);
+  if (Number.isNaN(num) || num === 0) return "—";
+  return `${num.toLocaleString()} $`;
+}
+
+function renderAIProviders() {
+  if (!el.aiProvidersList) return;
+  if (!state.aiProviders.length) {
+    el.aiProvidersList.innerHTML = '<tr><td colspan="10" class="ysa-knowledge-empty">لا يوجد مزودون مضافون بعد.</td></tr>';
+    return;
+  }
+  el.aiProvidersList.innerHTML = state.aiProviders
+    .map((provider) => {
+      const label = AI_PROVIDER_LABELS[provider.name] || provider.name;
+      const statusLabel = provider.enabled ? "مفعّل" : "معطّل";
+      const statusClass = provider.enabled ? "ysa-badge-cold" : "ysa-badge-unqualified";
+      return `<tr data-provider-id="${escapeHtml(provider.id)}">
+        <td>${escapeHtml(label)}</td>
+        <td dir="ltr">${escapeHtml(provider.base_url || "—")}</td>
+        <td dir="ltr">${escapeHtml(provider.model || "—")}</td>
+        <td dir="ltr"><code>********</code></td>
+        <td><span class="ysa-badge ${statusClass}">${escapeHtml(statusLabel)}</span></td>
+        <td>${escapeHtml(String(provider.priority ?? "—"))}</td>
+        <td>${escapeHtml(String(provider.rate_limit_rpm ?? "—"))}</td>
+        <td>${escapeHtml(String(provider.rate_limit_tpm ?? "—"))}</td>
+        <td>${escapeHtml(formatBudget(provider.monthly_budget_usd))}</td>
+        <td>
+          <div class="ysa-actions">
+            <button type="button" class="ysa-action-btn" data-ai-provider-edit="${escapeHtml(provider.id)}">تعديل</button>
+            <button type="button" class="ysa-action-btn" data-ai-provider-test="${escapeHtml(provider.id)}">اختبار</button>
+            <button type="button" class="ysa-action-btn${provider.enabled ? " ysa-action-btn-danger" : ""}" data-ai-provider-toggle="${escapeHtml(provider.id)}" data-next-status="${provider.enabled ? "false" : "true"}">${provider.enabled ? "تعطيل" : "تفعيل"}</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  el.aiProvidersList.querySelectorAll("[data-ai-provider-edit]").forEach((button) => {
+    button.addEventListener("click", () => editAIProvider(button.dataset.aiProviderEdit));
+  });
+  el.aiProvidersList.querySelectorAll("[data-ai-provider-test]").forEach((button) => {
+    button.addEventListener("click", () => testAIProvider(button.dataset.aiProviderTest, button.closest("tr")));
+  });
+  el.aiProvidersList.querySelectorAll("[data-ai-provider-toggle]").forEach((button) => {
+    button.addEventListener("click", () => setAIProviderStatus(button.dataset.aiProviderToggle, button.dataset.nextStatus === "true"));
+  });
+}
+
+async function loadAIProviders() {
+  if (!el.aiProvidersList) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  setAIProvidersStatus("جارٍ التحميل…");
+  try {
+    const res = await fetch(
+      `/api/ai-providers?tenantId=${encodeURIComponent(tenantId)}`,
+      { credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("ai-providers");
+    const body = await res.json();
+    state.aiProviders = Array.isArray(body.providers) ? body.providers : [];
+    renderAIProviders();
+    setAIProvidersStatus("");
+  } catch {
+    setAIProvidersStatus("تعذّر تحميل المزودين — حاول مرة أخرى", "error");
+  }
+}
+
+function resetAIProviderForm() {
+  state.editingAIProviderId = "";
+  if (el.aiProviderForm) el.aiProviderForm.reset?.();
+  el.aiProviderName.value = "";
+  el.aiProviderBaseUrl.value = "";
+  el.aiProviderApiKey.value = "";
+  el.aiProviderModel.value = "";
+  el.aiProviderEnabled.value = "true";
+  el.aiProviderPriority.value = "100";
+  el.aiProviderRateLimitRpm.value = "60";
+  el.aiProviderRateLimitTpm.value = "100000";
+  el.aiProviderMonthlyBudget.value = "0";
+  el.aiProviderSubmit.textContent = "إنشاء مزود";
+  setAIProvidersStatus("");
+}
+
+function editAIProvider(providerId) {
+  const provider = state.aiProviders.find((p) => p.id === providerId);
+  if (!provider) return;
+  state.editingAIProviderId = providerId;
+  setAIProvidersStatus("");
+  el.aiProviderName.value = provider.name;
+  el.aiProviderBaseUrl.value = provider.base_url || "";
+  el.aiProviderApiKey.value = "********"; // masked
+  el.aiProviderModel.value = provider.model || "";
+  el.aiProviderEnabled.value = provider.enabled ? "true" : "false";
+  el.aiProviderPriority.value = String(provider.priority ?? 100);
+  el.aiProviderRateLimitRpm.value = String(provider.rate_limit_rpm ?? 60);
+  el.aiProviderRateLimitTpm.value = String(provider.rate_limit_tpm ?? 100000);
+  el.aiProviderMonthlyBudget.value = String(provider.monthly_budget_usd ?? 0);
+  el.aiProviderSubmit.textContent = "حفظ التعديلات";
+  el.aiProviderForm.scrollIntoView?.({ block: "nearest" });
+}
+
+async function submitAIProviderForm() {
+  if (el.aiProviderSubmit.disabled) return false;
+  const editingId = state.editingAIProviderId;
+  const name = el.aiProviderName.value.trim();
+  const baseUrl = el.aiProviderBaseUrl.value.trim();
+  const apiKey = el.aiProviderApiKey.value;
+  const model = el.aiProviderModel.value.trim();
+  const enabled = el.aiProviderEnabled.value === "true";
+  const priority = Number(el.aiProviderPriority.value) || 100;
+  const rateLimitRpm = Number(el.aiProviderRateLimitRpm.value) || 60;
+  const rateLimitTpm = Number(el.aiProviderRateLimitTpm.value) || 100000;
+  const monthlyBudgetUsd = Number(el.aiProviderMonthlyBudget.value) || 0;
+
+  if (!name) {
+    setAIProvidersStatus("اسم المزود مطلوب", "error");
+    el.aiProviderName.focus();
+    return false;
+  }
+  if (!baseUrl) {
+    setAIProvidersStatus("الرابط الأساسي مطلوب", "error");
+    el.aiProviderBaseUrl.focus();
+    return false;
+  }
+  if (!model) {
+    setAIProvidersStatus("النموذج مطلوب", "error");
+    el.aiProviderModel.focus();
+    return false;
+  }
+  // For create, apiKey is required. For edit, if masked (********), we send the mask to preserve key.
+  const creating = !editingId;
+  if (creating && !apiKey) {
+    setAIProvidersStatus("مفتاح API مطلوب", "error");
+    el.aiProviderApiKey.focus();
+    return false;
+  }
+
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) {
+    setAIProvidersStatus("اختر عميلاً أولاً", "error");
+    return false;
+  }
+
+  el.aiProviderSubmit.disabled = true;
+  el.aiProviderSubmit.textContent = "جارٍ الحفظ…";
+  setAIProvidersStatus("جارٍ الحفظ…");
+
+  try {
+    let response;
+    const payload = {
+      tenantId,
+      model,
+      enabled,
+      priority,
+      rateLimitRpm,
+      rateLimitTpm,
+      monthlyBudgetUsd,
+    };
+    // Only include name and baseUrl on create
+    if (creating) {
+      payload.name = name;
+      payload.baseUrl = baseUrl;
+    }
+    payload.apiKey = apiKey === "********" && !creating ? "********" : apiKey;
+    if (creating) {
+      response = await fetch("/api/ai-providers", {
+        method: "POST",
+        credentials: "include",
+        headers: authHeaders,
+        body: JSON.stringify(payload),
+      });
+    } else {
+      response = await fetch(`/api/ai-providers/${encodeURIComponent(editingId)}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: authHeaders,
+        body: JSON.stringify(payload),
+      });
+    }
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!response.ok) {
+      let msg = body?.error?.message || (creating ? "تعذّر إنشاء المزود" : "تعذّر تحديث المزود");
+      // Translate common error messages
+      if (msg.includes("already exists") || msg.includes("duplicate")) {
+        msg = "المزود موجود بالفعل";
+      }
+      setAIProvidersStatus(msg, "error");
+      return false;
+    }
+    await loadAIProviders();
+    resetAIProviderForm();
+    setAIProvidersStatus(creating ? "تم إنشاء المزود ✅" : "تم حفظ التعديلات ✅");
+    return true;
+  } catch {
+    setAIProvidersStatus("تعذّر الحفظ — حاول مرة أخرى", "error");
+    return false;
+  } finally {
+    el.aiProviderSubmit.disabled = false;
+    el.aiProviderSubmit.textContent = state.editingAIProviderId ? "حفظ التعديلات" : "إنشاء مزود";
+  }
+}
+
+async function testAIProvider(providerId, card) {
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  const statusNode = card?.querySelector(".ysa-channel-status") || card?.querySelector("[role=status]") || null;
+  if (statusNode) statusNode.textContent = "جارٍ الاختبار…";
+  try {
+    const res = await fetch(`/api/ai-providers/${encodeURIComponent(providerId)}/test`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (res.ok && body.success) {
+      if (statusNode) statusNode.textContent = `نجاح (${body.latencyMs}ms) ✅`;
+      else setAIProvidersStatus(`اختبار ناجح (${body.latencyMs}ms) ✅`);
+    } else {
+      const msg = body.error || "فشل الاتصال";
+      if (statusNode) statusNode.textContent = msg;
+      else setAIProvidersStatus(msg, "error");
+    }
+  } catch {
+    if (statusNode) statusNode.textContent = "تعذّر الاختبار";
+    else setAIProvidersStatus("تعذّر الاختبار — حاول مرة أخرى", "error");
+  }
+}
+
+async function setAIProviderStatus(providerId, enabled) {
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  setAIProvidersStatus(enabled ? "جارٍ تفعيل المزود…" : "جارٍ تعطيل المزود…");
+  try {
+    const res = await fetch(`/api/ai-providers/${encodeURIComponent(providerId)}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ enabled }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setAIProvidersStatus(body?.error?.message || "تعذّر تحديث حالة المزود", "error");
+      return false;
+    }
+    await loadAIProviders();
+    setAIProvidersStatus(enabled ? "تم تفعيل المزود ✅" : "تم تعطيل المزود ✅");
+    return true;
+  } catch {
+    setAIProvidersStatus("تعذّر تحديث حالة المزود — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+// ---------- AI Provider event listeners ----------
+el.aiProviderForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitAIProviderForm();
+});
+el.aiProviderReset?.addEventListener("click", () => {
+  resetAIProviderForm();
+});
+
 // ---------- init ----------
 el.logout.addEventListener("click", async () => {
   await fetch("/api/admin/logout", { method: "POST", credentials: "include", headers: authHeaders });
@@ -1764,5 +2077,5 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders()]);
 }

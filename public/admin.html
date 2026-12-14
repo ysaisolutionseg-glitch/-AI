@@ -393,6 +393,88 @@
         <div class="ysa-ai-alerts" id="ysa-ai-alerts"></div>
       </section>
 
+      <section class="ysa-panel" id="ysa-ai-providers-section">
+        <div class="ysa-panel-head">
+          <h2>إدارة مزودي الذكاء الاصطناعي</h2>
+          <span id="ysa-ai-providers-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
+        </div>
+        <form id="ysa-ai-provider-form">
+          <h3 class="ysa-client-form-title">بيانات المزود</h3>
+          <div class="ysa-settings-grid">
+            <label class="ysa-field">
+              <span>اسم المزود</span>
+              <select id="ysa-ai-provider-name" class="ysa-select" required>
+                <option value="">اختر المزود</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="groq">Groq</option>
+                <option value="google">Google (Gemini)</option>
+                <option value="custom">مخصص</option>
+              </select>
+            </label>
+            <label class="ysa-field">
+              <span>الرابط الأساسي (Base URL)</span>
+              <input id="ysa-ai-provider-base-url" class="ysa-input" type="url" dir="ltr" inputmode="url" placeholder="https://api.openai.com" required />
+            </label>
+            <label class="ysa-field">
+              <span>مفتاح API</span>
+              <input id="ysa-ai-provider-api-key" class="ysa-input" type="password" autocomplete="off" dir="ltr" placeholder="sk-••••••••" required />
+            </label>
+            <label class="ysa-field">
+              <span>النموذج (Model)</span>
+              <input id="ysa-ai-provider-model" class="ysa-input" type="text" maxlength="60" dir="ltr" placeholder="gpt-4o-mini" required />
+            </label>
+            <label class="ysa-field">
+              <span>مفعّل</span>
+              <select id="ysa-ai-provider-enabled" class="ysa-select">
+                <option value="true" selected>نعم</option>
+                <option value="false">لا</option>
+              </select>
+            </label>
+            <label class="ysa-field">
+              <span>الأولوية (الأقل = أعلى أولوية)</span>
+              <input id="ysa-ai-provider-priority" class="ysa-input" type="number" min="0" max="1000" value="100" required />
+            </label>
+            <label class="ysa-field">
+              <span>حد الطلبات/دقيقة (RPM)</span>
+              <input id="ysa-ai-provider-rate-limit-rpm" class="ysa-input" type="number" min="1" max="10000" value="60" required />
+            </label>
+            <label class="ysa-field">
+              <span>حد التوكنز/دقيقة (TPM)</span>
+              <input id="ysa-ai-provider-rate-limit-tpm" class="ysa-input" type="number" min="1" max="500000" value="100000" required />
+            </label>
+            <label class="ysa-field">
+              <span>الميزانية الشهرية (دولار)</span>
+              <input id="ysa-ai-provider-monthly-budget" class="ysa-input" type="number" min="0" step="0.01" value="0" required />
+            </label>
+          </div>
+          <div class="ysa-client-form-actions">
+            <button type="submit" id="ysa-ai-provider-submit" class="ysa-btn">إنشاء مزود</button>
+            <button type="button" id="ysa-ai-provider-reset" class="ysa-action-btn">مزود جديد</button>
+          </div>
+        </form>
+        <h3 class="ysa-client-form-title" style="margin-top: 18px;">المزودون الحاليون</h3>
+        <div class="ysa-table-wrap">
+          <table class="ysa-table">
+            <thead>
+              <tr>
+                <th>الاسم</th>
+                <th>الرابط الأساسي</th>
+                <th>النموذج</th>
+                <th>مفتاح API</th>
+                <th>الحالة</th>
+                <th>الأولوية</th>
+                <th>RPM</th>
+                <th>TPM</th>
+                <th>الميزانية</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="ysa-ai-providers-list"></tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="ysa-panel">
         <div class="ysa-filters">
           <div class="ysa-filters-row">
