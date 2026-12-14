@@ -378,3 +378,31 @@ npm test
 ```
 
 Observed results: focused **7 files / 58 tests passed**; full suite **80 files passed, 1 skipped; 816 tests passed, 8 skipped**.
+
+---
+
+## 23. AI Provider Management (Phase 2B)
+
+Open `/admin` (deployed) or `/admin.html` (local), sign in, and use **إدارة مزودي الذكاء الاصطناعي**. The admin-only API is `GET/POST /api/ai-providers`, `PATCH/DELETE /api/ai-providers/:id`, and `POST /api/ai-providers/:id/test`.
+
+Before adding a provider, set `AI_PROVIDER_ENCRYPTION_KEY` to a 32-byte key encoded as 64 hex characters (for example, generate one with `openssl rand -hex 32`). Keep it in the deployment secret store or local `.env`, never commit it, and keep it stable; a missing or invalid value fails closed for provider-key encryption/decryption.
+
+Safe flow:
+
+1. Add an OpenAI-compatible provider with a public HTTPS base URL, model, API key, priority, and limits. The selected client creates a tenant provider; a global provider uses `tenantId: ""` through the API.
+2. Run the connection test before relying on it. The result contains only success/latency or a generic failure—not the upstream body or status.
+3. Edit through `PATCH /api/ai-providers/:id`. Omit `apiKey` or keep the `********` mask to preserve the encrypted key; supply a new non-empty value only to rotate it.
+4. Disable or delete providers that are no longer used.
+
+Enabled tenant providers are tried first in ascending priority order, then enabled global providers; the first success wins and a failed provider advances to the next. If no managed provider can be used (none configured, no usable/decryptable key, all failed, or rate-limited), the existing adapter handles the request. With `LLM_PROVIDER`/`AI_PROVIDER` unset or `mock`, that is the local mock/rule-based flow. Admin API calls use the admin leads rate limit; a provider's RPM limit is checked before a managed call. TPM and monthly-budget values are currently stored/displayed but are not enforced.
+
+Provider API keys are encrypted at rest with AES-256-GCM and are never returned or redisplayed by the API/UI. Do not put plaintext provider keys in browser source, logs, tests, or docs. Provider failures are sanitized so upstream response bodies and error details are not exposed.
+
+Verification:
+
+```bash
+npx vitest run tests/ai-provider-secrets.test.js tests/ai-provider-registry.test.js tests/ai-providers-api.test.js tests/ai-provider-chat.test.js tests/ai-chat-handler-fallback.test.js tests/admin-ai-providers.test.js
+npm test
+```
+
+Observed on 2026-12-14: focused **6 files / 104 tests passed**; full suite **86 files passed, 1 skipped; 921 tests passed, 8 skipped**.
