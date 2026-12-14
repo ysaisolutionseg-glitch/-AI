@@ -366,15 +366,15 @@ Key rules:
 
 ---
 
-## 22. YS Aqar Public Homepage
+## 22. YS Dalil public platform
 
-The public `/` rebrand is scoped to `public/index.html`, `public/css/home.css`, and the YS Aqar SVGs in `public/assets/`. The nine organic `--aqar-*` tokens and all page-local styles live in `home.css`; global `public/css/brand-tokens.css` and the existing admin/widget assets remain unchanged. The homepage uses `logo-ys-aqar.svg`, `logo-ys-aqar-on-moss.svg`, and `favicon-ys-aqar.svg`.
+`/` is the independent YS Dalil platform page (`public/index.html`, `public/css/platform.css`, and `logo-ys-dalil*` / `favicon-ys-dalil.svg` assets). `/aqar/` is its real-estate product page (`public/aqar/index.html`, `public/css/home.css`, `chat-widget.*`, and the YS Aqar SVGs). Both share `public/css/brand-tokens.css`, `public/css/lead-form.css`, and `public/lead-form.js`; the form builds a WhatsApp URL on the device and makes no backend request.
 
-Run the focused checks and full suite:
+Local acceptance used `PORT=3100 npm run dev` and Playwright at both routes in 1280px and 390px viewports. RTL, visible CTAs, no horizontal overflow, all 12 header-fragment navigations, visible keyboard focus, chat stacking, and zero console errors passed. Four Arabic form submissions opened the expected `https://wa.me/201000703581` URL with the correct decoded message and zero post-submit network requests; `window.open` was intercepted, so no message was sent. Screenshots are in `.superpowers/sdd/2026-12-13-ys-dalil-phase-2a/browser-evidence/`.
 
 ```bash
-npx vitest run tests/homepage.test.js tests/homepage-css.test.js tests/homepage-assets.test.js
+npx vitest run tests/platform.test.js tests/platform-css.test.js tests/platform-assets.test.js tests/homepage.test.js tests/homepage-css.test.js tests/homepage-assets.test.js tests/lead-form.test.js
 npm test
 ```
 
-For browser verification, run `npm run dev` and open `http://localhost:3000/`. Check desktop and mobile RTL layouts, keyboard focus, both mailto CTAs, the labeled sample-chat action, horizontal overflow, console errors, and Lighthouse before release.
+Observed results: focused **7 files / 58 tests passed**; full suite **80 files passed, 1 skipped; 816 tests passed, 8 skipped**.

@@ -69,6 +69,13 @@ describe("professional WhatsApp lead form", () => {
     ].join("\n"));
   });
 
+  it("does not duplicate a company prefix supplied by the subscriber", () => {
+    const { api } = loadModule();
+    const url = api.buildWhatsAppUrl({ vertical: "العقارات", name: "أحمد", company: "شركة النيل العقارية", inquiries: "50" });
+    const message = new URL(url).searchParams.get("text");
+    expect(message.split("\n")[0]).toBe("أهلًا YS Dalil، أنا أحمد من شركة النيل العقارية.");
+  });
+
   it("uses a clear fallback when monthly inquiries are not supplied", () => {
     const { api } = loadModule();
     const url = api.buildWhatsAppUrl({ vertical: "العقارات", name: "أحمد", company: "النيل", inquiries: "" });

@@ -13,9 +13,10 @@
     var vertical = clean(values.vertical) || "غير محدد";
     var name = clean(values.name) || "غير محدد";
     var company = clean(values.company) || "غير محدد";
+    var companyLabel = /^شركة(?:\s|$)/.test(company) ? company : "شركة " + company;
     var inquiries = clean(values.inquiries) || "غير محدد";
     var message = [
-      "أهلًا YS Dalil، أنا " + name + " من شركة " + company + ".",
+      "أهلًا YS Dalil، أنا " + name + " من " + companyLabel + ".",
       "عايز أطلب Demo في مجال " + vertical + ".",
       "عدد الاستفسارات الشهرية تقريبًا: " + inquiries + ".",
       "ممكن نحدد موعد مناسب؟",
