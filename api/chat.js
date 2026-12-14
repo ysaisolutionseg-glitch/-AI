@@ -1,6 +1,9 @@
 // Phase 2 real AI chat endpoint handler.
 
 import { createAiAdapter } from "../lib/ai/index.js";
+import { createProviderRegistry } from "../lib/ai/provider-registry.js";
+import { query } from "../lib/database.js";
+import { validateBaseUrl } from "./ai-providers.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
 import { getTenantConfig } from "../lib/tenant.js";
@@ -13,6 +16,63 @@ import {
 } from "../lib/knowledge/answer.js";
 import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
 import { logError } from "../lib/monitoring.js";
+
+// Provider registry instance (lazy-initialized)
+let providerRegistry = null;
+let providerRegistryError = null;
+function getProviderRegistry() {
+  if (providerRegistry) return providerRegistry;
+  if (providerRegistryError) {
+    // Return a mock registry that returns empty chains
+    return {
+      generateReplyWithProviders: async () => null,
+    };
+  }
+  try {
+    providerRegistry = createProviderRegistry({
+      query,
+      validateBaseUrl,
+      fetchImpl: (...args) => globalThis.fetch(...args),
+    });
+  } catch (err) {
+    // Database not configured or other error - use mock registry
+    providerRegistryError = err;
+    providerRegistry = {
+      generateReplyWithProviders: async () => null,
+    };
+  }
+  return providerRegistry;
+}
+
+// Simple in-memory rate limit tracker for provider RPM limits
+const providerRateLimitState = new Map(); // key: providerId -> { count, windowStart }
+
+/**
+ * Checks if a provider is rate limited based on its RPM limit.
+ * @param {Object} provider - Provider with id and rateLimitRpm
+ * @returns {Promise<{allowed: boolean, reason?: string}>}
+ */
+async function checkProviderRateLimit(provider) {
+  const now = Date.now();
+  const windowMs = 60 * 1000; // 1 minute window
+  const limit = provider.rateLimitRpm || 60;
+
+  const state = providerRateLimitState.get(provider.id) || { count: 0, windowStart: now };
+
+  // Reset window if expired
+  if (now - state.windowStart >= windowMs) {
+    state.count = 0;
+    state.windowStart = now;
+  }
+
+  if (state.count >= limit) {
+    return { allowed: false, reason: "rate_limit_exceeded" };
+  }
+
+  state.count++;
+  providerRateLimitState.set(provider.id, state);
+  return { allowed: true };
+}
 
 /**
  * Chat handler — prompt guard, knowledge grounding, AI adapter, qualification.
@@ -75,17 +135,38 @@ export async function chatHandler(req, res) {
     logError(error);
   }
 
-  const adapter = createAiAdapter();
-  const aiResult = await adapter.generateReply({
+  // Try configured providers first (tenant-specific, then global)
+  const registry = getProviderRegistry();
+  const aiArgs = {
     message,
     quickReply,
     state,
     systemPrompt: buildSystemPrompt(template),
-    tenantConfig,
-    template,
     tools,
     executeTool,
+  };
+
+  let aiResult = await registry.generateReplyWithProviders({
+    tenantId,
+    args: aiArgs,
+    checkRateLimit: checkProviderRateLimit,
   });
+
+  // Fall back to default adapter if no configured providers or all failed
+  if (!aiResult) {
+    const adapter = createAiAdapter();
+    aiResult = await adapter.generateReply({
+      message,
+      quickReply,
+      state,
+      systemPrompt: buildSystemPrompt(template),
+      tenantConfig,
+      template,
+      tools,
+      executeTool,
+    });
+  }
+
   return res.json({
     reply: aiResult.reply,
     quickReplies: aiResult.quickReplies ?? null,
