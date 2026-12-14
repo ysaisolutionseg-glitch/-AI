@@ -351,7 +351,7 @@
                 addMessage("bot", ERROR_TEXT, null);
               }
               if (saved) {
-                addMessage("bot", "تم حفظ بياناتك ✅ هيتواصل معاك فريق المبيعات قريباً.", null);
+                addMessage("bot", "تم حفظ بياناتك — هيتواصل معاك فريق المبيعات قريباً.", null);
               }
               setInputEnabled(true);
               focusInput();
