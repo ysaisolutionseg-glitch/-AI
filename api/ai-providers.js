@@ -131,7 +131,7 @@ export async function updateProviderHandler(req, res) {
   if (body.baseUrl !== undefined) updates.baseUrl = String(body.baseUrl);
   if (body.model !== undefined) updates.model = String(body.model);
   const rawKey = body.apiKey;
-  if (rawKey !== undefined && rawKey !== "" && String(rawKey) !== API_KEY_MASK) {
+  if (rawKey !== undefined && rawKey !== null && rawKey !== "" && String(rawKey) !== API_KEY_MASK) {
     updates.apiKey = String(rawKey);
   }
   try {

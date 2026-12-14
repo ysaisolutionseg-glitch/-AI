@@ -342,6 +342,18 @@ describe("PATCH /api/ai-providers/:id — masked edit preserving the key", () =>
     const row = stored.find((r) => r.id === "prov-seed-1");
     expect(decryptSecret(row.api_key_encrypted)).toBe(newKey);
   });
+
+  it("PATCH with apiKey null preserves the stored key", async () => {
+    seedProvider();
+    const { response, json } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { enabled: false, apiKey: null },
+    });
+    expect(response.status).toBe(200);
+    expect(json.provider.enabled).toBe(false);
+    const row = stored.find((r) => r.id === "prov-seed-1");
+    expect(decryptSecret(row.api_key_encrypted)).toBe(MASK_KEY);
+  });
 });
 
 describe("enable/disable", () => {
@@ -392,7 +404,27 @@ describe("POST /api/ai-providers/:id/test — sanitized connection tests", () =>
     const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
     expect(response.status).toBe(200);
     expect(json.success).toBe(false);
-    expect(json.error).toBeDefined();
+    expect(json.error).toBe("Connection failed");
+    expect(json.error).not.toContain("401");
+    expect(json.error).not.toContain("Unauthorized");
+    expect(json.error).not.toContain("statusText");
+    expect(json.apiKey).toBeUndefined();
+  });
+
+  it("upstream 401 does not leak status, statusText, or body in the result", async () => {
+    seedProvider();
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(new Response('{"error":"invalid api key"}', { status: 401, statusText: "Unauthorized" }));
+
+    const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(json.success).toBe(false);
+    expect(json.error).toBe("Connection failed");
+    expect(json.error).not.toContain("401");
+    expect(json.error).not.toContain("Unauthorized");
+    expect(json.error).not.toContain("invalid api key");
+    expect(JSON.stringify(json)).not.toContain("401");
+    expect(JSON.stringify(json)).not.toContain("Unauthorized");
+    expect(JSON.stringify(json)).not.toContain("invalid api key");
     expect(json.apiKey).toBeUndefined();
   });
 

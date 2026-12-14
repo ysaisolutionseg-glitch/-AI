@@ -492,8 +492,12 @@ describe("provider-registry", () => {
       expect(result).toMatchObject({
         success: false,
         providerId: "prov-1",
-        error: expect.stringContaining("401"),
+        error: "Connection failed",
       });
+      // Regression: upstream status/statusText must not leak.
+      expect(result.error).not.toContain("401");
+      expect(result.error).not.toContain("Unauthorized");
+      expect(result.error).not.toContain("statusText");
     });
 
     it("returns failure for network error with sanitized message", async () => {
