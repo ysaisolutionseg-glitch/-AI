@@ -73,24 +73,34 @@ Server: `http://localhost:3000` — health: `GET /health` — ping: `GET /ping`.
 
 ## 6. Environment Variables
 
-| Variable | Description |
-|---|---|
-| `PORT` | Server port (default 3000) |
-| `NODE_ENV` | development / production / test |
-| `APP_URL` | Public app URL |
-| `ADMIN_PASSWORD` | Admin login password (required in production) |
-| `ADMIN_SESSION_SECRET` | HMAC session secret (required in production) |
-| `DATABASE_URL` | Neon PostgreSQL pooled connection string (`postgresql://user:pass@host/dbname`) |
-| `LLM_PROVIDER` / `AI_PROVIDER` | `mock` or `openai` |
-| `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | OpenAI-compatible config |
-| `CHAT_RATE_LIMIT_MAX` / `CHAT_RATE_LIMIT_WINDOW_MS` | Chat rate limit (default 30 / 1h) |
-| `LEAD_RATE_LIMIT_MAX` / `LEAD_RATE_LIMIT_WINDOW_MS` | Lead rate limit (default 5 / 1h) |
-| `LEADS_RATE_LIMIT_MAX` / `LEADS_RATE_LIMIT_WINDOW_MS` | Admin leads rate limit (default 60 / min) |
-| `ADMIN_LOGIN_RATE_LIMIT_MAX` / `ADMIN_LOGIN_RATE_LIMIT_WINDOW_MS` | Admin login rate limit (default 5 / min) |
-| `ALLOWED_ORIGINS` | Extra CORS origins (comma-separated) |
-| `BRAND_NAME` | Display name used for dynamic branding (emails/reports) |
-| `BRAND_TAGLINE_AR` | Arabic tagline used for dynamic branding |
-| `BRAND_TAGLINE_EN` | English tagline used for dynamic branding |
+| Variable | Description | Required in Production |
+|---|---|---|
+| `PORT` | Server port (default 3000) | No |
+| `NODE_ENV` | development / production / test | Yes (`production`) |
+| `APP_URL` | Public app URL | Yes |
+| `ADMIN_PASSWORD` | Admin login password | **Yes** |
+| `ADMIN_SESSION_SECRET` | HMAC session secret | **Yes** |
+| `DATABASE_URL` | Neon PostgreSQL pooled connection string (`postgresql://user:pass@host/dbname?sslmode=verify-full`) | **Yes** |
+| `RATE_LIMIT_REDIS_URL` | Upstash Redis REST HTTPS URL for distributed rate limiting | **Yes** |
+| `RATE_LIMIT_REDIS_TOKEN` | Upstash Redis REST token (never logged) | **Yes** |
+| `AI_PROVIDER_ENCRYPTION_KEY` | 32-byte hex key (64 chars) for AES-256-GCM encryption of provider API keys | **Yes** (if using managed AI providers) |
+| `LLM_PROVIDER` / `AI_PROVIDER` | `mock` or `openai` | No (defaults to `mock`) |
+| `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | OpenAI-compatible config for fallback adapter | No |
+| `CHAT_RATE_LIMIT_MAX` / `CHAT_RATE_LIMIT_WINDOW_MS` | Chat rate limit (default 30 / 1h) | No |
+| `LEAD_RATE_LIMIT_MAX` / `LEAD_RATE_LIMIT_WINDOW_MS` | Lead rate limit (default 5 / 1h) | No |
+| `LEADS_RATE_LIMIT_MAX` / `LEADS_RATE_LIMIT_WINDOW_MS` | Admin leads rate limit (default 60 / min) | No |
+| `ADMIN_LOGIN_RATE_LIMIT_MAX` / `ADMIN_LOGIN_RATE_LIMIT_WINDOW_MS` | Admin login rate limit (default 5 / min) | No |
+| `ALLOWED_ORIGINS` | Extra CORS origins (comma-separated) | No |
+| `BRAND_NAME` | Display name used for dynamic branding (emails/reports) | No |
+| `BRAND_TAGLINE_AR` | Arabic tagline used for dynamic branding | No |
+| `BRAND_TAGLINE_EN` | English tagline used for dynamic branding | No |
+
+**Per-tenant webhook secrets** (stored in tenant config, not env):
+- `webhookSecret` — HMAC secret for lead webhooks (required if webhook URL is set)
+- `whatsappWebhookSecret` / `whatsappAppSecret` — WhatsApp Cloud API verify token + app secret
+- `telegramWebhookSecret` — Telegram Bot API secret token
+
+These are **not** substituted by runtime env vars like `WHATSAPP_APP_SECRET` or `TELEGRAM_WEBHOOK_SECRET` — they must be configured per tenant.
 
 ## 7. Deployment to Vercel
 
@@ -99,6 +109,45 @@ routes for `/api`, `/admin`, static; env `NODE_ENV=production`; function memory 
 It also sets the security headers (CSP, `X-Content-Type-Options`, `X-Frame-Options`,
 `Referrer-Policy`) for every path — including HTML that the static layer serves without
 reaching Express, which is why the policy lives in both `vercel.json` and `lib/security.js`.
+
+### Production Security Requirements (S0)
+
+The following are **hard requirements** for production. The app **fails closed** (exits / returns 500)
+if any are missing or misconfigured — there is **no in-memory fallback** for database or rate limits
+when `NODE_ENV=production`.
+
+| Requirement | Behavior if Missing |
+|---|---|
+| `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET` | Startup throws; no admin auth possible |
+| `DATABASE_URL` (Neon, `sslmode=verify-full`) | Startup throws; no DB fallback |
+| `RATE_LIMIT_REDIS_URL` (Upstash `https://...`) | Startup throws; no rate-limit fallback |
+| `RATE_LIMIT_REDIS_TOKEN` | Startup throws; no rate-limit fallback |
+| `AI_PROVIDER_ENCRYPTION_KEY` (64 hex chars) | Provider create/update fails if managed providers are used |
+
+**Secure bootstrap** runs **exactly once** for both `node src/server.js` (direct start) and the
+Vercel default export (serverless):
+
+1. `validateEnv()` — validates all required production env vars (see table above), rejects invalid
+   `RATE_LIMIT_REDIS_URL` (must be parseable HTTPS).
+2. `runDatabaseMigration()` — applies `CREATE TABLE IF NOT EXISTS` statements; cached so it runs
+   once per process.
+3. `testConnection()` — verifies DB reachability; throws if unreachable.
+4. `assertReady()` on all Redis-backed rate-limit stores — pings Redis; throws on connection
+   failure. Covers chat, lead, leads, admin-login, landing, and provider RPM stores.
+
+**Distributed rate limiting** uses a **single shared Upstash Redis client** with **per-limiter
+prefixed stores** (`rl:chat:`, `rl:lead:`, `rl:leads:`, `rl:admin-login:`, `rl:landing:`) so
+counters never collide. Provider RPM uses the same atomic store keyed
+`provider:<tenantId>:<providerId>` with a 60s window; a limited provider advances to the next
+instead of blocking the tenant.
+
+**Outbound connections** (webhooks, AI provider calls) go through `lib/url-safety.js`:
+- Only public HTTPS URLs allowed (private ranges, loopback, link-local, ULA, IPv4-mapped IPv6
+  rejected).
+- DNS resolution validates **all** returned IPs; connection uses a custom lookup bound to the
+  validated public address while preserving hostname/SNI for TLS.
+- Redirects are **never followed** (3xx treated as error).
+- Webhook error logs store **redacted URLs only** (origin + path; query/credentials stripped).
 
 Post-deployment checklist: health 200, widget loads on external site, admin dashboard accessible,
 database connected, rate limiting active, HTTPS enforced.
@@ -179,7 +228,7 @@ Arabic answers, LLM tool calling, and the admin knowledge section. Phase 7
 (client onboarding, white-label branding, landing pages, client-scoped
 leads/analytics, admin Clients panel) adds the tenant onboarding, landing,
 scope, branding and admin-client suites. The suite currently reports
-**745 passed | 8 skipped (753 total) across 71 passed test files and 1 skipped
+**1119 passed | 8 skipped (1127 total) across 98 passed test files and 1 skipped
 test file**; the skipped file is the opt-in Neon integration suite
 (`tests/integration`), skipped unless `YSP_TEST_DATABASE_URL` is set.
 
@@ -377,7 +426,7 @@ npx vitest run tests/platform.test.js tests/platform-css.test.js tests/platform-
 npm test
 ```
 
-Observed results: focused **7 files / 58 tests passed**; full suite **80 files passed, 1 skipped; 816 tests passed, 8 skipped**.
+Observed results: focused **7 files / 58 tests passed**; full suite **98 files passed, 1 skipped; 1119 tests passed, 8 skipped**.
 
 ---
 
@@ -405,4 +454,4 @@ npx vitest run tests/ai-provider-secrets.test.js tests/ai-provider-registry.test
 npm test
 ```
 
-Observed on 2026-12-14: focused **7 files / 106 tests passed**; full suite **87 files passed, 1 skipped; 923 tests passed, 8 skipped**.
+Observed on 2026-12-15: focused **7 files / 106 tests passed**; full suite **98 files passed, 1 skipped; 1119 tests passed, 8 skipped**.
