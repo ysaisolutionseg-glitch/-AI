@@ -270,6 +270,92 @@ describe("WhatsApp webhook", () => {
     expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalled();
     expect((await getChannelSession("demo", "whatsapp", "2010")).optedOut).toBe(true);
   });
+
+  describe("WhatsApp legacy row without appSecret — security isolation", () => {
+    const WHATSAPP_APP_SECRET = "legacy-server-secret";
+    const LEGACY_WA_CONFIG = {
+      phoneNumberId: "123",
+      accessToken: "token",
+      verifyToken: "wa-verify",
+      approvedTemplates: ["lead_followup"],
+      // appSecret intentionally omitted — legacy row
+    };
+
+    beforeEach(() => {
+      // Ensure no env fallback can make these tests pass
+      delete process.env.WHATSAPP_APP_SECRET;
+    });
+
+    it("rejects POST 401 when tenant row has no appSecret property (legacy)", async () => {
+      // Direct DB insert bypassing enablement validation (legacy row)
+      await upsertChannelConfig("demo", "whatsapp", {
+        config: LEGACY_WA_CONFIG,
+        enabled: true,
+      });
+
+      const body = whatsappUpdate("مرحبا", { messageId: "legacy-1" });
+      const { response, json } = await postJson("/api/whatsapp/webhook", body, {});
+
+      expect(response.status).toBe(401);
+      expect(json).toMatchObject({ ok: false, error: "INVALID_WEBHOOK_SIGNATURE" });
+      expect(await getChannelSession("demo", "whatsapp", "2010")).toBeNull();
+      const { leads } = await getLeads({ tenantId: "demo" });
+      expect(leads).toHaveLength(0);
+      expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalled();
+    });
+
+    it("rejects POST 401 when tenant row has explicit empty appSecret (legacy)", async () => {
+      await upsertChannelConfig("demo", "whatsapp", {
+        config: { ...LEGACY_WA_CONFIG, appSecret: "" },
+        enabled: true,
+      });
+
+      const body = whatsappUpdate("مرحبا", { messageId: "legacy-2" });
+      const { response, json } = await postJson("/api/whatsapp/webhook", body, {});
+
+      expect(response.status).toBe(401);
+      expect(json).toMatchObject({ ok: false, error: "INVALID_WEBHOOK_SIGNATURE" });
+      expect(await getChannelSession("demo", "whatsapp", "2010")).toBeNull();
+      const { leads } = await getLeads({ tenantId: "demo" });
+      expect(leads).toHaveLength(0);
+      expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalled();
+    });
+
+    it("rejects POST 401 with wrong x-hub-signature-256 (legacy row, no appSecret)", async () => {
+      await upsertChannelConfig("demo", "whatsapp", {
+        config: LEGACY_WA_CONFIG,
+        enabled: true,
+      });
+
+      const body = whatsappUpdate("مرحبا", { messageId: "legacy-3" });
+      const { response, json } = await postJson("/api/whatsapp/webhook", body, {
+        "x-hub-signature-256": "sha256=wrong-signature",
+      });
+
+      expect(response.status).toBe(401);
+      expect(json).toMatchObject({ ok: false, error: "INVALID_WEBHOOK_SIGNATURE" });
+      expect(await getChannelSession("demo", "whatsapp", "2010")).toBeNull();
+      const { leads } = await getLeads({ tenantId: "demo" });
+      expect(leads).toHaveLength(0);
+      expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalled();
+    });
+
+    it("still works when tenant row has valid per-tenant appSecret", async () => {
+      await upsertChannelConfig("demo", "whatsapp", {
+        config: { ...LEGACY_WA_CONFIG, appSecret: "tenant-specific-secret" },
+        enabled: true,
+      });
+
+      const body = whatsappUpdate("مرحبا", { messageId: "legacy-4" });
+      const signature = "sha256=" + crypto.createHmac("sha256", "tenant-specific-secret").update(JSON.stringify(body)).digest("hex");
+      const { response, json } = await postJson("/api/whatsapp/webhook", body, {
+        "x-hub-signature-256": signature,
+      });
+
+      expect(response.status).toBe(200);
+      expect(json.ok).toBe(true);
+    });
+  });
 });
 
 describe("channel listing", () => {

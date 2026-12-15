@@ -360,3 +360,102 @@ describe("No side effects on rejected webhooks", () => {
     expect(result.reason).toBe("missing_secret");
   });
 });
+
+describe("Environment variable fallback isolation — webhook secrets must be per-tenant", () => {
+  const rawBody = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "waba-1",
+        changes: [
+          {
+            field: "messages",
+            value: {
+              messaging_product: "whatsapp",
+              metadata: { display_phone_number: "201000000000", phone_number_id: "1234567890" },
+              contacts: [{ profile: { name: "Yahia" }, wa_id: "201012345678" }],
+              messages: [
+                { from: "201012345678", id: "wamid.1", timestamp: "1700000000", type: "text", text: { body: "Hello" } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  it("WhatsApp: REJECTS POST when tenant config has explicit empty appSecret but WHATSAPP_APP_SECRET env is set", async () => {
+    process.env.WHATSAPP_APP_SECRET = "server-wide-secret";
+    const adapter = new WhatsAppAdapter();
+    const result = await adapter.verifyWebhook({
+      method: "POST",
+      rawBody,
+      headers: { "x-hub-signature-256": "sha256=anysignature" },
+      config: { ...WHATSAPP_CONFIG, appSecret: "" }, // explicit empty string in tenant config
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe("missing_secret");
+  });
+
+  it("WhatsApp: REJECTS POST when tenant config omits appSecret property but WHATSAPP_APP_SECRET env is set", async () => {
+    process.env.WHATSAPP_APP_SECRET = "server-wide-secret";
+    const { appSecret, ...configWithoutAppSecret } = WHATSAPP_CONFIG;
+    const adapter = new WhatsAppAdapter();
+    const result = await adapter.verifyWebhook({
+      method: "POST",
+      rawBody,
+      headers: { "x-hub-signature-256": "sha256=anysignature" },
+      config: configWithoutAppSecret, // appSecret property entirely absent
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe("missing_secret");
+  });
+
+  it("WhatsApp: ACCEPTS POST when tenant config has valid appSecret (ignores env)", async () => {
+    process.env.WHATSAPP_APP_SECRET = "server-wide-secret";
+    const appSecret = "tenant-specific-secret";
+    const signature = "sha256=" + crypto.createHmac("sha256", appSecret).update(rawBody).digest("hex");
+    const adapter = new WhatsAppAdapter();
+    const result = await adapter.verifyWebhook({
+      method: "POST",
+      rawBody,
+      headers: { "x-hub-signature-256": signature },
+      config: { ...WHATSAPP_CONFIG, appSecret },
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("Telegram: REJECTS webhook when tenant config has explicit empty webhookSecret but TELEGRAM_WEBHOOK_SECRET env is set", async () => {
+    process.env.TELEGRAM_WEBHOOK_SECRET = "server-wide-secret";
+    const adapter = new TelegramAdapter();
+    const result = await adapter.verifyWebhook({
+      headers: { "x-telegram-bot-api-secret-token": "any-secret" },
+      config: { ...TELEGRAM_CONFIG, webhookSecret: "" }, // explicit empty string in tenant config
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe("missing_secret");
+  });
+
+  it("Telegram: REJECTS webhook when tenant config omits webhookSecret property but TELEGRAM_WEBHOOK_SECRET env is set", async () => {
+    process.env.TELEGRAM_WEBHOOK_SECRET = "server-wide-secret";
+    const { webhookSecret, ...configWithoutSecret } = TELEGRAM_CONFIG;
+    const adapter = new TelegramAdapter();
+    const result = await adapter.verifyWebhook({
+      headers: { "x-telegram-bot-api-secret-token": "any-secret" },
+      config: configWithoutSecret, // webhookSecret property entirely absent
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe("missing_secret");
+  });
+
+  it("Telegram: ACCEPTS webhook when tenant config has valid webhookSecret (ignores env)", async () => {
+    process.env.TELEGRAM_WEBHOOK_SECRET = "server-wide-secret";
+    const webhookSecret = "tenant-specific-secret";
+    const adapter = new TelegramAdapter();
+    const result = await adapter.verifyWebhook({
+      headers: { "x-telegram-bot-api-secret-token": webhookSecret },
+      config: { ...TELEGRAM_CONFIG, webhookSecret },
+    });
+    expect(result.ok).toBe(true);
+  });
+});
