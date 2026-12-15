@@ -97,7 +97,7 @@ vi.mock("../lib/security.js", async (importOriginal) => {
 
 import { chatHandler } from "../api/chat.js";
 import { createAiAdapter } from "../lib/ai/index.js";
-import { getTenantConfig } from "../lib/tenant.js";
+import { getTenantConfig, getTenantByClientId, getTenantById, getTenantBySlug } from "../lib/tenant.js";
 
 describe("chatHandler fallback to createAiAdapter", () => {
   let mockReq;
@@ -124,6 +124,22 @@ describe("chatHandler fallback to createAiAdapter", () => {
       status: mockStatus,
     };
 
+    // Mock resolver functions for test-client
+    const testTenant = {
+      id: "test-client",
+      name: "Test Client",
+      slug: "test-client",
+      config: { primaryColor: "#14b8a6", greeting: "" },
+      status: "active",
+      subscription: "trial",
+      templateId: "realestate",
+      industry: "real-estate",
+      allowed_origins: [],
+    };
+    getTenantByClientId.mockResolvedValue(testTenant);
+    getTenantById.mockResolvedValue(testTenant);
+    getTenantBySlug.mockResolvedValue(testTenant);
+    
     // Mock tenant config for test-client
     getTenantConfig.mockResolvedValue({
       clientId: "test-client",

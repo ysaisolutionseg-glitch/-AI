@@ -85,41 +85,60 @@ async function checkProviderRateLimit(provider, tenantId) {
 }
 
 /**
+ * Resolve a tenant identifier (ID or slug) to its canonical tenant ID.
+ * Returns null if not found or inactive.
+ */
+async function resolveTenantId(identifier) {
+  if (!identifier) return null;
+  let tenant = await getTenantById(identifier);
+  if (!tenant) {
+    tenant = await getTenantBySlug(identifier);
+  }
+  if (!tenant || tenant.status !== "active") {
+    return null;
+  }
+  return tenant.id;
+}
+
+/**
  * Resolve tenant config from clientId (authoritative) or tenantId (fallback).
+ * Canonicalizes both clientId and bodyTenantId through the resolver.
  * Returns { config, canonicalTenantId } or throws with { status, error }.
  */
 async function resolveTenantConfig(clientId, bodyTenantId) {
+  // Resolve clientId to canonical tenant ID
+  let canonicalClientId = null;
   if (clientId) {
-    const config = await getTenantConfig(clientId);
-    if (!config) {
+    canonicalClientId = await resolveTenantId(clientId);
+    if (!canonicalClientId) {
       throw { status: 404, error: "TENANT_NOT_FOUND" };
     }
-    // If body tenantId provided and differs from resolved, reject mismatch
-    if (bodyTenantId && bodyTenantId !== config.tenantId) {
-      throw { status: 400, error: "TENANT_MISMATCH" };
-    }
-    return { config, canonicalTenantId: config.tenantId };
   }
 
+  // Resolve bodyTenantId to canonical tenant ID (if provided)
+  let canonicalBodyTenantId = null;
   if (bodyTenantId) {
-    // Resolve tenantId via id or slug
-    let tenant = await getTenantById(bodyTenantId);
-    if (!tenant) {
-      tenant = await getTenantBySlug(bodyTenantId);
-    }
-    if (!tenant || tenant.status !== "active") {
+    canonicalBodyTenantId = await resolveTenantId(bodyTenantId);
+    if (!canonicalBodyTenantId) {
       throw { status: 404, error: "TENANT_NOT_FOUND" };
     }
-    const config = await getTenantConfig(tenant.id);
-    if (!config) {
-      throw { status: 404, error: "TENANT_NOT_FOUND" };
-    }
-    return { config, canonicalTenantId: config.tenantId };
   }
 
-  // Neither clientId nor tenantId provided - use default
-  const config = await getTenantConfig(DEFAULT_TENANT_ID);
-  return { config, canonicalTenantId: DEFAULT_TENANT_ID };
+  // If both provided, they must resolve to the same canonical tenant
+  if (canonicalClientId && canonicalBodyTenantId && canonicalClientId !== canonicalBodyTenantId) {
+    throw { status: 400, error: "TENANT_MISMATCH" };
+  }
+
+  // Determine the authoritative canonical tenant ID
+  const canonicalTenantId = canonicalClientId || canonicalBodyTenantId || DEFAULT_TENANT_ID;
+
+  // Get config for the canonical tenant
+  const config = await getTenantConfig(canonicalTenantId);
+  if (!config) {
+    throw { status: 404, error: "TENANT_NOT_FOUND" };
+  }
+
+  return { config, canonicalTenantId };
 }
 
 /**
@@ -128,7 +147,8 @@ async function resolveTenantConfig(clientId, bodyTenantId) {
  */
 async function checkOriginAuthorization(req, canonicalTenantId) {
   const origin = req.headers?.origin;
-  const host = req.headers?.host;
+  // Use req.host which honors X-Forwarded-Host under Express trust proxy
+  const host = req.host;
 
   // Origin present: allow platform same-origin OR exact tenant origin
   if (origin) {
@@ -175,7 +195,7 @@ async function checkOriginAuthorization(req, canonicalTenantId) {
 }
 
 /**
- * Chat handler — prompt guard, knowledge grounding, AI adapter, qualification.
+ * Chat handler — tenant/origin authorization, prompt guard, knowledge grounding, AI adapter, qualification.
  *
  * @param {object} req
  * @param {object} res
@@ -184,16 +204,6 @@ async function checkOriginAuthorization(req, canonicalTenantId) {
 export async function chatHandler(req, res) {
   const { message, state, quickReply } = req.body || {};
   const promptText = quickReply ? String(quickReply) : String(message || "");
-  const guard = evaluatePrompt(promptText);
-  if (guard.blocked) {
-    return res.json({
-      reply: INJECTION_REPLY,
-      quickReplies: null,
-      state: state || { step: "intro", data: {}, extractedData: {} },
-      extracted: state?.extractedData || {},
-      isComplete: false,
-    });
-  }
 
   // Resolve authoritative tenant config BEFORE any knowledge/provider access
   const clientId = String(req.body?.clientId || "").trim();
@@ -213,6 +223,18 @@ export async function chatHandler(req, res) {
   const originAllowed = await checkOriginAuthorization(req, canonicalTenantId);
   if (!originAllowed) {
     return res.status(403).json({ error: "ORIGIN_FORBIDDEN" });
+  }
+
+  // Prompt guard runs AFTER tenant/origin authorization
+  const guard = evaluatePrompt(promptText);
+  if (guard.blocked) {
+    return res.json({
+      reply: INJECTION_REPLY,
+      quickReplies: null,
+      state: state || { step: "intro", data: {}, extractedData: {} },
+      extracted: state?.extractedData || {},
+      isComplete: false,
+    });
   }
 
   const template = getTemplate(config?.templateId) || getTemplate("realestate");
