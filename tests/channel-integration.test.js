@@ -321,9 +321,10 @@ describe("WhatsApp webhook", () => {
       expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalled();
     });
 
-    it("rejects POST 401 with wrong x-hub-signature-256 (legacy row, no appSecret)", async () => {
+    it("rejects POST 401 with wrong x-hub-signature-256 (valid appSecret, invalid signature)", async () => {
+      const validAppSecret = "tenant-specific-secret";
       await upsertChannelConfig("demo", "whatsapp", {
-        config: LEGACY_WA_CONFIG,
+        config: { ...LEGACY_WA_CONFIG, appSecret: validAppSecret },
         enabled: true,
       });
 
