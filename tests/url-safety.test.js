@@ -218,11 +218,14 @@ describe("lib/url-safety — comprehensive SSRF protection", () => {
     });
 
     it("accepts public HTTPS URLs with hostnames", async () => {
-      const result = await validatePublicUrl("https://example.com/hooks/lead");
+      const result = await validatePublicUrl("https://example.com/hooks/lead", {
+        lookupImpl: async () => ["93.184.216.34"],
+      });
       expect(result.ok).toBe(true);
       expect(result.resolvedAddresses).toBeDefined();
       expect(Array.isArray(result.resolvedAddresses)).toBe(true);
       expect(result.resolvedAddresses.length).toBeGreaterThan(0);
+      expect(result.resolvedAddresses).toEqual(["93.184.216.34"]);
     });
 
     it("accepts public HTTPS URLs with literal public IPs", async () => {
@@ -232,15 +235,43 @@ describe("lib/url-safety — comprehensive SSRF protection", () => {
     });
 
     it("rejects when DNS resolution fails/empty", async () => {
-      // This will be tested with injected lookup that returns empty
+      await expect(
+        validatePublicUrl("https://example.com/hooks/lead", {
+          lookupImpl: async () => [],
+        })
+      ).rejects.toThrow(/private|reserved/);
+    });
+
+    it("rejects when DNS lookup rejects", async () => {
+      await expect(
+        validatePublicUrl("https://example.com/hooks/lead", {
+          lookupImpl: async () => {
+            throw new Error("ENOTFOUND");
+          },
+        })
+      ).rejects.toThrow(/private|reserved|ENOTFOUND/);
     });
 
     it("rejects when any DNS answer is private (mixed answers)", async () => {
-      // This will be tested with injected lookup that returns mixed public/private
+      await expect(
+        validatePublicUrl("https://mixed.example.com/hook", {
+          lookupImpl: async () => ["93.184.216.34", "10.0.0.1"],
+        })
+      ).rejects.toThrow(/private|reserved/);
+    });
+
+    it("accepts multiple public DNS answers and returns all", async () => {
+      const result = await validatePublicUrl("https://multi.example.com/hook", {
+        lookupImpl: async () => ["93.184.216.34", "8.8.8.8", "1.1.1.1"],
+      });
+      expect(result.ok).toBe(true);
+      expect(result.resolvedAddresses).toEqual(["93.184.216.34", "8.8.8.8", "1.1.1.1"]);
     });
 
     it("returns validated data including original hostname for SNI/Host header", async () => {
-      const result = await validatePublicUrl("https://example.com/hooks/lead");
+      const result = await validatePublicUrl("https://example.com/hooks/lead", {
+        lookupImpl: async () => ["93.184.216.34"],
+      });
       expect(result.hostname).toBe("example.com");
       expect(result.port).toBe(443);
       expect(result.pathname).toBe("/hooks/lead");

@@ -36,6 +36,14 @@ const validatePublicUrlMock = vi.hoisted(() => ({
 vi.mock("../lib/url-safety.js", () => ({
   requestWithResolvedPublicUrl: mockSafeRequest,
   validatePublicUrl: validatePublicUrlMock.validatePublicUrl,
+  redactUrlForLog: (url) => {
+    try {
+      const parsed = new URL(url);
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return "[redacted-url]";
+    }
+  },
 }));
 
 import { sendLeadWebhook, WEBHOOK_TIMEOUT_MS, WEBHOOK_MAX_RETRIES, isWebhookUrlSafe } from "../lib/webhook.js";
