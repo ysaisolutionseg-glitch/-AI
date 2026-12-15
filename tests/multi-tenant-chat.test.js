@@ -25,7 +25,7 @@ describe("Phase 6 multi-tenant chat", () => {
   it("applies default greeting for demo tenant chat", async () => {
     const res = await fetch(`${baseUrl}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Origin": "http://localhost:3000" },
       body: JSON.stringify({ message: "مرحبا", clientId: "demo", state: { step: "intro", data: {}, extractedData: {} } }),
     });
     expect(res.status).toBe(200);
@@ -44,7 +44,7 @@ describe("Phase 6 multi-tenant chat", () => {
     });
     const res = await fetch(`${baseUrl}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Origin": "http://localhost:3000" },
       body: JSON.stringify({ message: "مرحبا", clientId: tenant.id, state: { step: "intro", data: {}, extractedData: {} } }),
     });
     expect(res.status).toBe(200);

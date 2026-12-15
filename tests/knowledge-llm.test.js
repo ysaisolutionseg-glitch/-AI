@@ -35,7 +35,7 @@ async function importUnits({ tenantId = "demo", rows } = {}) {
 async function chat(body) {
   const response = await fetch(`${baseUrl}/api/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Origin": "http://localhost:3000" },
     body: JSON.stringify(body),
   });
   return { response, json: await response.json() };

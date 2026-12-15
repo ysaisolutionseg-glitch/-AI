@@ -1,5 +1,21 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
+const { mockIsOriginAllowed, mockIsTenantOriginAllowedForClient, mockGenerateReply, mockGenerateReplyWithProviders } = vi.hoisted(() => ({
+  mockIsOriginAllowed: vi.fn((origin) => {
+    const allowed = ["http://localhost:3000", "https://platform.example.com", "https://app.example.com"];
+    return allowed.includes(origin);
+  }),
+  mockIsTenantOriginAllowedForClient: vi.fn().mockResolvedValue(false),
+  mockGenerateReply: vi.fn().mockResolvedValue({
+    reply: "mock adapter reply",
+    quickReplies: ["opt1", "opt2"],
+    state: { step: "name", data: {}, extractedData: {} },
+    extracted: { name: "John" },
+    isComplete: false,
+  }),
+  mockGenerateReplyWithProviders: vi.fn().mockResolvedValue(null),
+}));
+
 // Mock the database module
 vi.mock("../lib/database.js", () => ({
   query: vi.fn(),
@@ -9,12 +25,11 @@ vi.mock("../lib/database.js", () => ({
 // Mock the provider registry
 vi.mock("../lib/ai/provider-registry.js", () => ({
   createProviderRegistry: vi.fn(() => ({
-    generateReplyWithProviders: vi.fn().mockResolvedValue(null), // No providers configured
+    generateReplyWithProviders: mockGenerateReplyWithProviders,
   })),
 }));
 
 // Mock createAiAdapter
-const mockGenerateReply = vi.fn();
 vi.mock("../lib/ai/index.js", () => ({
   createAiAdapter: vi.fn(() => ({
     generateReply: mockGenerateReply,
@@ -32,7 +47,10 @@ vi.mock("../lib/prompt-guard.js", () => ({
 }));
 
 vi.mock("../lib/tenant.js", () => ({
-  getTenantConfig: vi.fn().mockResolvedValue(null),
+  getTenantConfig: vi.fn(),
+  getTenantByClientId: vi.fn(),
+  getTenantById: vi.fn(),
+  getTenantBySlug: vi.fn(),
 }));
 
 vi.mock("../lib/templates/index.js", () => ({
@@ -61,8 +79,25 @@ vi.mock("../api/ai-providers.js", () => ({
   validateBaseUrl: vi.fn(() => true),
 }));
 
+// Mock security module
+vi.mock("../lib/security.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isOriginAllowed: mockIsOriginAllowed,
+    isOriginAllowedAsync: vi.fn(async (origin) => {
+      const allowed = ["http://localhost:3000", "https://platform.example.com", "https://app.example.com"];
+      if (!origin) return true;
+      if (allowed.includes(origin)) return true;
+      return false;
+    }),
+    isTenantOriginAllowedForClient: mockIsTenantOriginAllowedForClient,
+  };
+});
+
 import { chatHandler } from "../api/chat.js";
 import { createAiAdapter } from "../lib/ai/index.js";
+import { getTenantConfig } from "../lib/tenant.js";
 
 describe("chatHandler fallback to createAiAdapter", () => {
   let mockReq;
@@ -79,7 +114,9 @@ describe("chatHandler fallback to createAiAdapter", () => {
         message: "hello",
         state: { step: "intro", data: {}, extractedData: {} },
         clientId: "test-client",
-        tenantId: "test-tenant",
+      },
+      headers: {
+        origin: "https://platform.example.com",
       },
     };
     mockRes = {
@@ -87,13 +124,24 @@ describe("chatHandler fallback to createAiAdapter", () => {
       status: mockStatus,
     };
 
-    // Default mock for createAiAdapter().generateReply
-    mockGenerateReply.mockResolvedValue({
-      reply: "mock adapter reply",
-      quickReplies: ["opt1", "opt2"],
-      state: { step: "name", data: {}, extractedData: {} },
-      extracted: { name: "John" },
-      isComplete: false,
+    // Mock tenant config for test-client
+    getTenantConfig.mockResolvedValue({
+      clientId: "test-client",
+      tenantId: "test-client",
+      name: "Test Client",
+      primaryColor: "#14b8a6",
+      accentColor: "#f59e0b",
+      greeting: "",
+      logo: "",
+      phone: "",
+      email: "",
+      googleSheetId: "",
+      webhookUrl: "",
+      webhookSecret: "",
+      status: "active",
+      subscription: "trial",
+      templateId: "realestate",
+      industry: "real-estate",
     });
   });
 
@@ -139,7 +187,7 @@ describe("chatHandler fallback to createAiAdapter", () => {
         quickReply: undefined,
         state: { step: "intro", data: {}, extractedData: {} },
         systemPrompt: "test system prompt",
-        tenantConfig: null,
+        tenantConfig: expect.objectContaining({ tenantId: "test-client" }),
         template: {},
         tools: undefined,
         executeTool: undefined,

@@ -157,7 +157,7 @@ describe("POST /api/admin/restore — SSRF protection", () => {
 
 describe("chat rate limit — keyed by IP, not client-supplied sessionId", () => {
   it("shares the limit across different sessionIds from the same IP", async () => {
-    const headers = { "Content-Type": "application/json", "X-Forwarded-For": "10.9.9.9" };
+    const headers = { "Content-Type": "application/json", "X-Forwarded-For": "10.9.9.9", "Origin": "http://localhost:3000" };
     const send = (sessionId) =>
       fetch(`${baseUrl}/api/chat`, {
         method: "POST",

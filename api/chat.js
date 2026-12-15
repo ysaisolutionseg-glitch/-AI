@@ -6,7 +6,12 @@ import { query } from "../lib/database.js";
 import { validateBaseUrl } from "./ai-providers.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
-import { getTenantConfig } from "../lib/tenant.js";
+import {
+  getTenantConfig,
+  getTenantByClientId,
+  getTenantById,
+  getTenantBySlug,
+} from "../lib/tenant.js";
 import { getTemplate } from "../lib/templates/index.js";
 import { DEFAULT_TENANT_ID } from "../lib/tenant-defaults.js";
 import {
@@ -16,6 +21,7 @@ import {
 } from "../lib/knowledge/answer.js";
 import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
 import { logError } from "../lib/monitoring.js";
+import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
 
 // Provider registry instance (lazy-initialized)
 let providerRegistry = null;
@@ -79,6 +85,96 @@ async function checkProviderRateLimit(provider, tenantId) {
 }
 
 /**
+ * Resolve tenant config from clientId (authoritative) or tenantId (fallback).
+ * Returns { config, canonicalTenantId } or throws with { status, error }.
+ */
+async function resolveTenantConfig(clientId, bodyTenantId) {
+  if (clientId) {
+    const config = await getTenantConfig(clientId);
+    if (!config) {
+      throw { status: 404, error: "TENANT_NOT_FOUND" };
+    }
+    // If body tenantId provided and differs from resolved, reject mismatch
+    if (bodyTenantId && bodyTenantId !== config.tenantId) {
+      throw { status: 400, error: "TENANT_MISMATCH" };
+    }
+    return { config, canonicalTenantId: config.tenantId };
+  }
+
+  if (bodyTenantId) {
+    // Resolve tenantId via id or slug
+    let tenant = await getTenantById(bodyTenantId);
+    if (!tenant) {
+      tenant = await getTenantBySlug(bodyTenantId);
+    }
+    if (!tenant || tenant.status !== "active") {
+      throw { status: 404, error: "TENANT_NOT_FOUND" };
+    }
+    const config = await getTenantConfig(tenant.id);
+    if (!config) {
+      throw { status: 404, error: "TENANT_NOT_FOUND" };
+    }
+    return { config, canonicalTenantId: config.tenantId };
+  }
+
+  // Neither clientId nor tenantId provided - use default
+  const config = await getTenantConfig(DEFAULT_TENANT_ID);
+  return { config, canonicalTenantId: DEFAULT_TENANT_ID };
+}
+
+/**
+ * Check origin authorization for the resolved tenant.
+ * Returns true if allowed, false if forbidden.
+ */
+async function checkOriginAuthorization(req, canonicalTenantId) {
+  const origin = req.headers?.origin;
+  const host = req.headers?.host;
+
+  // Origin present: allow platform same-origin OR exact tenant origin
+  if (origin) {
+    if (isOriginAllowed(origin)) {
+      return true; // Platform same-origin (APP_URL, ALLOWED_ORIGINS, localhost)
+    }
+    const tenantAllowed = await isTenantOriginAllowedForClient(origin, canonicalTenantId);
+    if (tenantAllowed) {
+      return true; // Exact match in tenant's allowed_origins
+    }
+    return false; // 403 ORIGIN_FORBIDDEN
+  }
+
+  // Origin absent: require trusted platform Host
+  if (host) {
+    // Check if host matches a configured platform origin
+    const platformOrigins = [
+      `http://localhost:${process.env.PORT || 3000}`,
+      "http://localhost:3000",
+    ];
+    const extra = String(process.env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter(Boolean);
+    if (process.env.APP_URL) {
+      extra.push(String(process.env.APP_URL).trim().replace(/\/+$/, ""));
+    }
+    // Extract host from platform origins (remove protocol)
+    const platformHosts = [...platformOrigins, ...extra].map((o) => {
+      try {
+        return new URL(o).host;
+      } catch {
+        return o;
+      }
+    });
+    if (platformHosts.includes(host)) {
+      return true; // Trusted platform host
+    }
+    return false; // 403 ORIGIN_FORBIDDEN - unknown host
+  }
+
+  // No Origin, no Host - reject for real HTTP requests
+  return false;
+}
+
+/**
  * Chat handler — prompt guard, knowledge grounding, AI adapter, qualification.
  *
  * @param {object} req
@@ -98,16 +194,34 @@ export async function chatHandler(req, res) {
       isComplete: false,
     });
   }
-  const clientId = String(req.body?.clientId || "");
-  const tenantId = String(req.body?.tenantId || clientId || "").trim() || DEFAULT_TENANT_ID;
-  const tenantConfig = clientId ? await getTenantConfig(clientId) : null;
-  const template = getTemplate(tenantConfig?.templateId) || getTemplate("realestate");
+
+  // Resolve authoritative tenant config BEFORE any knowledge/provider access
+  const clientId = String(req.body?.clientId || "").trim();
+  const bodyTenantId = String(req.body?.tenantId || "").trim();
+
+  let config;
+  let canonicalTenantId;
+  try {
+    const resolved = await resolveTenantConfig(clientId || null, bodyTenantId || null);
+    config = resolved.config;
+    canonicalTenantId = resolved.canonicalTenantId;
+  } catch (err) {
+    return res.status(err.status).json({ error: err.error });
+  }
+
+  // Origin authorization check
+  const originAllowed = await checkOriginAuthorization(req, canonicalTenantId);
+  if (!originAllowed) {
+    return res.status(403).json({ error: "ORIGIN_FORBIDDEN" });
+  }
+
+  const template = getTemplate(config?.templateId) || getTemplate("realestate");
 
   // Answer catalogue questions from stored rows before calling the model. The
   // qualification state is deliberately not advanced.
   let knowledgeReply = null;
   try {
-    knowledgeReply = await maybeAnswerKnowledge({ tenantId, text: promptText });
+    knowledgeReply = await maybeAnswerKnowledge({ tenantId: canonicalTenantId, text: promptText });
   } catch (error) {
     logError(error);
   }
@@ -125,14 +239,14 @@ export async function chatHandler(req, res) {
   let tools;
   let executeTool;
   try {
-    const knowledgeCount = await countKnowledgeFilesForTenant(tenantId);
+    const knowledgeCount = await countKnowledgeFilesForTenant(canonicalTenantId);
     if (knowledgeCount > 0) {
       tools = [KNOWLEDGE_TOOL];
       executeTool = async (name, args) => {
         if (name !== KNOWLEDGE_TOOL.function.name) {
           return { error: "unknown_tool", name };
         }
-        return executeKnowledgeTool({ tenantId, query: args?.query });
+        return executeKnowledgeTool({ tenantId: canonicalTenantId, query: args?.query });
       };
     }
   } catch (error) {
@@ -151,9 +265,9 @@ export async function chatHandler(req, res) {
   };
 
   let aiResult = await registry.generateReplyWithProviders({
-    tenantId,
+    tenantId: canonicalTenantId,
     args: aiArgs,
-    checkRateLimit: (provider) => checkProviderRateLimit(provider, tenantId),
+    checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
   });
 
   // Fall back to default adapter if no configured providers or all failed
@@ -164,7 +278,7 @@ export async function chatHandler(req, res) {
       quickReply,
       state,
       systemPrompt: buildSystemPrompt(template),
-      tenantConfig,
+      tenantConfig: config,
       template,
       tools,
       executeTool,

@@ -57,7 +57,7 @@ describe("YS AI Solutions Phase 3 server", () => {
   it("POST /api/chat runs the mock conversation engine", async () => {
     const res = await fetch(`${baseUrl}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Origin": "http://localhost:3000" },
       body: JSON.stringify({ message: "مرحبا", state: { step: "intro", data: {}, extractedData: {} } }),
     });
     expect(res.status).toBe(200);
