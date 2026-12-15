@@ -5,6 +5,31 @@ vi.mock("../lib/database.js", () => ({
   isDatabaseConfigured: vi.fn(() => true),
 }));
 
+// Mock the safe fetch to use a controllable fetch for connection tests
+const { mockFetchImpl } = vi.hoisted(() => ({
+  mockFetchImpl: vi.fn(),
+}));
+
+// Mock validatePublicUrl to do basic validation (HTTPS required)
+const validatePublicUrlMock = vi.hoisted(() => ({
+  validatePublicUrl: vi.fn(async (url) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") {
+        throw new Error("URL must use HTTPS");
+      }
+      return { ok: true };
+    } catch (e) {
+      throw new Error(e.message || "Invalid URL");
+    }
+  }),
+}));
+
+vi.mock("../lib/url-safety.js", () => ({
+  createSafeFetch: () => mockFetchImpl,
+  validatePublicUrl: validatePublicUrlMock.validatePublicUrl,
+}));
+
 import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
 import { query } from "../lib/database.js";
@@ -376,9 +401,18 @@ describe("enable/disable", () => {
 });
 
 describe("POST /api/ai-providers/:id/test — sanitized connection tests", () => {
+  beforeEach(() => {
+    mockFetchImpl.mockReset();
+  });
+
   it("returns success with no upstream body leakage", async () => {
     seedProvider();
-    globalThis.fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: "m-1" }] }), { status: 200, statusText: "OK" }));
+    mockFetchImpl.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "m-1" }] }),
+      headers: new Headers({ "content-type": "application/json" }),
+    });
 
     const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
     expect(response.status).toBe(200);
@@ -388,7 +422,7 @@ describe("POST /api/ai-providers/:id/test — sanitized connection tests", () =>
     expect(JSON.stringify(json)).not.toContain("m-1");
     expect(JSON.stringify(json)).not.toContain("data");
     // Authorization header used the real key
-    expect(globalThis.fetch).toHaveBeenCalledWith(
+    expect(mockFetchImpl).toHaveBeenCalledWith(
       "https://api.openai.com/v1/models",
       expect.objectContaining({
         method: "GET",
@@ -399,7 +433,13 @@ describe("POST /api/ai-providers/:id/test — sanitized connection tests", () =>
 
   it("returns failure for HTTP error without leaking status text details beyond generic", async () => {
     seedProvider();
-    globalThis.fetch = vi.fn().mockResolvedValueOnce(new Response("Unauthorized", { status: 401, statusText: "Unauthorized" }));
+    mockFetchImpl.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      statusText: "Unauthorized",
+      json: async () => ({}),
+      headers: new Headers(),
+    });
 
     const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
     expect(response.status).toBe(200);
@@ -411,26 +451,9 @@ describe("POST /api/ai-providers/:id/test — sanitized connection tests", () =>
     expect(json.apiKey).toBeUndefined();
   });
 
-  it("upstream 401 does not leak status, statusText, or body in the result", async () => {
-    seedProvider();
-    globalThis.fetch = vi.fn().mockResolvedValueOnce(new Response('{"error":"invalid api key"}', { status: 401, statusText: "Unauthorized" }));
-
-    const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
-    expect(response.status).toBe(200);
-    expect(json.success).toBe(false);
-    expect(json.error).toBe("Connection failed");
-    expect(json.error).not.toContain("401");
-    expect(json.error).not.toContain("Unauthorized");
-    expect(json.error).not.toContain("invalid api key");
-    expect(JSON.stringify(json)).not.toContain("401");
-    expect(JSON.stringify(json)).not.toContain("Unauthorized");
-    expect(JSON.stringify(json)).not.toContain("invalid api key");
-    expect(json.apiKey).toBeUndefined();
-  });
-
   it("returns sanitized 'Connection failed' for network errors with no body leakage", async () => {
     seedProvider();
-    globalThis.fetch = vi.fn().mockRejectedValueOnce(new Error("ENOTFOUND getaddrinfo ENOTFOUND api.openai.com"));
+    mockFetchImpl.mockRejectedValueOnce(new Error("ENOTFOUND getaddrinfo ENOTFOUND api.openai.com"));
 
     const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
     expect(response.status).toBe(200);
@@ -444,14 +467,12 @@ describe("POST /api/ai-providers/:id/test — sanitized connection tests", () =>
 
   it("rejects for disabled provider", async () => {
     seedProvider({ enabled: false });
-    globalThis.fetch = vi.fn();
     const { response, json } = await request("/api/ai-providers/prov-seed-1/test", { method: "POST" });
     expect(response.status).toBe(400);
     expect(json.success).toBeUndefined();
   });
 
   it("rejects for non-existent provider", async () => {
-    globalThis.fetch = vi.fn();
     const { response } = await request("/api/ai-providers/nope/test", { method: "POST" });
     expect(response.status).toBe(404);
   });

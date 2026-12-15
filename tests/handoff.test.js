@@ -1,6 +1,43 @@
 import { describe, it, expect, beforeAll, afterAll, vi, afterEach } from "vitest";
 
+// Mock the safe request for webhook tests
+const mockSafeRequest = vi.hoisted(() => vi.fn());
+
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
+
+// Mock validatePublicUrl to do actual validation for SSRF tests
+const validatePublicUrlMock = vi.hoisted(() => ({
+  validatePublicUrl: vi.fn(async (url) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") {
+        throw new Error("URL must use HTTPS");
+      }
+      const hostname = parsed.hostname.toLowerCase();
+      const blockedHostnames = ["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"];
+      if (blockedHostnames.includes(hostname)) {
+        throw new Error("Hostname is blocked");
+      }
+      const privateRanges = [
+        /^10\./, /^192\.168\./, /^172\.(1[6-9]|2[0-9]|3[0-1])\./, /^169\.254\./,
+        /^127\./, /^100\.6[4-9]\./, /^100\.[7-9][0-9]\./, /^100\.1[0-9][0-9]\./,
+        /^::1$/, /^fc/, /^fd/, /^fe80/, /^::ffff:127\./, /^::ffff:10\./, /^::ffff:192\.168\./
+      ];
+      if (privateRanges.some(r => r.test(hostname))) {
+        throw new Error("Private IP blocked");
+      }
+      return { ok: true };
+    } catch (e) {
+      throw new Error(e.message || "Invalid URL");
+    }
+  }),
+}));
+
+vi.mock("../lib/url-safety.js", () => ({
+  requestWithResolvedPublicUrl: mockSafeRequest,
+  validatePublicUrl: validatePublicUrlMock.validatePublicUrl,
+  createSafeFetch: () => mockSafeRequest,
+}));
 
 import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
@@ -28,6 +65,7 @@ afterAll(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  mockSafeRequest.mockReset();
 });
 
 describe("Phase 3 tenant handoff settings", () => {
@@ -212,8 +250,12 @@ describe("lib/handoff — email and webhook delivery", () => {
   });
 
   it("delivers a webhook handoff with SSRF protection", async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
+    mockSafeRequest.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      headers: new Headers(),
+    });
     const result = await triggerLeadHandoff({
       lead: hotLead,
       tenant: emailTenant,
@@ -226,8 +268,11 @@ describe("lib/handoff — email and webhook delivery", () => {
     expect(result.triggered).toBe(true);
     expect(result.success).toBe(true);
     expect(result.method).toBe("webhook");
-    expect(fetchMock).toHaveBeenCalledOnce();
-    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(mockSafeRequest).toHaveBeenCalledOnce();
+    // The safe request is called with the webhook URL and payload
+    const callArgs = mockSafeRequest.mock.calls[0];
+    expect(callArgs[0]).toBe("https://93.184.216.34/hooks/lead");
+    const payload = JSON.parse(callArgs[1].body);
     expect(payload.event).toBe("lead.handoff");
     expect(payload.lead.Name).toBe("Ahmed Ali");
   });

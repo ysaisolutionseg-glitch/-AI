@@ -4,6 +4,7 @@ import { createAiAdapter } from "../lib/ai/index.js";
 import { createProviderRegistry } from "../lib/ai/provider-registry.js";
 import { query } from "../lib/database.js";
 import { validateBaseUrl } from "./ai-providers.js";
+import { createSafeFetch } from "../lib/url-safety.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
 import {
@@ -35,10 +36,11 @@ function getProviderRegistry() {
     };
   }
   try {
+    const safeFetch = createSafeFetch();
     providerRegistry = createProviderRegistry({
       query,
       validateBaseUrl,
-      fetchImpl: (...args) => globalThis.fetch(...args),
+      fetchImpl: (...args) => safeFetch(...args),
     });
   } catch (err) {
     // Database not configured or other error - use mock registry

@@ -10,69 +10,34 @@
 import { createProviderRegistry } from "../lib/ai/provider-registry.js";
 import { query } from "../lib/database.js";
 import { requireAdmin } from "../lib/admin.js";
-import net from "node:net";
-
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost",
-  "localhost.localdomain",
-  "127.0.0.1",
-  "0.0.0.0",
-  "::1",
-  "[::1]",
-]);
+import { validatePublicUrl, createSafeFetch } from "../lib/url-safety.js";
 
 // A masked/empty apiKey value in a PATCH body must preserve the existing
 // stored key; only a real, non-mask value replaces it.
 const API_KEY_MASK = "********";
 
-function isPrivateIp(ip) {
-  const value = String(ip || "").toLowerCase();
-  const bare = value.replace(/^\[|\]$/g, "");
-  if (net.isIP(bare) === 0) return true;
-  if (net.isIPv4(bare)) {
-    const parts = bare.split(".").map(Number);
-    if (parts[0] === 10) return true;
-    if (parts[0] === 127) return true;
-    if (parts[0] === 192 && parts[1] === 168) return true;
-    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
-    if (parts[0] === 169 && parts[1] === 254) return true;
-    return false;
-  }
-  if (net.isIPv6(bare)) {
-    const lowered = bare.toLowerCase();
-    if (lowered === "::" || lowered === "::1") return true;
-    if (lowered.startsWith("::1")) return true;
-    if (lowered.startsWith("fc") || lowered.startsWith("fd")) return true;
-    if (lowered.startsWith("fe80")) return true;
-    return true;
-  }
-  return true;
-}
-
-export function validateBaseUrl(url) {
-  const value = String(url || "");
-  let parsed;
+/**
+ * Validates a base URL for AI providers using the shared SSRF protection.
+ * Now async to perform DNS resolution and check all resolved addresses.
+ * @param {string} url - URL to validate
+ * @returns {Promise<boolean>} true if valid public HTTPS URL
+ */
+export async function validateBaseUrl(url) {
   try {
-    parsed = new URL(value);
+    await validatePublicUrl(url);
+    return true;
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:") return false;
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (BLOCKED_HOSTNAMES.has(host)) return false;
-  if (net.isIP(host) !== 0) {
-    return !isPrivateIp(host);
-  }
-  // Non-IP hostnames: reject only explicit loopback/private names already
-  // blocked above; accept public HTTPS hostnames.
-  return true;
 }
+
+// Create safe fetch for provider connections (SSRF protected, no redirects)
+const safeFetch = createSafeFetch();
 
 const registry = createProviderRegistry({
   query,
   validateBaseUrl,
-  // Resolve fetch at call time so tests can mock globalThis.fetch.
-  fetchImpl: (...args) => globalThis.fetch(...args),
+  fetchImpl: (...args) => safeFetch(...args),
 });
 
 function sanitizeError(err) {

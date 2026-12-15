@@ -1,8 +1,49 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+
+// Mock the safe request for testing retries
+const mockSafeRequest = vi.hoisted(() => vi.fn());
+
+// Mock validatePublicUrl to do actual validation for SSRF tests
+const validatePublicUrlMock = vi.hoisted(() => ({
+  validatePublicUrl: vi.fn(async (url) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") {
+        throw new Error("URL must use HTTPS");
+      }
+      const hostname = parsed.hostname.toLowerCase();
+      // Block private IPs and hostnames
+      const blockedHostnames = ["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"];
+      if (blockedHostnames.includes(hostname)) {
+        throw new Error("Hostname is blocked");
+      }
+      // Check for private IP ranges
+      const privateRanges = [
+        /^10\./, /^192\.168\./, /^172\.(1[6-9]|2[0-9]|3[0-1])\./, /^169\.254\./,
+        /^127\./, /^100\.6[4-9]\./, /^100\.[7-9][0-9]\./, /^100\.1[0-9][0-9]\./, /^100\.1[0-9][0-9]\./,
+        /^::1$/, /^fc/, /^fd/, /^fe80/, /^::ffff:127\./, /^::ffff:10\./, /^::ffff:192\.168\./
+      ];
+      if (privateRanges.some(r => r.test(hostname))) {
+        throw new Error("Private IP blocked");
+      }
+      return { ok: true };
+    } catch (e) {
+      throw new Error(e.message || "Invalid URL");
+    }
+  }),
+}));
+
+vi.mock("../lib/url-safety.js", () => ({
+  requestWithResolvedPublicUrl: mockSafeRequest,
+  validatePublicUrl: validatePublicUrlMock.validatePublicUrl,
+}));
+
 import { sendLeadWebhook, WEBHOOK_TIMEOUT_MS, WEBHOOK_MAX_RETRIES, isWebhookUrlSafe } from "../lib/webhook.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  mockSafeRequest.mockReset();
+  validatePublicUrlMock.validatePublicUrl.mockReset();
 });
 
 describe("lib/webhook — lead notifications", () => {
@@ -30,10 +71,7 @@ describe("lib/webhook — lead notifications", () => {
   });
 
   it("retries failed webhook sends up to the max retries", async () => {
-    const fetchMock = vi.fn(async () => {
-      throw new Error("network down");
-    });
-    vi.stubGlobal("fetch", fetchMock);
+    mockSafeRequest.mockRejectedValue(new Error("network down"));
 
     const result = await sendLeadWebhook({
       webhookUrl: "https://93.184.216.34/webhook",
@@ -45,7 +83,7 @@ describe("lib/webhook — lead notifications", () => {
     });
 
     expect(result.success).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(WEBHOOK_MAX_RETRIES);
+    expect(mockSafeRequest).toHaveBeenCalledTimes(WEBHOOK_MAX_RETRIES);
   });
 
   it("rejects private and loopback targets", async () => {
