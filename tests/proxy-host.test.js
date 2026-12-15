@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import http from "node:http";
 
 // Mock the database module for HTTP tests
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
@@ -7,6 +8,7 @@ import { app } from "../src/server.js";
 
 let server;
 let baseUrl;
+let rawPort;
 const originalAllowedOrigins = process.env.ALLOWED_ORIGINS;
 const originalAppUrl = process.env.APP_URL;
 
@@ -14,6 +16,7 @@ beforeAll(async () => {
   server = app.listen(0);
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;
+  rawPort = port;
   baseUrl = `http://127.0.0.1:${port}`;
 });
 
@@ -39,6 +42,40 @@ async function chat(body, headers = {}) {
     body: JSON.stringify(body),
   });
   return { response, json: await response.json().catch(() => ({})) };
+}
+
+// Raw HTTP helper to set arbitrary headers including Host
+async function rawChat(body, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: rawPort,
+        path: "/api/chat",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(payload),
+          ...headers,
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            resolve({ response: res, json: JSON.parse(data || "{}") });
+          } catch {
+            resolve({ response: res, json: {} });
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
 }
 
 describe("HTTP — req.host trust proxy / X-Forwarded-Host isolation", () => {
@@ -156,6 +193,47 @@ describe("HTTP — req.host trust proxy / X-Forwarded-Host isolation", () => {
       state: { step: "intro", data: {}, extractedData: {} },
     }, { "X-Forwarded-Host": "platform.example.com" });
     expect(response.status).toBe(200);
+    delete process.env.ALLOWED_ORIGINS;
+  });
+
+  // Raw HTTP tests that explicitly set both Host and X-Forwarded-Host headers
+  // to prove trust proxy behavior cannot be spoofed by a trusted Host header
+
+  it("rejects when no Origin, Host is trusted but X-Forwarded-Host is untrusted (raw HTTP)", async () => {
+    process.env.ALLOWED_ORIGINS = "https://platform.example.com";
+    const { response, json } = await rawChat(
+      {
+        message: "مرحبا",
+        clientId: "demo",
+        state: { step: "intro", data: {}, extractedData: {} },
+      },
+      {
+        Host: "platform.example.com",              // trusted in ALLOWED_ORIGINS
+        "X-Forwarded-Host": "evil.example.com",   // untrusted
+      }
+    );
+    // req.host = "evil.example.com" (X-Forwarded-Host wins with trust proxy)
+    // which is NOT in ALLOWED_ORIGINS -> 403
+    expect(response.statusCode).toBe(403);
+    expect(json.error).toBe("ORIGIN_FORBIDDEN");
+    delete process.env.ALLOWED_ORIGINS;
+  });
+
+  it("allows when no Origin, Host is trusted and X-Forwarded-Host is also trusted (raw HTTP)", async () => {
+    process.env.ALLOWED_ORIGINS = "https://platform.example.com";
+    const { response, json } = await rawChat(
+      {
+        message: "مرحبا",
+        clientId: "demo",
+        state: { step: "intro", data: {}, extractedData: {} },
+      },
+      {
+        Host: "platform.example.com",                // trusted
+        "X-Forwarded-Host": "platform.example.com", // trusted
+      }
+    );
+    // req.host = "platform.example.com" (X-Forwarded-Host wins, and it's trusted)
+    expect(response.statusCode).toBe(200);
     delete process.env.ALLOWED_ORIGINS;
   });
 });
