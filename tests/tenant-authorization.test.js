@@ -1021,6 +1021,7 @@ describe("Tenant and Origin Authorization", () => {
     });
   });
 
-  // Real cache isolation tests are in tests/security.test.js to avoid mock conflicts
-  // This test file focuses on chat handler integration behavior
+  // Real cache isolation tests are in tests/tenant-origin-cache.test.js (unmocked security.js)
+  // and HTTP trust-proxy tests are in tests/proxy-host.test.js (real Express server)
+  // This test file focuses on chat handler integration behavior with mocked dependencies
 });
