@@ -56,7 +56,7 @@ function getProviderRegistry() {
 // Shared provider rate limit store (uses Redis in production, memory in dev/test)
 let providerRateLimitStore = null;
 
-function getProviderRateLimitStore() {
+export function getProviderRateLimitStore() {
   if (!providerRateLimitStore) {
     providerRateLimitStore = createProviderRateLimitStore();
   }

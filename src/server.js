@@ -94,6 +94,16 @@ async function ensureBootstrap() {
       if (!dbHealth.connected) {
         throw new Error(`Database unreachable: ${dbHealth.reason || "unknown"}`);
       }
+      // Also verify Redis connectivity for rate limit stores
+      await chatStore.assertReady();
+      await leadStore.assertReady();
+      await leadsStore.assertReady();
+      await adminLoginStore.assertReady();
+      await landingStore.assertReady();
+      // Verify provider rate limit store
+      const { getProviderRateLimitStore } = await import("../api/chat.js");
+      const providerStore = getProviderRateLimitStore();
+      await providerStore.assertReady();
     }
   })();
   return bootstrapPromise;
@@ -137,11 +147,12 @@ app.use(cookieParser());
 const RATE_LIMITED_MESSAGE = "أرسلت طلبات كثيرة — انتظر قليلاً وحاول مرة أخرى";
 
 // Create store wrappers with distinct prefixes sharing the same underlying Redis client
-const chatStore = createRateLimitStore("chat");
-const leadStore = createRateLimitStore("lead");
-const leadsStore = createRateLimitStore("leads");
-const adminLoginStore = createRateLimitStore("admin-login");
-const landingStore = createRateLimitStore("landing");
+// Pass each limiter's configured windowMs to the store
+const chatStore = createRateLimitStore("chat", config.rateLimit.chat.windowMs);
+const leadStore = createRateLimitStore("lead", config.rateLimit.lead.windowMs);
+const leadsStore = createRateLimitStore("leads", config.rateLimit.leads.windowMs);
+const adminLoginStore = createRateLimitStore("admin-login", config.rateLimit.adminLogin.windowMs);
+const landingStore = createRateLimitStore("landing", config.rateLimit.landing.windowMs);
 
 const chatRateLimit = rateLimit({
   windowMs: config.rateLimit.chat.windowMs,
@@ -173,6 +184,9 @@ const leadsRateLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   store: leadsStore,
+  handler: (req, res) => {
+    return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
+  },
 });
 
 const adminLoginRateLimit = rateLimit({

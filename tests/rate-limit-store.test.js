@@ -177,20 +177,59 @@ describe("rate-limit-store factory", () => {
     expect(resultB.totalHits).toBe(1); // Separate prefix, separate counter
   });
 
-  it("TTL/resetTime are honored", async () => {
+  it("TTL/resetTime are honored with custom windowMs", async () => {
     process.env.RATE_LIMIT_REDIS_URL = "https://fake-redis.upstash.io";
     process.env.RATE_LIMIT_REDIS_TOKEN = "fake-token";
     process.env.NODE_ENV = "production";
 
     const { createRateLimitStore } = await import("../lib/rate-limit-store.js");
-    const store = createRateLimitStore("test");
+    const store = createRateLimitStore("test", 3600000); // 1 hour window
 
     const result = await store.increment("key-with-ttl");
     
     expect(result.resetTime).toBeDefined();
     expect(result.resetTime).toBeInstanceOf(Date);
     expect(result.resetTime.getTime()).toBeGreaterThan(Date.now());
-    expect(result.resetTime.getTime()).toBeLessThanOrEqual(Date.now() + 60000 + 1000); // ~60s window + buffer
+    expect(result.resetTime.getTime()).toBeLessThanOrEqual(Date.now() + 3600000 + 1000); // ~1h window + buffer
+    
+    // Verify the Redis eval was called with the correct windowMs
+    expect(sharedFakeRedis.eval).toHaveBeenCalled();
+    const evalCall = sharedFakeRedis.eval.mock.calls[0];
+    expect(evalCall[3]).toBe("3600000"); // 4th arg is windowMs as string
+  });
+
+  it("different windows produce different TTL args", async () => {
+    process.env.RATE_LIMIT_REDIS_URL = "https://fake-redis.upstash.io";
+    process.env.RATE_LIMIT_REDIS_TOKEN = "fake-token";
+    process.env.NODE_ENV = "production";
+
+    const { createRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store1 = createRateLimitStore("test", 60000); // 1 min
+    const store2 = createRateLimitStore("test", 3600000); // 1 hour
+
+    await store1.increment("key1");
+    await store2.increment("key2");
+
+    // First call should have 60000, second should have 3600000
+    expect(sharedFakeRedis.eval.mock.calls[0][3]).toBe("60000");
+    expect(sharedFakeRedis.eval.mock.calls[1][3]).toBe("3600000");
+  });
+
+  it("in-memory store uses custom windowMs", async () => {
+    delete process.env.RATE_LIMIT_REDIS_URL;
+    delete process.env.RATE_LIMIT_REDIS_TOKEN;
+    process.env.NODE_ENV = "development";
+
+    const { createRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store = createRateLimitStore("memory-test", 3600000);
+
+    const result1 = await store.increment("mem-key");
+    const result2 = await store.increment("mem-key");
+    
+    expect(result1.totalHits).toBe(1);
+    expect(result2.totalHits).toBe(2);
+    expect(store.localKeys).toBe(true);
+    expect(result1.resetTime.getTime()).toBeLessThanOrEqual(Date.now() + 3600000 + 1000);
   });
 
   it("decrement works", async () => {

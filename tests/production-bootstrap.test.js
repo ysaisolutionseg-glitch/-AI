@@ -390,4 +390,68 @@ describe("production bootstrap", () => {
     await expect(start()).rejects.toThrow(/RATE_LIMIT_REDIS_URL/);
     await expect(start()).rejects.toThrow(/RATE_LIMIT_REDIS_TOKEN/);
   });
+
+  it("production bootstrap pings Redis and fails on ping failure", async () => {
+    // Create a fake Redis that fails ping
+    const failingRedis = {
+      store: new Map(),
+      eval: vi.fn(async (script, numKeys, key, ...args) => {
+        const existing = store.get(key) || { count: 0, ttl: 0 };
+        const newCount = existing.count + 1;
+        const ttl = args[1] ? parseInt(args[1], 10) : 60000;
+        store.set(key, { count: newCount, ttl });
+        return [newCount, ttl];
+      }),
+      incr: vi.fn(async (key) => {
+        const existing = store.get(key) || { count: 0, ttl: 0 };
+        const newCount = existing.count + 1;
+        store.set(key, { ...existing, count: newCount });
+        return newCount;
+      }),
+      pexpire: vi.fn(async (key, ttl) => 1),
+      pttl: vi.fn(async (key) => 60000),
+      decr: vi.fn(async (key) => 0),
+      del: vi.fn(async (key) => 1),
+      ping: vi.fn(async () => { throw new Error("Redis connection refused"); }),
+      quit: vi.fn(async () => "OK"),
+    };
+    
+    sharedFakeRedis = failingRedis;
+
+    mockValidateEnv.mockReturnValue({ ok: true, warnings: [] });
+
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => true,
+    }));
+
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn().mockResolvedValue({ migrated: true }),
+    }));
+
+    vi.doMock("../lib/config.js", () => ({
+      config: {
+        port: 3000,
+        nodeEnv: "production",
+        dataDir: "/tmp/test-data",
+        rateLimit: {
+          chat: { max: 30, windowMs: 3600000 },
+          lead: { max: 5, windowMs: 3600000 },
+          leads: { max: 60, windowMs: 60000 },
+          adminLogin: { max: 5, windowMs: 60000 },
+          landing: { max: 30, windowMs: 60000 },
+        },
+      },
+      validateEnv: mockValidateEnv,
+    }));
+
+    const { start } = await import("../src/server.js");
+    
+    // start() should throw when Redis ping fails
+    await expect(start()).rejects.toThrow("Redis connection refused");
+    
+    // Verify ping was called on the failing Redis
+    expect(failingRedis.ping).toHaveBeenCalled();
+  });
 });
