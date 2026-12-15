@@ -23,6 +23,7 @@ import {
 import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
+import { createProviderRateLimitStore } from "../lib/rate-limit-store.js";
 
 // Provider registry instance (lazy-initialized)
 let providerRegistry = null;
@@ -52,38 +53,29 @@ function getProviderRegistry() {
   return providerRegistry;
 }
 
-// Simple in-memory rate limit tracker for provider RPM limits, isolated by tenant
-// Key format: `${tenantId}:${providerId}` - ensures one tenant's rate limit doesn't block another
-const providerRateLimitState = new Map();
+// Shared provider rate limit store (uses Redis in production, memory in dev/test)
+let providerRateLimitStore = null;
+
+function getProviderRateLimitStore() {
+  if (!providerRateLimitStore) {
+    providerRateLimitStore = createProviderRateLimitStore();
+  }
+  return providerRateLimitStore;
+}
 
 /**
  * Checks if a provider is rate limited based on its RPM limit.
+ * Uses shared atomic store (Redis in production, memory in dev/test).
+ * Key format: `provider:<tenantId>:<providerId>` - ensures tenant/provider isolation.
+ * 
  * @param {Object} provider - Provider with id and rateLimitRpm
  * @param {string} tenantId - Tenant ID for isolation
- * @returns {Promise<{allowed: boolean, reason?: string}>}
+ * @returns {Promise<{allowed: boolean, totalHits: number, resetTime: number, reason?: string}>}
  */
-async function checkProviderRateLimit(provider, tenantId) {
-  const now = Date.now();
-  const windowMs = 60 * 1000; // 1 minute window
+export async function checkProviderRateLimit(provider, tenantId) {
+  const store = getProviderRateLimitStore();
   const limit = provider.rateLimitRpm || 60;
-
-  // Use composite key for tenant isolation
-  const key = `${tenantId}:${provider.id}`;
-  const state = providerRateLimitState.get(key) || { count: 0, windowStart: now };
-
-  // Reset window if expired
-  if (now - state.windowStart >= windowMs) {
-    state.count = 0;
-    state.windowStart = now;
-  }
-
-  if (state.count >= limit) {
-    return { allowed: false, reason: "rate_limit_exceeded" };
-  }
-
-  state.count++;
-  providerRateLimitState.set(key, state);
-  return { allowed: true };
+  return store.checkLimit(tenantId, provider.id, limit);
 }
 
 /**

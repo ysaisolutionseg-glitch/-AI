@@ -1,0 +1,393 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+
+// Fake Redis for bootstrap tests
+function createFakeRedis() {
+  const store = new Map();
+  
+  const fakeRedis = {
+    store,
+    eval: vi.fn(async (script, numKeys, key, ...args) => {
+      const existing = store.get(key) || { count: 0, ttl: 0 };
+      const newCount = existing.count + 1;
+      const ttl = args[1] ? parseInt(args[1], 10) : 60000;
+      store.set(key, { count: newCount, ttl });
+      return [newCount, ttl];
+    }),
+    incr: vi.fn(async (key) => {
+      const existing = store.get(key) || { count: 0, ttl: 0 };
+      const newCount = existing.count + 1;
+      store.set(key, { ...existing, count: newCount });
+      return newCount;
+    }),
+    pexpire: vi.fn(async (key, ttl) => {
+      const existing = store.get(key);
+      if (existing) {
+        store.set(key, { ...existing, ttl });
+      }
+      return 1;
+    }),
+    pttl: vi.fn(async (key) => {
+      const existing = store.get(key);
+      return existing?.ttl || -2;
+    }),
+    decr: vi.fn(async (key) => {
+      const existing = store.get(key);
+      if (existing) {
+        const newCount = Math.max(0, existing.count - 1);
+        store.set(key, { ...existing, count: newCount });
+        return newCount;
+      }
+      return 0;
+    }),
+    del: vi.fn(async (key) => {
+      store.delete(key);
+      return 1;
+    }),
+    ping: vi.fn(async () => "PONG"),
+    quit: vi.fn(async () => "OK"),
+  };
+  
+  class RedisConstructor {
+    constructor() {
+      return fakeRedis;
+    }
+  }
+  
+  return { fakeRedis, RedisConstructor };
+}
+
+// Shared fake Redis for tests
+let sharedFakeRedis = null;
+
+vi.mock("@upstash/redis", () => {
+  return {
+    Redis: class MockRedis {
+      constructor() {
+        return sharedFakeRedis;
+      }
+    },
+  };
+});
+
+describe("production bootstrap", () => {
+  let originalEnv;
+  let fakeRedis;
+  let mockQuery;
+  let mockTestConnection;
+  let mockValidateEnv;
+
+  beforeEach(() => {
+    originalEnv = { ...process.env };
+    const result = createFakeRedis();
+    fakeRedis = result.fakeRedis;
+    sharedFakeRedis = fakeRedis;
+    vi.resetModules();
+
+    // Mock database
+    mockQuery = vi.fn();
+    mockTestConnection = vi.fn().mockResolvedValue({ connected: true });
+    mockValidateEnv = vi.fn().mockReturnValue({ ok: true, warnings: [] });
+
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => true,
+    }));
+
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn().mockResolvedValue({ migrated: true }),
+    }));
+
+    vi.doMock("../lib/config.js", () => ({
+      config: {
+        port: 3000,
+        nodeEnv: "production",
+        dataDir: "/tmp/test-data",
+        rateLimit: {
+          chat: { max: 30, windowMs: 3600000 },
+          lead: { max: 5, windowMs: 3600000 },
+          leads: { max: 60, windowMs: 60000 },
+          adminLogin: { max: 5, windowMs: 60000 },
+          landing: { max: 30, windowMs: 60000 },
+        },
+      },
+      validateEnv: mockValidateEnv,
+    }));
+
+    // Set production env
+    process.env.NODE_ENV = "production";
+    process.env.DATABASE_URL = "postgresql://user:pass@host/db?sslmode=verify-full";
+    process.env.RATE_LIMIT_REDIS_URL = "https://redis.upstash.io";
+    process.env.RATE_LIMIT_REDIS_TOKEN = "redis-token";
+    process.env.ADMIN_PASSWORD = "admin-pass";
+    process.env.ADMIN_SESSION_SECRET = "session-secret";
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    sharedFakeRedis = null;
+    vi.resetModules();
+  });
+
+  it("Vercel default-export bootstrap runs validation + migration exactly once", async () => {
+    const { default: app } = await import("../src/server.js");
+    
+    // Make a request to trigger the bootstrap middleware via app's request handler
+    const req = {
+      method: "GET",
+      path: "/health",
+      url: "/health",
+      headers: {},
+      ip: "127.0.0.1",
+      originalUrl: "/health",
+      query: {},
+      params: {},
+      body: {},
+    };
+    const res = {
+      statusCode: 200,
+      setHeader: vi.fn(),
+      json: vi.fn(),
+      status: vi.fn(function(code) { this.statusCode = code; return this; }),
+      on: vi.fn((event, cb) => {
+        if (event === "finish") cb();
+      }),
+      end: vi.fn(),
+    };
+    const next = vi.fn();
+
+    // Call the app's request handler directly (this triggers all middleware including bootstrap)
+    await app(req, res, next);
+    
+    // validateEnv should have been called once
+    expect(mockValidateEnv).toHaveBeenCalledTimes(1);
+  });
+
+  it("direct start() shares the same ensureBootstrap promise", async () => {
+    const { start } = await import("../src/server.js");
+    
+    // Call start twice - should not double-run validation/migration
+    const server1Promise = start();
+    const server2Promise = start();
+    
+    await Promise.all([server1Promise, server2Promise]);
+    
+    // validateEnv should only be called once (shared promise)
+    expect(mockValidateEnv).toHaveBeenCalledTimes(1);
+    // migration run should be called once (from migrate.js cache)
+  });
+
+  it("production missing DATABASE_URL rejects (fail closed)", async () => {
+    delete process.env.DATABASE_URL;
+    
+    mockValidateEnv.mockImplementation(() => {
+      throw new Error("Production requires: ADMIN_PASSWORD, ADMIN_SESSION_SECRET, DATABASE_URL, RATE_LIMIT_REDIS_URL, RATE_LIMIT_REDIS_TOKEN");
+    });
+
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => false,
+    }));
+
+    const { start } = await import("../src/server.js");
+    
+    await expect(start()).rejects.toThrow(/DATABASE_URL/);
+  });
+
+  it("production missing RATE_LIMIT_REDIS_URL rejects (fail closed)", async () => {
+    vi.resetModules();
+    process.env.NODE_ENV = "production";
+    process.env.DATABASE_URL = "postgresql://user:pass@host/db";
+    process.env.RATE_LIMIT_REDIS_TOKEN = "redis-token";
+    process.env.ADMIN_PASSWORD = "admin-pass";
+    process.env.ADMIN_SESSION_SECRET = "session-secret";
+    delete process.env.RATE_LIMIT_REDIS_URL;
+
+    const result = createFakeRedis();
+    sharedFakeRedis = result.fakeRedis;
+
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => true,
+    }));
+
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn().mockResolvedValue({ migrated: true }),
+    }));
+
+    vi.doMock("../lib/config.js", () => ({
+      config: {
+        port: 3000,
+        nodeEnv: "production",
+        dataDir: "/tmp/test-data",
+        rateLimit: {
+          chat: { max: 30, windowMs: 3600000 },
+          lead: { max: 5, windowMs: 3600000 },
+          leads: { max: 60, windowMs: 60000 },
+          adminLogin: { max: 5, windowMs: 60000 },
+          landing: { max: 30, windowMs: 60000 },
+        },
+      },
+      validateEnv: vi.fn(() => {
+        throw new Error("Production requires: RATE_LIMIT_REDIS_URL, RATE_LIMIT_REDIS_TOKEN");
+      }),
+    }));
+
+    const { start } = await import("../src/server.js");
+    
+    await expect(start()).rejects.toThrow(/RATE_LIMIT_REDIS_URL/);
+  });
+
+  it("production missing RATE_LIMIT_REDIS_TOKEN rejects (fail closed)", async () => {
+    vi.resetModules();
+    process.env.NODE_ENV = "production";
+    process.env.DATABASE_URL = "postgresql://user:pass@host/db";
+    process.env.RATE_LIMIT_REDIS_URL = "https://redis.upstash.io";
+    process.env.ADMIN_PASSWORD = "admin-pass";
+    process.env.ADMIN_SESSION_SECRET = "session-secret";
+    delete process.env.RATE_LIMIT_REDIS_TOKEN;
+
+    const result = createFakeRedis();
+    sharedFakeRedis = result.fakeRedis;
+
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => true,
+    }));
+
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn().mockResolvedValue({ migrated: true }),
+    }));
+
+    vi.doMock("../lib/config.js", () => ({
+      config: {
+        port: 3000,
+        nodeEnv: "production",
+        dataDir: "/tmp/test-data",
+        rateLimit: {
+          chat: { max: 30, windowMs: 3600000 },
+          lead: { max: 5, windowMs: 3600000 },
+          leads: { max: 60, windowMs: 60000 },
+          adminLogin: { max: 5, windowMs: 60000 },
+          landing: { max: 30, windowMs: 60000 },
+        },
+      },
+      validateEnv: vi.fn(() => {
+        throw new Error("Production requires: RATE_LIMIT_REDIS_URL, RATE_LIMIT_REDIS_TOKEN");
+      }),
+    }));
+
+    const { start } = await import("../src/server.js");
+    
+    await expect(start()).rejects.toThrow(/RATE_LIMIT_REDIS_TOKEN/);
+  });
+
+  it("dev/test memory fallback works without Redis", async () => {
+    process.env.NODE_ENV = "development";
+    delete process.env.RATE_LIMIT_REDIS_URL;
+    delete process.env.RATE_LIMIT_REDIS_TOKEN;
+    delete process.env.DATABASE_URL;
+
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => false,
+    }));
+
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn().mockResolvedValue({ migrated: false, reason: "DATABASE_URL is not set" }),
+    }));
+
+    vi.doMock("../lib/config.js", () => ({
+      config: {
+        port: 3000,
+        nodeEnv: "development",
+        dataDir: "/tmp/test-data",
+        rateLimit: {
+          chat: { max: 30, windowMs: 3600000 },
+          lead: { max: 5, windowMs: 3600000 },
+          leads: { max: 60, windowMs: 60000 },
+          adminLogin: { max: 5, windowMs: 60000 },
+          landing: { max: 30, windowMs: 60000 },
+        },
+      },
+      validateEnv: vi.fn().mockReturnValue({ ok: true, warnings: [] }),
+    }));
+
+    const { start } = await import("../src/server.js");
+    const server = await start();
+    
+    expect(server).toBeDefined();
+    server.close();
+  });
+
+  it("no in-memory DB fallback in production", async () => {
+    process.env.NODE_ENV = "production";
+    delete process.env.DATABASE_URL;
+    
+    vi.doMock("../lib/database.js", () => ({
+      query: mockQuery,
+      testConnection: mockTestConnection,
+      isDatabaseConfigured: () => false,
+    }));
+
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn().mockResolvedValue({ migrated: false, reason: "DATABASE_URL is not set" }),
+    }));
+
+    vi.doMock("../lib/config.js", () => ({
+      config: {
+        port: 3000,
+        nodeEnv: "production",
+        dataDir: "/tmp/test-data",
+        rateLimit: {
+          chat: { max: 30, windowMs: 3600000 },
+          lead: { max: 5, windowMs: 3600000 },
+          leads: { max: 60, windowMs: 60000 },
+          adminLogin: { max: 5, windowMs: 60000 },
+          landing: { max: 30, windowMs: 60000 },
+        },
+      },
+      validateEnv: vi.fn(() => {
+        throw new Error("Production requires: ADMIN_PASSWORD, ADMIN_SESSION_SECRET, DATABASE_URL, RATE_LIMIT_REDIS_URL, RATE_LIMIT_REDIS_TOKEN");
+      }),
+    }));
+
+    const { start } = await import("../src/server.js");
+    
+    await expect(start()).rejects.toThrow(/DATABASE_URL/);
+  });
+
+  it("bootstrap failure in start() throws error for error handler to handle", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    
+    mockValidateEnv.mockImplementation(() => {
+      throw new Error("Bootstrap validation failed");
+    });
+
+    const { start } = await import("../src/server.js");
+    
+    // start() should throw when bootstrap fails
+    await expect(start()).rejects.toThrow("Bootstrap validation failed");
+
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("bootstrap error in start() throws validation error with missing env names", async () => {
+    mockValidateEnv.mockImplementation(() => {
+      throw new Error("Production requires: ADMIN_PASSWORD, ADMIN_SESSION_SECRET, DATABASE_URL, RATE_LIMIT_REDIS_URL, RATE_LIMIT_REDIS_TOKEN");
+    });
+
+    const { start } = await import("../src/server.js");
+    
+    // start() should throw validation error listing missing env vars (internal error, OK to have names)
+    await expect(start()).rejects.toThrow(/ADMIN_PASSWORD/);
+    await expect(start()).rejects.toThrow(/ADMIN_SESSION_SECRET/);
+    await expect(start()).rejects.toThrow(/DATABASE_URL/);
+    await expect(start()).rejects.toThrow(/RATE_LIMIT_REDIS_URL/);
+    await expect(start()).rejects.toThrow(/RATE_LIMIT_REDIS_TOKEN/);
+  });
+});

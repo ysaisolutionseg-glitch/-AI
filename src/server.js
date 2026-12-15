@@ -67,6 +67,7 @@ import {
   validateFollowupSequence,
   validateQuietHours,
 } from "../lib/followup.js";
+import { createRateLimitStore } from "../lib/rate-limit-store.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 import { metric } from "@vercel/functions";
@@ -76,6 +77,37 @@ const publicDir = path.join(__dirname, "..", "public");
 
 export const app = express();
 app.set("trust proxy", 1);
+
+// Bootstrap middleware - runs validation + migration exactly once before any route
+let bootstrapPromise = null;
+async function ensureBootstrap() {
+  if (bootstrapPromise) {
+    return bootstrapPromise;
+  }
+  bootstrapPromise = (async () => {
+    validateEnv();
+    await runDatabaseMigration();
+    // In production, verify DB reachability
+    if (process.env.NODE_ENV === "production") {
+      const { testConnection } = await import("../lib/database.js");
+      const dbHealth = await testConnection();
+      if (!dbHealth.connected) {
+        throw new Error(`Database unreachable: ${dbHealth.reason || "unknown"}`);
+      }
+    }
+  })();
+  return bootstrapPromise;
+}
+
+// Early bootstrap middleware - runs before any route handler
+app.use(async (req, res, next) => {
+  try {
+    await ensureBootstrap();
+    next();
+  } catch (err) {
+    next(err); // Let the generic error handler respond with 500
+  }
+});
 
 app.use(securityMiddleware());
 app.use(
@@ -104,12 +136,20 @@ app.use(cookieParser());
 
 const RATE_LIMITED_MESSAGE = "أرسلت طلبات كثيرة — انتظر قليلاً وحاول مرة أخرى";
 
+// Create store wrappers with distinct prefixes sharing the same underlying Redis client
+const chatStore = createRateLimitStore("chat");
+const leadStore = createRateLimitStore("lead");
+const leadsStore = createRateLimitStore("leads");
+const adminLoginStore = createRateLimitStore("admin-login");
+const landingStore = createRateLimitStore("landing");
+
 const chatRateLimit = rateLimit({
   windowMs: config.rateLimit.chat.windowMs,
   limit: config.rateLimit.chat.max,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(req.ip),
+  store: chatStore,
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
   },
@@ -121,6 +161,7 @@ const leadRateLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(req.ip),
+  store: leadStore,
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
   },
@@ -131,6 +172,7 @@ const leadsRateLimit = rateLimit({
   limit: config.rateLimit.leads.max,
   standardHeaders: true,
   legacyHeaders: false,
+  store: leadsStore,
 });
 
 const adminLoginRateLimit = rateLimit({
@@ -138,6 +180,7 @@ const adminLoginRateLimit = rateLimit({
   limit: config.rateLimit.adminLogin.max,
   standardHeaders: true,
   legacyHeaders: false,
+  store: adminLoginStore,
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
   },
@@ -148,6 +191,7 @@ const landingRateLimit = rateLimit({
   limit: config.rateLimit.landing.max,
   standardHeaders: true,
   legacyHeaders: false,
+  store: landingStore,
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
   },
@@ -823,6 +867,7 @@ app.use((req, res) => {
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
   const status = err?.status || 500;
+  console.error("[ERROR HANDLER]", err?.message || err, "status:", status, "path:", req.path);
   if (status >= 500) {
     logError(err);
   }
@@ -836,10 +881,8 @@ export function errorHandler(err, req, res, next) {
 app.use(errorHandler);
 
 export async function start() {
-  // Auto-migration runs before the listener; when DATABASE_URL is missing it is
-  // skipped and the in-memory fallback store takes over.
-  await runDatabaseMigration();
-  validateEnv();
+  // Use shared bootstrap promise - runs validation + migration + DB reachability exactly once
+  await ensureBootstrap();
   const server = app.listen(config.port, () => {
     console.log(`YS AI Solutions server listening on port ${config.port}`);
   });
