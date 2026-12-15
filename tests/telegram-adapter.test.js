@@ -46,9 +46,10 @@ describe("TelegramAdapter", () => {
     expect(caps.maxTextLength).toBe(4096);
   });
 
-  it("accepts webhooks when no secret is configured", async () => {
+  it("rejects webhooks when no secret is configured", async () => {
     const result = await new TelegramAdapter().verifyWebhook({ headers: {} });
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe("missing_secret");
   });
 
   it("rejects a webhook with the wrong secret token", async () => {

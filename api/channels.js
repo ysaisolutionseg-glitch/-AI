@@ -18,6 +18,42 @@ import { getAllChannels, getChannel } from "../lib/channels/registry.js";
 export const SECRET_FIELDS = ["botToken", "webhookSecret", "accessToken", "verifyToken", "appSecret"];
 export const MASK = "********";
 
+/**
+ * Required secret fields per channel for webhook verification.
+ * Enabling a channel requires these secrets to be present and non-empty.
+ */
+export const REQUIRED_WEBHOOK_SECRETS = {
+  whatsapp: ["appSecret"],
+  telegram: ["webhookSecret"],
+};
+
+/**
+ * Validate that required webhook secrets are present when enabling a channel.
+ *
+ * @param {string} channel
+ * @param {object} config
+ * @param {boolean} enabled
+ * @returns {{ok: boolean, error?: {code: string, message: string}}}
+ */
+export function validateChannelSecrets(channel, config, enabled) {
+  if (!enabled) return { ok: true };
+  const required = REQUIRED_WEBHOOK_SECRETS[channel];
+  if (!required) return { ok: true };
+  for (const field of required) {
+    const value = config?.[field];
+    if (value === undefined || value === null || String(value).trim() === "") {
+      return {
+        ok: false,
+        error: {
+          code: "VALIDATION_FAILED",
+          message: `Channel "${channel}" requires ${field} to be enabled`,
+        },
+      };
+    }
+  }
+  return { ok: true };
+}
+
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -166,9 +202,14 @@ export async function createTenantChannelHandler(req, res) {
   }
 
   const config = mergeChannelConfig({}, req.body?.config);
+  const enabled = req.body?.enabled === undefined ? true : Boolean(req.body.enabled);
+  const validation = validateChannelSecrets(name, config, enabled);
+  if (!validation.ok) {
+    return res.status(400).json({ error: validation.error });
+  }
   const row = await upsertChannelConfig(tenant.id, name, {
     config,
-    enabled: req.body?.enabled === undefined ? true : Boolean(req.body.enabled),
+    enabled,
   });
 
   return res.status(201).json({ channel: serializeChannel(row) });
@@ -197,6 +238,13 @@ export async function updateTenantChannelHandler(req, res) {
   }
   if (req.body?.enabled !== undefined) {
     patch.enabled = Boolean(req.body.enabled);
+  }
+
+  const configToValidate = patch.config ?? existing.config;
+  const enabledToValidate = patch.enabled ?? existing.enabled;
+  const validation = validateChannelSecrets(name, configToValidate, enabledToValidate);
+  if (!validation.ok) {
+    return res.status(400).json({ error: validation.error });
   }
 
   const row = await upsertChannelConfig(tenant.id, name, patch);

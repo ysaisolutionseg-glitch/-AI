@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import crypto from "node:crypto";
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
@@ -18,6 +19,12 @@ let baseUrl;
 
 const TELEGRAM_SECRET = "tg-secret";
 const WHATSAPP_VERIFY = "wa-verify";
+const WHATSAPP_APP_SECRET = "wa-app-secret";
+
+function signWhatsAppBody(body) {
+  const raw = JSON.stringify(body);
+  return "sha256=" + crypto.createHmac("sha256", WHATSAPP_APP_SECRET).update(raw).digest("hex");
+}
 
 function telegramUpdate(text, { id = "777", messageId = 1 } = {}) {
   return {
@@ -117,6 +124,7 @@ async function configureWhatsApp(enabled = true) {
       phoneNumberId: "123",
       accessToken: "token",
       verifyToken: WHATSAPP_VERIFY,
+      appSecret: "wa-app-secret",
       approvedTemplates: ["lead_followup"],
     },
     enabled,
@@ -208,9 +216,11 @@ describe("WhatsApp webhook", () => {
       "01008920677",
       "صح",
     ].entries()) {
+      const body = whatsappUpdate(text, { messageId: `wamid.${index}` });
       const { response, json } = await postJson(
         "/api/whatsapp/webhook",
-        whatsappUpdate(text, { messageId: `wamid.${index}` }),
+        body,
+        { "x-hub-signature-256": signWhatsAppBody(body) },
       );
       expect(response.status).toBe(200);
       seen.push(json);
@@ -231,7 +241,10 @@ describe("WhatsApp webhook", () => {
     await postJson("/api/telegram/webhook", telegramUpdate("Ahmed", { messageId: 2 }), {
       "x-telegram-bot-api-secret-token": TELEGRAM_SECRET,
     });
-    await postJson("/api/whatsapp/webhook", whatsappUpdate("مرحبا", { id: "777" }));
+    const waBody = whatsappUpdate("مرحبا", { id: "777" });
+    await postJson("/api/whatsapp/webhook", waBody, {
+      "x-hub-signature-256": signWhatsAppBody(waBody),
+    });
 
     expect((await getChannelSession("demo", "telegram", "777")).state.conversationState.step).toBe(
       "propertyType",
@@ -243,10 +256,16 @@ describe("WhatsApp webhook", () => {
 
   it("does not send a reply after STOP", async () => {
     await configureWhatsApp();
-    await postJson("/api/whatsapp/webhook", whatsappUpdate("مرحبا"));
+    const firstBody = whatsappUpdate("مرحبا");
+    await postJson("/api/whatsapp/webhook", firstBody, {
+      "x-hub-signature-256": signWhatsAppBody(firstBody),
+    });
     vi.mocked(WhatsAppAdapter.prototype.send).mockClear();
 
-    const { response } = await postJson("/api/whatsapp/webhook", whatsappUpdate("STOP", { messageId: "w2" }));
+    const stopBody = whatsappUpdate("STOP", { messageId: "w2" });
+    const { response } = await postJson("/api/whatsapp/webhook", stopBody, {
+      "x-hub-signature-256": signWhatsAppBody(stopBody),
+    });
     expect(response.status).toBe(200);
     expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalled();
     expect((await getChannelSession("demo", "whatsapp", "2010")).optedOut).toBe(true);

@@ -124,7 +124,7 @@ describe("tenant channel management", () => {
   it("patches config and preserves a masked secret", async () => {
     await request("/api/tenants/demo/channels", {
       method: "POST",
-      body: { channel: "telegram", config: { botToken: "real-token" } },
+      body: { channel: "telegram", config: { botToken: "real-token", webhookSecret: "old-secret" } },
     });
 
     const patched = await request("/api/tenants/demo/channels/telegram", {
