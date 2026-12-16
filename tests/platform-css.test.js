@@ -41,11 +41,53 @@ describe("YS Dalil platform CSS", () => {
     expect(body).toMatch(/\.hero-logo\s*\{[^}]*inset-inline-end:/s);
     expect(body).toMatch(/\.hero-media\s*\{[^}]*position:\s*absolute/s);
     expect(body).toContain("scaleX(-1)");
-    expect(body).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*\.hero-logo\s*\{[^}]*left:\s*50%/);
     expect(body).toMatch(/@media\s*\(max-width:\s*1024px\)/);
     expect(body).toMatch(/@media\s*\(max-width:\s*767px\)/);
     expect(body).toMatch(/\.menu-toggle\s*\{[^}]*display:\s*none/s);
     expect(body).toMatch(/#menu-toggle\[aria-expanded="true"\]/);
+  });
+
+  it("rebuilds the mobile hero around the approved mockup composition", async () => {
+    const body = await (await fetch(`${baseUrl}/css/platform.css`)).text();
+    const start = body.indexOf("@media (max-width: 767px)");
+    expect(start).toBeGreaterThan(-1);
+    const end = body.indexOf("@media (max-width: 380px)", start);
+    const mobile = body.slice(start, end > -1 ? end : body.length);
+    // vivid city backdrop with a legibility scrim
+    expect(mobile).toMatch(/\.hero-media\s*\{[^}]*opacity:\s*0\.9/);
+    // geometric D floats over the podium on the inline-end side
+    expect(mobile).toMatch(/\.hero-logo\s*\{[^}]*inset-block-start:\s*\d+%/);
+    expect(mobile).toMatch(/\.hero-logo\s*\{[^}]*inset-inline-end:/);
+    // start-aligned overlay copy beside the logo
+    expect(mobile).toMatch(/\.hero-copy\s*\{[^}]*text-align:\s*start/);
+    expect(mobile).toMatch(/\.hero-description\s*\{[^}]*max-width:\s*\d+%/);
+    expect(mobile).toMatch(/\.hero-ctas\s*\{[^}]*flex-direction:\s*column/);
+    // glass features card in the mockup's two-by-two grid
+    expect(mobile).toMatch(/\.hero-features\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+    expect(mobile).toMatch(/\.hero-features\s*\{[^}]*backdrop-filter/);
+    // scroll cue and login pill visible like the mockup
+    expect(mobile).toMatch(/\.scroll-cue\s*\{[^}]*display:\s*inline-flex/);
+    expect(mobile).toMatch(/\.login-link\s*\{[^}]*display:\s*inline-flex/);
+  });
+
+  it("scopes the no-JS mobile nav fallback so scripts keep control of the menu", async () => {
+    const body = await (await fetch(`${baseUrl}/css/platform.css`)).text();
+    // without JS the header hover/focus fallback must still reveal the nav
+    expect(body).toMatch(/\.no-js\s+\.nav-inner:hover\s+\.nav-links/);
+    expect(body).toMatch(/\.no-js\s+\.nav-inner:focus-within\s+\.nav-links/);
+    // with JS running the same fallback must not open the menu on every header tap
+    expect(body).not.toMatch(/(?<!\.no-js\s)\.nav-inner:hover\s+\.nav-links/);
+    expect(body).not.toMatch(/(?<!\.no-js\s)\.nav-inner:focus-within\s+\.nav-links/);
+  });
+
+  it("keeps every header control reachable on a 320px screen", async () => {
+    const body = await (await fetch(`${baseUrl}/css/platform.css`)).text();
+    const start = body.indexOf("@media (max-width: 380px)");
+    expect(start).toBeGreaterThan(-1);
+    const end = body.indexOf("@media (prefers-reduced-motion", start);
+    const small = body.slice(start, end > -1 ? end : body.length);
+    // the wordmark yields to the logo alone so login, language, and menu never clip
+    expect(small).toMatch(/\.brand-copy\s*\{\s*display:\s*none/);
   });
 
   it("preserves accessible interaction, overflow guards, and reduced motion", async () => {

@@ -2,6 +2,12 @@
 (function (global) {
   "use strict";
 
+  // The page ships with class="no-js" so the CSS hover/focus fallback can reach
+  // the nav without scripts; once this file runs, the script-driven menu owns it.
+  if (global.document && global.document.body) {
+    global.document.body.classList.remove("no-js");
+  }
+
   var STORAGE_KEY = "ys-dalil-language";
   var metadata = {
     ar: {

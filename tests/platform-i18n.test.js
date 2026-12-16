@@ -45,9 +45,11 @@ function loadModule(storedLanguage) {
   const formError = control();
   formError.textContent = "";
   const documentListeners = {};
+  const bodyClasses = [];
   const document = {
     readyState: "complete",
     documentElement: { lang: "ar", dir: "rtl" },
+    body: { classList: { remove(name) { bodyClasses.push(name); } } },
     title: "",
     addEventListener(type, callback) { documentListeners[type] = callback; },
     querySelector(selector) {
@@ -83,7 +85,7 @@ function loadModule(storedLanguage) {
     },
   };
   vm.runInNewContext(code, sandbox, { filename: "public/platform-i18n.js" });
-  return { window, document, text, menuToggle, languageToggle, navLinks, documentListeners, meta, storage, formError };
+  return { window, document, text, menuToggle, languageToggle, navLinks, documentListeners, meta, storage, formError, bodyClasses };
 }
 
 describe("YS Dalil localization and navigation", () => {
@@ -94,6 +96,11 @@ describe("YS Dalil localization and navigation", () => {
     expect(document.title).toContain("YS Dalil");
     expect(document.title).toContain("منصة ذكية");
     expect(meta.content).toContain("YS Dalil");
+  });
+
+  it("clears the no-JS marker so scripts take over the mobile menu", () => {
+    const { bodyClasses } = loadModule();
+    expect(bodyClasses).toContain("no-js");
   });
 
   it("switches visible copy, attributes, direction, and metadata to English", () => {

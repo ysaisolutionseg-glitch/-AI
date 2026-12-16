@@ -33,6 +33,13 @@ describe("YS Dalil independent platform homepage", () => {
     expect(body).toContain('href="/assets/favicon-ys-dalil.svg"');
   });
 
+  it("marks the document no-JS until the platform script boots", async () => {
+    const res = await fetch(`${baseUrl}/`);
+    const body = await res.text();
+    expect(body).toContain('<body class="no-js">');
+    expect(body).not.toContain("<script>document.body");
+  });
+
   it("uses the supplied local artwork independently from the selectable text", async () => {
     const body = await (await fetch(`${baseUrl}/`)).text();
     expect(body).toContain('srcset="/assets/ys-dalil-city.webp"');
