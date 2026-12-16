@@ -5,12 +5,13 @@ import vm from "node:vm";
 
 const sourcePath = path.join(process.cwd(), "public", "lead-form.js");
 
-function loadModule() {
+function loadModule(language = "ar") {
   const code = fs.readFileSync(sourcePath, "utf8");
   const listeners = {};
   const opened = [];
   const document = {
     readyState: "complete",
+    documentElement: { lang: language, dir: language === "ar" ? "rtl" : "ltr" },
     addEventListener(type, callback) {
       listeners[type] = callback;
     },
@@ -98,5 +99,25 @@ describe("professional WhatsApp lead form", () => {
     listeners.submit(event);
     expect(opened).toHaveLength(0);
     expect(event.error.textContent).toContain("الاسم");
+  });
+
+  it("builds an English WhatsApp message when the page is English", () => {
+    const { api } = loadModule("en");
+    const url = api.buildWhatsAppUrl({ vertical: "Real estate", name: " Ahmed ", company: " Nile ", inquiries: " 50 " });
+    const message = new URL(url).searchParams.get("text");
+    expect(message).toBe([
+      "Hello YS Dalil, I'm Ahmed from Nile.",
+      "I'd like to request a demo for the Real estate industry.",
+      "Approximate monthly inquiries: 50.",
+      "Can we schedule a suitable time?",
+    ].join("\n"));
+  });
+
+  it("shows an English validation error without opening WhatsApp", () => {
+    const { listeners, opened } = loadModule("en");
+    const event = formEvent({ vertical: "Real estate", name: "", company: "Nile", inquiries: "50" });
+    listeners.submit(event);
+    expect(opened).toHaveLength(0);
+    expect(event.error.textContent).toBe("Please enter your name and company so we can prepare your request.");
   });
 });

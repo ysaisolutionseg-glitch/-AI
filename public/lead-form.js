@@ -8,19 +8,34 @@
     return String(value == null ? "" : value).trim();
   }
 
+  function getLanguage() {
+    return global.document && global.document.documentElement && global.document.documentElement.lang === "en" ? "en" : "ar";
+  }
+
   function buildWhatsAppUrl(input) {
     var values = input || {};
-    var vertical = clean(values.vertical) || "غير محدد";
-    var name = clean(values.name) || "غير محدد";
-    var company = clean(values.company) || "غير محدد";
-    var companyLabel = /^شركة(?:\s|$)/.test(company) ? company : "شركة " + company;
-    var inquiries = clean(values.inquiries) || "غير محدد";
-    var message = [
-      "أهلًا YS Dalil، أنا " + name + " من " + companyLabel + ".",
-      "عايز أطلب Demo في مجال " + vertical + ".",
-      "عدد الاستفسارات الشهرية تقريبًا: " + inquiries + ".",
-      "ممكن نحدد موعد مناسب؟",
-    ].join("\n");
+    var language = getLanguage();
+    var vertical = clean(values.vertical) || (language === "en" ? "Not specified" : "غير محدد");
+    var name = clean(values.name) || (language === "en" ? "Not specified" : "غير محدد");
+    var company = clean(values.company) || (language === "en" ? "Not specified" : "غير محدد");
+    var inquiries = clean(values.inquiries) || (language === "en" ? "Not specified" : "غير محدد");
+    var message;
+    if (language === "en") {
+      message = [
+        "Hello YS Dalil, I'm " + name + " from " + company + ".",
+        "I'd like to request a demo for the " + vertical + " industry.",
+        "Approximate monthly inquiries: " + inquiries + ".",
+        "Can we schedule a suitable time?",
+      ].join("\n");
+    } else {
+      var companyLabel = /^شركة(?:\s|$)/.test(company) ? company : "شركة " + company;
+      message = [
+        "أهلًا YS Dalil، أنا " + name + " من " + companyLabel + ".",
+        "عايز أطلب Demo في مجال " + vertical + ".",
+        "عدد الاستفسارات الشهرية تقريبًا: " + inquiries + ".",
+        "ممكن نحدد موعد مناسب؟",
+      ].join("\n");
+    }
     return "https://wa.me/" + BUSINESS_WHATSAPP_NUMBER + "?text=" + encodeURIComponent(message);
   }
 
@@ -43,7 +58,11 @@
       };
       var error = form.querySelector("[data-ys-form-error]");
       if (!clean(values.name) || !clean(values.company)) {
-        if (error) error.textContent = "من فضلك اكتب الاسم والشركة عشان نجهز طلبك.";
+        if (error) {
+          error.textContent = getLanguage() === "en"
+            ? "Please enter your name and company so we can prepare your request."
+            : "من فضلك اكتب الاسم والشركة عشان نجهز طلبك.";
+        }
         return;
       }
 
