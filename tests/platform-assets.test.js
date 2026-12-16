@@ -34,6 +34,26 @@ describe("YS Dalil SVG assets", () => {
     expect(body).toContain('viewBox="0 0 32 32"');
   });
 
+  it("serves the owner-supplied hero background with a WebP alternative", async () => {
+    const png = await fetch(`${baseUrl}/assets/ys-dalil-city.png`);
+    expect(png.status).toBe(200);
+    expect(png.headers.get("content-type") || "").toContain("image/png");
+    const webp = await fetch(`${baseUrl}/assets/ys-dalil-city.webp`);
+    expect(webp.status).toBe(200);
+    expect(webp.headers.get("content-type") || "").toContain("image/webp");
+  });
+
+  it("serves the independent three-dimensional D logo as a titled SVG", async () => {
+    const res = await fetch(`${baseUrl}/assets/logo-ys-dalil-3d.svg`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type") || "").toContain("image/svg+xml");
+    const body = (await res.text()).trim();
+    expect(body.startsWith("<svg")).toBe(true);
+    expect(body).toContain("viewBox=");
+    expect(body).toMatch(/<title(?:\s|>)/);
+    expect(body).toContain("linearGradient");
+  });
+
   it("keeps existing YS Aqar assets available", async () => {
     for (const asset of ["logo-ys-aqar.svg", "favicon-ys-aqar.svg"]) {
       const res = await fetch(`${baseUrl}/assets/${asset}`);
