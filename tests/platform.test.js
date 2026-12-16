@@ -84,6 +84,33 @@ describe("YS Dalil independent platform homepage", () => {
     expect(body).toContain("ys.ai.solutions.eg@gmail.com");
   });
 
+  it("frames YS Dalil as the parent platform and extends the FAQ", async () => {
+    const body = await (await fetch(`${baseUrl}/`)).text();
+    const a1 = (body.match(/data-i18n="faq\.a1">([^<]*)</) || [])[1] || "";
+    const q1 = (body.match(/data-i18n="faq\.q1">([^<]*)</) || [])[1] || "";
+    // the relationship reads one way: Dalil is the mother platform, Aqar lives in it
+    expect(q1).toContain("العلاقة");
+    expect(q1).not.toContain("منفصلة");
+    expect(a1).toContain("المنصة الأم");
+    expect(a1).toContain("YS-Software");
+    expect(a1).toContain("أنواع");
+    expect(a1).toContain("تابع");
+    expect(a1).not.toContain("منفصلة");
+    // four more questions covering the AI reply, channels, security, and the trial step
+    for (const n of [5, 6, 7, 8]) {
+      expect(body).toContain(`data-i18n="faq.q${n}"`);
+      expect(body).toContain(`data-i18n="faq.a${n}"`);
+    }
+    // every FAQ string ships in both language dictionaries
+    const i18n = await (await fetch(`${baseUrl}/platform-i18n.js`)).text();
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      for (const kind of ["q", "a"]) {
+        const key = `"faq.${kind}${n}":`;
+        expect(i18n.split(key).length - 1).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
   it("loads localization before the form helper with no inline styles, handlers, or extra scripts", async () => {
     const body = await (await fetch(`${baseUrl}/`)).text();
     expect(body).not.toContain("<style");
