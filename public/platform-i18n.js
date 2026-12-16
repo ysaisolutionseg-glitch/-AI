@@ -20,6 +20,7 @@
       "brand.homeLabel": "YS Dalil - الصفحة الرئيسية",
       "brand.logoAlt": "شعار YS Dalil",
       "brand.heroLogoAlt": "رمز YS Dalil الهندسي",
+      "brand.tagline": "منصة ذكية لإدارة الأعمال",
       "nav.mainLabel": "التنقل الرئيسي",
       "nav.home": "الرئيسية",
       "nav.platform": "المنصة",
@@ -127,6 +128,7 @@
       "brand.homeLabel": "YS Dalil - Home",
       "brand.logoAlt": "YS Dalil logo",
       "brand.heroLogoAlt": "YS Dalil geometric symbol",
+      "brand.tagline": "Intelligent Business Platform",
       "nav.mainLabel": "Main navigation",
       "nav.home": "Home",
       "nav.platform": "Platform",
@@ -282,6 +284,10 @@
       });
     });
     storeLanguage(language);
+    document.querySelectorAll("[data-ys-form-error]").forEach(function (element) {
+      element.textContent = "";
+    });
+    if (menuToggle && navLinks) setMenu(menuToggle.getAttribute("aria-expanded") === "true");
     if (typeof document.dispatchEvent === "function" && typeof CustomEvent === "function") {
       document.dispatchEvent(new CustomEvent("ys:languagechange", { detail: { language: language } }));
     }

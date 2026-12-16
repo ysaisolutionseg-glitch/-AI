@@ -46,9 +46,10 @@ describe("YS Dalil independent platform homepage", () => {
 
   it("provides bilingual bindings and accessible navigation controls", async () => {
     const body = await (await fetch(`${baseUrl}/`)).text();
-    for (const binding of ["hero.titleTop", "hero.titleAccent", "hero.body", "platform.title", "contact.title"]) {
+    for (const binding of ["hero.titleTop", "hero.titleAccent", "hero.body", "platform.title", "contact.title", "brand.tagline"]) {
       expect(body).toContain(`data-i18n="${binding}"`);
     }
+    expect(body).toMatch(/<small[^>]*data-i18n="brand\.tagline"[^>]*>منصة ذكية[^<]*<\/small>/);
     expect(body).toContain('id="language-toggle"');
     expect(body).toContain('id="menu-toggle"');
     expect(body).toContain('id="nav-links"');

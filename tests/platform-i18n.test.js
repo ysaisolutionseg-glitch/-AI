@@ -31,7 +31,7 @@ function control(attributes = {}) {
 
 function loadModule(storedLanguage) {
   const code = fs.readFileSync(sourcePath, "utf8");
-  const text = ["hero.titleTop", "hero.titleAccent", "hero.body", "nav.home", "language.switch"].map((key) => {
+  const text = ["hero.titleTop", "hero.titleAccent", "hero.body", "nav.home", "language.switch", "brand.tagline"].map((key) => {
     const element = control();
     element.dataset = { i18n: key };
     return element;
@@ -42,6 +42,8 @@ function loadModule(storedLanguage) {
   const navLinks = control();
   const attributes = [menuToggle];
   const meta = { content: "" };
+  const formError = control();
+  formError.textContent = "";
   const documentListeners = {};
   const document = {
     readyState: "complete",
@@ -58,6 +60,7 @@ function loadModule(storedLanguage) {
     querySelectorAll(selector) {
       if (selector === "[data-i18n]") return text;
       if (selector === "[data-i18n-attr]") return attributes;
+      if (selector === "[data-ys-form-error]") return [formError];
       return [];
     },
   };
@@ -80,7 +83,7 @@ function loadModule(storedLanguage) {
     },
   };
   vm.runInNewContext(code, sandbox, { filename: "public/platform-i18n.js" });
-  return { window, document, text, menuToggle, languageToggle, navLinks, documentListeners, meta, storage };
+  return { window, document, text, menuToggle, languageToggle, navLinks, documentListeners, meta, storage, formError };
 }
 
 describe("YS Dalil localization and navigation", () => {
@@ -105,6 +108,7 @@ describe("YS Dalil localization and navigation", () => {
     expect(text[2].textContent).toContain("customer conversations");
     expect(text[3].textContent).toBe("Home");
     expect(text[4].textContent).toBe("عربي");
+    expect(text[5].textContent).toBe("Intelligent Business Platform");
     expect(menuToggle.getAttribute("aria-label")).toBe("Open navigation menu");
   });
 
@@ -122,11 +126,19 @@ describe("YS Dalil localization and navigation", () => {
   });
 
   it("opens and closes the mobile menu with aria state and Escape", () => {
-    const { menuToggle, navLinks, documentListeners } = loadModule();
+    const { window, menuToggle, navLinks, documentListeners, formError } = loadModule();
     menuToggle.listeners.click();
     expect(menuToggle.getAttribute("aria-expanded")).toBe("true");
     expect(menuToggle.getAttribute("aria-label")).toBe("إغلاق قائمة التنقل");
     expect(navLinks.classList.contains("is-open")).toBe(true);
+
+    formError.textContent = "خطأ قديم";
+    window.ysDalilSetLanguage("en");
+    expect(formError.textContent).toBe("");
+    expect(menuToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(menuToggle.getAttribute("aria-label")).toBe("Close navigation menu");
+    window.ysDalilSetLanguage("ar");
+    expect(menuToggle.getAttribute("aria-label")).toBe("إغلاق قائمة التنقل");
 
     documentListeners.keydown({ key: "Escape" });
     expect(menuToggle.getAttribute("aria-expanded")).toBe("false");
