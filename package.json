@@ -11,6 +11,7 @@
     "dev": "node src/server.js",
     "start": "node src/server.js",
     "build": "echo 'No build step required'",
+    "migrate": "node scripts/migrate.js",
     "test": "vitest run"
   },
   "dependencies": {

@@ -18,7 +18,7 @@ import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
 import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
-import { run as runDatabaseMigration } from "../lib/migrate.js";
+import { verifySchemaVersion } from "../lib/migrate.js";
 import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant } from "../lib/db-service.js";
 import { getLandingCopy } from "../lib/landing/copy.js";
 import { renderLandingPage } from "../lib/landing/render.js";
@@ -78,15 +78,26 @@ const publicDir = path.join(__dirname, "..", "public");
 export const app = express();
 app.set("trust proxy", 1);
 
-// Bootstrap middleware - runs validation + migration exactly once before any route
+// Bootstrap middleware - runs validation + schema verification exactly once
+// before any route. A failed bootstrap is never cached: the next request
+// retries, so a transient DB or Redis failure cannot poison the instance.
 let bootstrapPromise = null;
 async function ensureBootstrap() {
   if (bootstrapPromise) {
     return bootstrapPromise;
   }
-  bootstrapPromise = (async () => {
+  const attempt = (async () => {
     validateEnv();
-    await runDatabaseMigration();
+    // Migrations are a deploy step (`npm run migrate`); the runtime only
+    // checks that the database schema matches this build.
+    const schema = await verifySchemaVersion();
+    if (!schema.ok) {
+      const message = `Schema version mismatch: database is at ${schema.applied}, application requires ${schema.expected}. Run "npm run migrate".`;
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(message);
+      }
+      console.warn(message);
+    }
     // In production, verify DB reachability
     if (process.env.NODE_ENV === "production") {
       const { testConnection } = await import("../lib/database.js");
@@ -106,7 +117,13 @@ async function ensureBootstrap() {
       await providerStore.assertReady();
     }
   })();
-  return bootstrapPromise;
+
+  bootstrapPromise = attempt;
+  attempt.catch(() => {
+    // Clear the cached rejection so the next request retries the bootstrap.
+    bootstrapPromise = null;
+  });
+  return attempt;
 }
 
 // Early bootstrap middleware - runs before any route handler

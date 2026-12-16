@@ -96,6 +96,7 @@ describe("production bootstrap", () => {
 
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn().mockResolvedValue({ migrated: true }),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: 1, expected: 1 }),
     }));
 
     vi.doMock("../lib/config.js", () => ({
@@ -215,6 +216,7 @@ describe("production bootstrap", () => {
 
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn().mockResolvedValue({ migrated: true }),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: 1, expected: 1 }),
     }));
 
     vi.doMock("../lib/config.js", () => ({
@@ -260,6 +262,7 @@ describe("production bootstrap", () => {
 
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn().mockResolvedValue({ migrated: true }),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: 1, expected: 1 }),
     }));
 
     vi.doMock("../lib/config.js", () => ({
@@ -299,6 +302,7 @@ describe("production bootstrap", () => {
 
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn().mockResolvedValue({ migrated: false, reason: "DATABASE_URL is not set" }),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: null, expected: 1, skipped: true }),
     }));
 
     vi.doMock("../lib/config.js", () => ({
@@ -336,6 +340,7 @@ describe("production bootstrap", () => {
 
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn().mockResolvedValue({ migrated: false, reason: "DATABASE_URL is not set" }),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: null, expected: 1, skipped: true }),
     }));
 
     vi.doMock("../lib/config.js", () => ({
@@ -428,6 +433,7 @@ describe("production bootstrap", () => {
 
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn().mockResolvedValue({ migrated: true }),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: 1, expected: 1 }),
     }));
 
     vi.doMock("../lib/config.js", () => ({
@@ -453,5 +459,107 @@ describe("production bootstrap", () => {
     
     // Verify ping was called on the failing Redis
     expect(failingRedis.ping).toHaveBeenCalled();
+  });
+
+  function makeReq() {
+    return {
+      method: "GET",
+      path: "/health",
+      url: "/health",
+      headers: {},
+      ip: "127.0.0.1",
+      originalUrl: "/health",
+      query: {},
+      params: {},
+      body: {},
+    };
+  }
+
+  function makeRes() {
+    return {
+      statusCode: 200,
+      setHeader: vi.fn(),
+      json: vi.fn(),
+      status: vi.fn(function (code) {
+        this.statusCode = code;
+        return this;
+      }),
+      on: vi.fn((event, cb) => {
+        if (event === "finish") cb();
+      }),
+      end: vi.fn(),
+    };
+  }
+
+  // Drive the real HTTP stack so the asynchronous bootstrap middleware is
+  // observed exactly as production observes it.
+  async function startServer(app) {
+    const server = app.listen(0);
+    await new Promise((resolve) => server.once("listening", resolve));
+    const { port } = server.address();
+    return {
+      base: `http://127.0.0.1:${port}`,
+      close: () => new Promise((resolve) => server.close(resolve)),
+    };
+  }
+
+  it("retries a failed bootstrap on the next request instead of caching the failure", async () => {
+    let attempts = 0;
+    mockValidateEnv.mockImplementation(() => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("Transient database failure");
+      return { ok: true, warnings: [] };
+    });
+
+    const { default: app } = await import("../src/server.js");
+    const { base, close } = await startServer(app);
+    try {
+      const first = await fetch(`${base}/health`);
+      expect(first.status).toBe(500);
+
+      const second = await fetch(`${base}/health`);
+      expect(second.status).toBe(200);
+      expect(attempts).toBe(2);
+    } finally {
+      await close();
+    }
+  });
+
+  it("never runs migrations in the request path", async () => {
+    const migrateRun = vi.fn().mockResolvedValue({ migrated: true });
+    vi.doMock("../lib/migrate.js", () => ({
+      run: migrateRun,
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: true, applied: 1, expected: 1 }),
+    }));
+
+    const { default: app } = await import("../src/server.js");
+    const { base, close } = await startServer(app);
+    try {
+      const res = await fetch(`${base}/health`);
+      expect(res.status).toBe(200);
+      expect(migrateRun).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
+  });
+
+  it("refuses to serve in production when the schema version is behind", async () => {
+    vi.doMock("../lib/migrate.js", () => ({
+      run: vi.fn(),
+      verifySchemaVersion: vi.fn().mockResolvedValue({ ok: false, applied: 0, expected: 2 }),
+    }));
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { default: app } = await import("../src/server.js");
+    const { base, close } = await startServer(app);
+    try {
+      const res = await fetch(`${base}/health`);
+      expect(res.status).toBe(500);
+      const logged = consoleErrorSpy.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
+      expect(logged).toContain("npm run migrate");
+    } finally {
+      await close();
+      consoleErrorSpy.mockRestore();
+    }
   });
 });
