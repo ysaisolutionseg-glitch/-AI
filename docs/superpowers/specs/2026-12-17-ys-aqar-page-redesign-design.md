@@ -79,8 +79,8 @@ Order and purpose, top to bottom:
    |---|---|---|
    | Section title | المنصة ورا المساعد | The platform behind the assistant |
    | Sub-copy | YS Aqar مش رد آلي — ده منتج مبني على منصة كاملة بتتوسع معاك. | YS Aqar is not an auto-reply. It runs on a complete platform that grows with you. |
-   | Card 1 | استيراد الكتالوج بأكثر من صيغة | Import your catalogue in any format |
-   | Card 1 body | Excel و CSV و PDF، مع كشف تلقائي لأعمدة الكتالوج بالعربي والإنجليزي. | Excel, CSV, and PDF, with automatic Arabic and English column detection. |
+   | Card 1 | استيراد الكتالوج بثلاث صيغ | Import your catalogue in three formats |
+   | Card 1 body | Excel و CSV و PDF. كشف تلقائي لأعمدة الكتالوج بالعربي والإنجليزي في Excel و CSV، و PDF بيتستورد كملف نص. | Excel, CSV, and PDF. Automatic Arabic and English column detection for Excel and CSV; PDF catalogues are imported as text. |
    | Card 2 | تذكير تلقائي بالمتابعة | Scheduled follow-up reminders |
    | Card 2 body | مهام متابعة تتجدول لفريقك فما يتابعش حد. | Follow-up tasks scheduled for your team, so nobody slips through. |
    | Card 3 | تحليلات المحادثات | Conversation analytics |

@@ -194,6 +194,26 @@ describe("Per-page metadata and the Aqar dictionary", () => {
     expect(enKeys.sort()).toEqual(arKeys.sort());
   });
 
+  it("states only the import formats and detection the code supports", () => {
+    const { translations } = loadModule();
+
+    // The knowledge API accepts .xlsx, .csv and .pdf, but automatic Arabic and
+    // English column detection is an Excel/CSV feature (lib/knowledge/parse.js).
+    // PDF catalogues are imported as extracted text, so the copy must say so.
+    for (const lang of ["ar", "en"]) {
+      for (const key of ["aqar.platform.card1body", "aqar.faq.a5"]) {
+        const value = translations[lang][key];
+        expect(value, key).toMatch(/Excel/);
+        expect(value, key).toMatch(/CSV/);
+        expect(value, key).toMatch(/PDF/);
+        expect(value, key).toMatch(/PDF[\s\S]{0,60}(نص|text)|(نص|text)[\s\S]{0,60}PDF/i);
+      }
+    }
+
+    expect(translations.en["aqar.platform.card1"]).not.toMatch(/any format/i);
+    expect(translations.ar["aqar.platform.card1"]).not.toMatch(/أي صيغة|كل الصيغ/);
+  });
+
   it("translates every Aqar string instead of leaving Arabic behind in English", () => {
     const { translations } = loadModule();
     for (const key of Object.keys(translations.ar).filter((name) => name.startsWith("aqar."))) {
