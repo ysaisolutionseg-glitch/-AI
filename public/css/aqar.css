@@ -139,6 +139,7 @@ a { color: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   color: var(--ys-fg-inverse-muted);
   font-size: 12px;
   text-decoration: none;
@@ -751,7 +752,7 @@ a { color: inherit; }
 
 .badge-hot { background: var(--ys-amber); color: var(--ys-midnight); }
 .badge-warm { background: var(--ys-teal); color: var(--ys-midnight); }
-.badge-cold { background: #64748b; color: var(--ys-mist); }
+.badge-cold { background: #475569; color: var(--ys-mist); }
 .badge-unqualified { border: 1px solid rgba(241, 245, 249, 0.24); color: #a7b4c6; }
 
 .lead-grid {
@@ -911,9 +912,11 @@ a { color: inherit; }
 
 .faq summary {
   cursor: pointer;
+  min-height: 44px;
+  padding-block: 10px;
   font-size: 16px;
   font-weight: 700;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .faq details p {

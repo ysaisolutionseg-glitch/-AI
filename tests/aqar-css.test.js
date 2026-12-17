@@ -21,6 +21,56 @@ async function readFile(path) {
   return await res.text();
 }
 
+/** Map each selector to the declarations of its first (base) rule. */
+function cssRules(css) {
+  const rules = new Map();
+  const pattern = /([^{}]+)\{([^{}]*)\}/g;
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    for (const selector of match[1].split(",")) {
+      const key = selector.trim().replace(/\s+/g, " ");
+      if (key && !rules.has(key)) rules.set(key, match[2]);
+    }
+  }
+  return rules;
+}
+
+function declaration(css, selector, property) {
+  const body = cssRules(css).get(selector) || "";
+  const match = body.match(new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`));
+  return match ? match[1].trim() : "";
+}
+
+async function brandTokens() {
+  const css = await readFile("/css/brand-tokens.css");
+  const tokens = new Map();
+  const pattern = /(--ys-[a-z0-9-]+)\s*:\s*(#[0-9a-f]{3,8})\s*;/gi;
+  let match;
+  while ((match = pattern.exec(css)) !== null) tokens.set(match[1], match[2]);
+  return tokens;
+}
+
+function resolveColor(value, tokens) {
+  const token = value.match(/var\((--ys-[a-z0-9-]+)\)/i);
+  const hex = token ? tokens.get(token[1]) : value;
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
+  return hex;
+}
+
+function relativeLuminance(hex) {
+  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const linear = channels.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrastRatio(foreground, background) {
+  const a = relativeLuminance(foreground);
+  const b = relativeLuminance(background);
+  const [high, low] = a > b ? [a, b] : [b, a];
+  return (high + 0.05) / (low + 0.05);
+}
+
 describe("YS Aqar page CSS", () => {
   it("serves /css/aqar.css with correct content-type", async () => {
     const res = await fetch(`${baseUrl}/css/aqar.css`);
@@ -73,8 +123,39 @@ describe("YS Aqar page CSS", () => {
   });
 
   it("keeps interactive targets large enough to tap", async () => {
-    const body = await readFile("/css/aqar.css");
-    expect(body).toMatch(/min-height:\s*44px/);
+    const css = await readFile("/css/aqar.css");
+    const targets = [
+      ".nav-links a",
+      ".nav-cta",
+      ".language-toggle",
+      ".menu-toggle",
+      ".btn-primary",
+      ".btn-secondary",
+      ".footer-links a",
+      ".brand-parent",
+      ".faq summary",
+    ];
+    for (const selector of targets) {
+      const body = cssRules(css).get(selector) || "";
+      const match = body.match(/(?:min-height|height)\s*:\s*(\d+)px/);
+      expect(match, `${selector} needs an explicit 44px target height`).toBeTruthy();
+      expect(Number(match[1]), `${selector} target height`).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it("keeps the lead-priority badges at WCAG AA contrast", async () => {
+    const css = await readFile("/css/aqar.css");
+    const tokens = await brandTokens();
+    for (const selector of [".badge-hot", ".badge-warm", ".badge-cold"]) {
+      const background = resolveColor(declaration(css, selector, "background"), tokens);
+      const foreground = resolveColor(declaration(css, selector, "color"), tokens);
+      expect(background, `${selector} background`).toBeTruthy();
+      expect(foreground, `${selector} color`).toBeTruthy();
+      expect(
+        contrastRatio(foreground, background),
+        `${selector} contrast ratio`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("contains no emoji and no url() references", async () => {
