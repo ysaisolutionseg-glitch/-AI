@@ -101,6 +101,16 @@ describe("YS Aqar product page", () => {
       ]);
     });
 
+    it("places the hero copy before the preview card", async () => {
+      const { body } = await page();
+      const hero = body.match(/<section class="hero[\s\S]*?<\/section>/)?.[0] || "";
+      const copy = hero.indexOf("hero-copy");
+      const preview = hero.indexOf("hero-preview");
+      expect(copy).toBeGreaterThan(-1);
+      expect(preview).toBeGreaterThan(-1);
+      expect(copy).toBeLessThan(preview);
+    });
+
     it("repeats both marks in the footer and lazy-loads the below-the-fold images", async () => {
       const { body } = await page();
       const footer = body.match(/<footer[\s\S]*?<\/footer>/)?.[0] || "";

@@ -122,6 +122,36 @@ describe("YS Aqar page CSS", () => {
     expect(body).toMatch(/^body\s*\{[^}]*font-family:[^}]*var\(--ys-font-sans\)/ms);
   });
 
+  it("stacks the hero and collapses the capability strip to one column on small screens", async () => {
+    const css = await readFile("/css/aqar.css");
+    const base = cssRules(css);
+
+    // The hero is one column by default and splits only at the desktop breakpoint.
+    expect(base.get(".hero-layout") || "").not.toContain("grid-template-columns");
+    const desktop = css.slice(css.indexOf("@media (min-width: 1024px)"));
+    expect(desktop).toMatch(/\.hero-layout\s*\{[^}]*grid-template-columns:[^}]*minmax/s);
+
+    const tablet = css.slice(css.indexOf("@media (max-width: 1023px)"));
+    expect(tablet).toMatch(/\.hero-features\s*\{[^}]*grid-template-columns:\s*repeat\(2/s);
+
+    const mobile = css.slice(css.indexOf("@media (max-width: 640px)"));
+    expect(mobile).toMatch(/\.hero-features\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+    expect(mobile).toMatch(/\.platform-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  });
+
+  it("keeps the mobile menu closed until it is opened", async () => {
+    const css = await readFile("/css/aqar.css");
+    const tablet = css.slice(css.indexOf("@media (max-width: 1023px)"));
+    expect(tablet).toMatch(/\.nav-links\s*\{[^}]*display:\s*none/s);
+    expect(tablet).toMatch(/\.nav-links\.is-open\s*\{[^}]*display:\s*flex/s);
+    expect(tablet).toMatch(/\.menu-toggle\s*\{[^}]*display:\s*inline-flex/s);
+  });
+
+  it("keeps the chosen background crop", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).toMatch(/\.hero-background\s*\{[^}]*object-position:\s*70% 60%/s);
+  });
+
   it("keeps interactive targets large enough to tap", async () => {
     const css = await readFile("/css/aqar.css");
     const targets = [
