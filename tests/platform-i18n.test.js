@@ -29,7 +29,7 @@ function control(attributes = {}) {
   };
 }
 
-function loadModule(storedLanguage) {
+function loadModule(storedLanguage, pageId) {
   const code = fs.readFileSync(sourcePath, "utf8");
   const text = ["hero.titleTop", "hero.titleAccent", "hero.body", "nav.home", "language.switch", "brand.tagline"].map((key) => {
     const element = control();
@@ -48,7 +48,7 @@ function loadModule(storedLanguage) {
   const bodyClasses = [];
   const document = {
     readyState: "complete",
-    documentElement: { lang: "ar", dir: "rtl" },
+    documentElement: { lang: "ar", dir: "rtl", dataset: pageId ? { page: pageId } : {} },
     body: { classList: { remove(name) { bodyClasses.push(name); } } },
     title: "",
     addEventListener(type, callback) { documentListeners[type] = callback; },
@@ -85,7 +85,20 @@ function loadModule(storedLanguage) {
     },
   };
   vm.runInNewContext(code, sandbox, { filename: "public/platform-i18n.js" });
-  return { window, document, text, menuToggle, languageToggle, navLinks, documentListeners, meta, storage, formError, bodyClasses };
+  return {
+    window,
+    document,
+    text,
+    menuToggle,
+    languageToggle,
+    navLinks,
+    documentListeners,
+    meta,
+    storage,
+    formError,
+    bodyClasses,
+    translations: window.ysSiteTranslations,
+  };
 }
 
 describe("YS Dalil localization and navigation", () => {
@@ -151,5 +164,47 @@ describe("YS Dalil localization and navigation", () => {
     expect(menuToggle.getAttribute("aria-expanded")).toBe("false");
     expect(navLinks.classList.contains("is-open")).toBe(false);
     expect(menuToggle.focused).toBe(true);
+  });
+});
+
+describe("Per-page metadata and the Aqar dictionary", () => {
+  it("selects the Aqar page metadata when data-page is aqar", () => {
+    const { document, meta } = loadModule(undefined, "aqar");
+    expect(document.title).toBe("YS Aqar — مساعد عقاري ذكي بالمصري");
+    expect(meta.content).toContain("مساعد عقاري ذكي");
+  });
+
+  it("switches the Aqar page to English metadata and direction", () => {
+    const { window, document } = loadModule(undefined, "aqar");
+    window.ysDalilSetLanguage("en");
+    expect(document.documentElement.dir).toBe("ltr");
+    expect(document.title).toBe("YS Aqar — Egyptian-Arabic AI Assistant for Real Estate");
+  });
+
+  it("keeps the platform metadata when no page id is present", () => {
+    const { document } = loadModule();
+    expect(document.title).toContain("YS Dalil");
+  });
+
+  it("defines every aqar key in both languages", () => {
+    const { translations } = loadModule();
+    const arKeys = Object.keys(translations.ar).filter((key) => key.startsWith("aqar."));
+    const enKeys = Object.keys(translations.en).filter((key) => key.startsWith("aqar."));
+    expect(arKeys.length).toBeGreaterThan(50);
+    expect(enKeys.sort()).toEqual(arKeys.sort());
+  });
+
+  it("translates every Aqar string instead of leaving Arabic behind in English", () => {
+    const { translations } = loadModule();
+    for (const key of Object.keys(translations.ar).filter((name) => name.startsWith("aqar."))) {
+      const arabic = translations.ar[key];
+      const english = translations.en[key];
+      expect(typeof arabic, key).toBe("string");
+      expect(typeof english, key).toBe("string");
+      expect(arabic.length, key).toBeGreaterThan(0);
+      expect(english.length, key).toBeGreaterThan(0);
+      expect(english, key).not.toBe(arabic);
+      expect(/[\u0600-\u06FF]/u.test(english), key).toBe(false);
+    }
   });
 });
