@@ -101,6 +101,19 @@ describe("YS Aqar product page", () => {
       ]);
     });
 
+    it("resolves every linked local stylesheet", async () => {
+      const { body } = await page();
+      const localHrefs = [...body.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)]
+        .map((match) => match[1])
+        .filter((href) => href.startsWith("/"));
+      expect(localHrefs.length).toBeGreaterThan(0);
+      for (const href of localHrefs) {
+        const res = await fetch(`${baseUrl}${href}`);
+        expect(res.status, href).toBe(200);
+        expect(res.headers.get("content-type") || "", href).toContain("text/css");
+      }
+    });
+
     it("CSP hygiene: no inline <style>, no inline event handlers, only same-origin scripts", async () => {
       const { body } = await page();
       expect(body).not.toContain("<style");
