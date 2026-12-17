@@ -20,6 +20,7 @@ import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 import { verifySchemaVersion } from "../lib/migrate.js";
+import { safeEqual } from "../lib/secure-compare.js";
 import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant } from "../lib/db-service.js";
 import { getLandingCopy } from "../lib/landing/copy.js";
 import { renderLandingPage } from "../lib/landing/render.js";
@@ -298,7 +299,7 @@ function requireCron(req, res, next) {
   const authorization = String(req.get("authorization") || "");
   const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   const supplied = String(req.get("x-cron-secret") || bearer).trim();
-  if (!expected || supplied !== expected) {
+  if (!expected || !safeEqual(supplied, expected)) {
     return res.status(401).json({ error: { code: "CRON_UNAUTHORIZED", message: "Unauthorized" } });
   }
   return next();
