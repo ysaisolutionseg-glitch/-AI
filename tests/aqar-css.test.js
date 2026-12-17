@@ -58,6 +58,13 @@ describe("YS Aqar page CSS", () => {
     expect(body).toContain(":focus-visible");
   });
 
+  it("keeps the hero copy and the capability strip readable over the photo", async () => {
+    const body = await readFile("/css/aqar.css");
+    expect(body).toMatch(/\.hero-shade[^{]*\{[^}]*linear-gradient\(to top/);
+    const mobile = body.slice(body.indexOf("@media (max-width: 1023px)"));
+    expect(mobile).toMatch(/\.hero-shade[^{]*\{[^}]*linear-gradient\(to bottom/);
+  });
+
   it("keeps interactive targets large enough to tap", async () => {
     const body = await readFile("/css/aqar.css");
     expect(body).toMatch(/min-height:\s*44px/);
