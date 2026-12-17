@@ -33,6 +33,11 @@ body {
 
 img { max-width: 100%; height: auto; }
 
+/* English mode uses the English family, the same pairing the platform page uses. */
+html[dir="ltr"] body {
+  font-family: "Manrope", "Inter", "Segoe UI", Arial, sans-serif;
+}
+
 a { color: inherit; }
 
 :focus-visible {

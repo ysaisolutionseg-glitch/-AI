@@ -65,6 +65,13 @@ describe("YS Aqar page CSS", () => {
     expect(mobile).toMatch(/\.hero-shade[^{]*\{[^}]*linear-gradient\(to bottom/);
   });
 
+  it("uses the English type stack in English mode and the Arabic one in Arabic mode", async () => {
+    const body = await readFile("/css/aqar.css");
+    expect(body).toMatch(/html\[dir="ltr"\]\s*body\s*\{[^}]*font-family:[^}]*Manrope/s);
+    expect(body).toMatch(/html\[dir="ltr"\]\s*body\s*\{[^}]*font-family:[^}]*Inter/s);
+    expect(body).toMatch(/^body\s*\{[^}]*font-family:[^}]*var\(--ys-font-sans\)/ms);
+  });
+
   it("keeps interactive targets large enough to tap", async () => {
     const body = await readFile("/css/aqar.css");
     expect(body).toMatch(/min-height:\s*44px/);
