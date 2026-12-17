@@ -31,9 +31,9 @@ describe("YS AI Solutions Phase 3 server", () => {
     expect(body).toHaveProperty("uptime");
     expect(body).toHaveProperty("timestamp");
     expect(body).toHaveProperty("version");
-    expect(body).toHaveProperty("database");
-    expect(["connected", "disconnected"]).toContain(body.database);
-    expect(body).toHaveProperty("tenants");
+    // Public health endpoint no longer exposes database or tenant info
+    expect(body).not.toHaveProperty("database");
+    expect(body).not.toHaveProperty("tenants");
   });
 
   it("GET / serves the landing page", async () => {

@@ -33,8 +33,6 @@ export async function widgetConfigHandler(req, res) {
     logo: tenantConfig.logo,
     phone: tenantConfig.phone,
     email: tenantConfig.email,
-    status: tenantConfig.status,
-    subscription: tenantConfig.subscription,
     templateId: template.id,
     industry: template.industry,
     requiredLeadFields: template.requiredLeadFields,

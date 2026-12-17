@@ -240,13 +240,47 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get("/health", async (req, res) => {
-  const database = await testConnection();
-  const tenants = (await listTenants())?.length || 0;
+app.get("/health", (req, res) => {
+  return res.json({
+    status: "ok",
+    uptime: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+    version: process.env.npm_package_version || "0.0.0",
+  });
+});
+
+app.get("/api/admin/health", requireAdmin, async (req, res) => {
+  const { isDatabaseConfigured } = await import("../lib/database.js");
+  let database = { connected: false, reason: "not configured" };
+  let tenants = 0;
+  let schemaVersion = 0;
+  let redis = "not configured";
+
+  if (isDatabaseConfigured()) {
+    database = await testConnection();
+    tenants = (await listTenants())?.length || 0;
+    const { getAppliedSchemaVersion } = await import("../lib/migrate.js");
+    schemaVersion = await getAppliedSchemaVersion();
+  }
+
+  // Check Redis
+  try {
+    const { getSharedRedisClient } = await import("../lib/rate-limit-store.js");
+    const redisClient = getSharedRedisClient();
+    if (redisClient) {
+      await redisClient.ping();
+      redis = "connected";
+    }
+  } catch {
+    redis = "disconnected";
+  }
+
   return res.json({
     status: "ok",
     database: database?.connected ? "connected" : "disconnected",
     tenants,
+    redis,
+    schemaVersion,
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
     version: process.env.npm_package_version || "0.0.0",
