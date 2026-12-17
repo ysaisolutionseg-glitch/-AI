@@ -426,7 +426,7 @@ npx vitest run tests/platform.test.js tests/platform-css.test.js tests/platform-
 npm test
 ```
 
-Observed results: focused **9 files / 96 tests passed**; full suite **109 files (108 passed, 1 skipped); 1221 tests (1213 passed, 8 skipped)**.
+Observed results: focused **9 files / 100 tests passed**; full suite **109 files (108 passed, 1 skipped); 1225 tests (1217 passed, 8 skipped)**.
 
 ---
 
