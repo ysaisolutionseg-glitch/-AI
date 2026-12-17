@@ -69,6 +69,11 @@ describe("YS Aqar bilingual contract", () => {
     }
   });
 
+  it("states a budget in the preview request in both languages", () => {
+    expect(translations.ar["aqar.preview.client"]).toMatch(/ميزانية/);
+    expect(translations.en["aqar.preview.client"]).toMatch(/budget/i);
+  });
+
   it("keeps the preview free of prices, counts, and customer names in both languages", () => {
     const previewKeys = [
       "aqar.preview.label",

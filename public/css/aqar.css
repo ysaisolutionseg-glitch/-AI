@@ -1075,6 +1075,12 @@ a { color: inherit; }
 
 .footer-links a:hover { color: var(--ys-aqar-accent); }
 
+.footer-parent-logo {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+}
+
 /* ------------------------------------------------------------
    Responsive
    ------------------------------------------------------------ */

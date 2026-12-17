@@ -181,7 +181,7 @@ The complete key list this task must define, with the exact values. Keys prefixe
 "aqar.hero.ctaPrimary": "اطلب Demo على شغل شركتك" | "Request a demo",
 "aqar.hero.ctaSecondary": "شوف المحادثة التجريبية" | "See the sample conversation",
 "aqar.preview.label": "معاينة توضيحية" | "Illustrative preview",
-"aqar.preview.client": "عايز شقة في الشيخ زايد — إيه الوحدات المتاحة؟" | "Looking for an apartment in Sheikh Zayed — what is available?",
+"aqar.preview.client": "عايز شقة في الشيخ زايد بميزانية معقولة — إيه الوحدات المتاحة؟" | "Looking for an apartment in Sheikh Zayed within a reasonable budget — what is available?",
 "aqar.preview.assistant": "تمام — دورت في كتالوج مشروعك على الشقق المتاحة في الشيخ زايد. لقيت وحدات مطابقة، والسعر والتشطيب من الكتالوج نفسه." | "Sure — I searched your project's catalogue for the available apartments in Sheikh Zayed. I found matching units; price and finishing come from the catalogue itself.",
 "aqar.preview.source": "مصدر: كتالوج مشروعك" | "Source: your catalogue",
 "aqar.preview.lead": "Lead جاهز للمتابعة: نوع العقار · المنطقة · الميزانية · مصدر المحادثة" | "Lead ready for follow-up: property type · location · budget · conversation source",

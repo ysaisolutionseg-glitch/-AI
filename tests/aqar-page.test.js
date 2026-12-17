@@ -101,6 +101,27 @@ describe("YS Aqar product page", () => {
       ]);
     });
 
+    it("repeats both marks in the footer and lazy-loads the below-the-fold images", async () => {
+      const { body } = await page();
+      const footer = body.match(/<footer[\s\S]*?<\/footer>/)?.[0] || "";
+      expect(footer).toContain("/assets/logo-ys-aqar.svg");
+      expect(footer).toContain("/assets/logo-ys-dalil-3d.svg");
+      const images = footer.match(/<img[^>]*>/g) || [];
+      expect(images.length).toBeGreaterThanOrEqual(2);
+      for (const image of images) {
+        expect(image).toContain('loading="lazy"');
+        expect(image).toContain('decoding="async"');
+      }
+    });
+
+    it("states a budget in the preview request without inventing an amount", async () => {
+      const { body } = await page();
+      const card = body.match(/<aside[^>]*class="[^"]*hero-preview[^"]*"[\s\S]*?<\/aside>/)?.[0] || "";
+      const client = card.match(/bubble-client[^>]*>([\s\S]*?)<\/p>/)?.[1] || "";
+      expect(client).toMatch(/ميزانية/);
+      expect(client).not.toMatch(/\d/);
+    });
+
     it("resolves every linked local stylesheet", async () => {
       const { body } = await page();
       const localHrefs = [...body.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)]
