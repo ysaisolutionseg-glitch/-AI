@@ -1,35 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 80" width="300" height="80" role="img" aria-labelledby="ysAqarLogoTitle">
-  <title id="ysAqarLogoTitle">YS Aqar</title>
-  <!-- Journey monogram: inquiry → qualification → handoff -->
-  <!-- Ink #263026 + Moss #606c38 on sand/oat surfaces -->
-  <path
-    d="M40 40 L80 30 L120 40"
-    stroke="#263026"
-    stroke-width="3"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    fill="none"
-  />
-  <circle cx="40" cy="40" r="4" fill="#606c38" />
-  <circle cx="80" cy="30" r="4" fill="#606c38" />
-  <circle cx="120" cy="40" r="4" fill="#606c38" />
-  <text
-    x="140"
-    y="48"
-    text-anchor="middle"
-    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
-    font-size="24"
-    font-weight="700"
-    fill="#263026"
-  >YS</text>
-  <text
-    x="175"
-    y="48"
-    text-anchor="middle"
-    font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
-    font-size="24"
-    font-weight="700"
-    fill="#606c38"
-  >AQAR</text>
-  <title>YS Aqar — من أول سؤال لحد السيلز</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -4 489 330" width="489" height="330" role="img" aria-label="YS Aqar">
+  <title>YS Aqar</title>
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="317">
+      <stop offset="0" stop-color="#14F8E8"/>
+      <stop offset="1" stop-color="#08E4D8"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#g)">
+    <path d="M31.5 270 V183.6 L236.5 36 L441.5 183.6 V270" fill="none" stroke="url(#g)" stroke-width="63" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect x="0" y="240" width="63" height="77" rx="11"/>
+    <rect x="410" y="240" width="63" height="77" rx="11"/>
+    <rect x="175" y="197" width="42" height="120" rx="3"/>
+    <rect x="251" y="197" width="42" height="120" rx="3"/>
+  </g>
 </svg>
