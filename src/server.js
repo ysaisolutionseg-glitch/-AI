@@ -11,6 +11,7 @@ import { leadHandler } from "../api/lead.js";
 import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
 import { templatesHandler } from "../api/templates.js";
 import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie, verifyAdminPassword } from "../lib/admin.js";
+import { auditAdmin } from "../lib/audit.js";
 import { securityMiddleware, isOriginAllowedAsync, clearOriginCache } from "../lib/security.js";
 import { isWebhookUrlSafe } from "../lib/webhook.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
@@ -168,7 +169,7 @@ const RATE_LIMITED_MESSAGE = "أرسلت طلبات كثيرة — انتظر ق
 const chatStore = createRateLimitStore("chat", config.rateLimit.chat.windowMs);
 const leadStore = createRateLimitStore("lead", config.rateLimit.lead.windowMs);
 const leadsStore = createRateLimitStore("leads", config.rateLimit.leads.windowMs);
-const adminLoginStore = createRateLimitStore("admin-login", config.rateLimit.adminLogin.windowMs);
+export const adminLoginStore = createRateLimitStore("admin-login", config.rateLimit.adminLogin.windowMs);
 const landingStore = createRateLimitStore("landing", config.rateLimit.landing.windowMs);
 
 const chatRateLimit = rateLimit({
@@ -290,10 +291,10 @@ app.post("/api/whatsapp/webhook/:tenantId", whatsappWebhookHandler);
 // Channel registry and per-tenant channel configuration (admin only).
 app.get("/api/channels", listChannelsHandler);
 app.get("/api/tenants/:id/channels", leadsRateLimit, requireAdmin, tenantChannelsHandler);
-app.post("/api/tenants/:id/channels", leadsRateLimit, requireAdmin, createTenantChannelHandler);
-app.patch("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, updateTenantChannelHandler);
-app.delete("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, deleteTenantChannelHandler);
-app.post("/api/channels/:channel/test", leadsRateLimit, requireAdmin, testChannelHandler);
+app.post("/api/tenants/:id/channels", leadsRateLimit, requireAdmin, auditAdmin("channel.create"), createTenantChannelHandler);
+app.patch("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, auditAdmin("channel.update"), updateTenantChannelHandler);
+app.delete("/api/tenants/:id/channels/:channel", leadsRateLimit, requireAdmin, auditAdmin("channel.delete"), deleteTenantChannelHandler);
+app.post("/api/channels/:channel/test", leadsRateLimit, requireAdmin, auditAdmin("channel.test"), testChannelHandler);
 
 // Tenant knowledge base: Excel/CSV upload and file management (admin only).
 app.use("/api/knowledge", leadsRateLimit, requireAdmin, knowledgeRouter);
@@ -303,10 +304,10 @@ app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
 
 // AI Provider management (admin only).
 app.get("/api/ai-providers", leadsRateLimit, requireAdmin, listProviders);
-app.post("/api/ai-providers", leadsRateLimit, requireAdmin, createProvider);
-app.patch("/api/ai-providers/:id", leadsRateLimit, requireAdmin, updateProvider);
-app.delete("/api/ai-providers/:id", leadsRateLimit, requireAdmin, deleteProvider);
-app.post("/api/ai-providers/:id/test", leadsRateLimit, requireAdmin, testProviderConnection);
+app.post("/api/ai-providers", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.create"), createProvider);
+app.patch("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.update"), updateProvider);
+app.delete("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.delete"), deleteProvider);
+app.post("/api/ai-providers/:id/test", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.test"), testProviderConnection);
 
 async function handleLeadsList(req, res) {
   const { classification, status, from, to, search } = req.query || {};
@@ -603,7 +604,7 @@ async function handleTenantCreate(req, res) {
   return res.status(201).json({ tenant, embedCode });
 }
 
-app.post("/api/tenants", leadsRateLimit, requireAdmin, (req, res) =>
+app.post("/api/tenants", leadsRateLimit, requireAdmin, auditAdmin("tenant.create"), (req, res) =>
   withTenantMutationMetrics("create", req, res, handleTenantCreate));
 
 app.get("/api/tenants/:id", leadsRateLimit, requireAdmin, async (req, res) => {
@@ -666,7 +667,7 @@ async function handleTenantUpdate(req, res) {
   return res.json({ tenant: updated });
 }
 
-app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, (req, res) =>
+app.patch("/api/tenants/:id", leadsRateLimit, requireAdmin, auditAdmin("tenant.update"), (req, res) =>
   withTenantMutationMetrics("update", req, res, handleTenantUpdate));
 
 app.put("/api/tenants/:id/origins", leadsRateLimit, requireAdmin, async (req, res) => {
@@ -708,7 +709,7 @@ app.get("/api/tenants/:id/handoff", leadsRateLimit, requireAdmin, async (req, re
   return res.json({ tenantId: tenant.id, handoff: serializeHandoff(tenant) });
 });
 
-app.patch("/api/tenants/:id/handoff", leadsRateLimit, requireAdmin, async (req, res) => {
+app.patch("/api/tenants/:id/handoff", leadsRateLimit, requireAdmin, auditAdmin("tenant.handoff.update"), async (req, res) => {
   const tenant = await getTenantById(String(req.params.id));
   if (!tenant) {
     return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
@@ -767,7 +768,7 @@ app.get("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, async (req, r
   return res.json({ tenantId: tenant.id, followup: serializeFollowup(tenant) });
 });
 
-app.patch("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, async (req, res) => {
+app.patch("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, auditAdmin("tenant.followup.update"), async (req, res) => {
   const tenant = await getTenantById(String(req.params.id));
   if (!tenant) {
     return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
@@ -815,10 +816,18 @@ app.patch("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, async (req,
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
 
-app.post("/api/admin/login", adminLoginRateLimit, (req, res) => {
+app.post("/api/admin/login", adminLoginRateLimit, async (req, res) => {
   const { password } = req.body || {};
   if (!verifyAdminPassword(password)) {
     return res.status(401).json({ error: { code: "INVALID_ADMIN_PASSWORD" } });
+  }
+  // Clear the login failure counter on successful login
+  // Use the same key generator as the rate limiter for consistency
+  const clientIp = ipKeyGenerator(req.ip || req.headers?.["x-forwarded-for"] || "unknown");
+  try {
+    await adminLoginStore.resetKey(clientIp);
+  } catch {
+    // Ignore errors - don't block login if reset fails
   }
   const token = createSessionToken();
   setSessionCookie(res, token);
@@ -830,7 +839,20 @@ app.post("/api/admin/logout", (req, res) => {
   return res.json({ ok: true });
 });
 
-app.patch("/api/leads/:id/status", requireAdmin, async (req, res) => {
+app.get("/api/admin/audit", requireAdmin, async (req, res) => {
+  const { limit = 100, offset = 0, actor, action, tenantId } = req.query;
+  const { getAdminAudit } = await import("../lib/audit.js");
+  const result = await getAdminAudit({
+    limit: Math.min(Math.max(Number(limit), 1), 500),
+    offset: Math.max(Number(offset), 0),
+    actor: actor || undefined,
+    action: action || undefined,
+    tenantId: tenantId || undefined,
+  });
+  return res.json(result);
+});
+
+app.patch("/api/leads/:id/status", requireAdmin, auditAdmin("lead.status.update"), async (req, res) => {
   const leadId = String(req.params.id);
   const requested = String(req.body?.status ?? "").trim();
   const { lead } = await getLead(leadId);
@@ -851,14 +873,14 @@ app.patch("/api/leads/:id/status", requireAdmin, async (req, res) => {
   return res.json({ success: true, lead: result.lead, status: normalizeStatus(requested), handoff });
 });
 
-app.patch("/api/leads/:row", requireAdmin, async (req, res) => {
+app.patch("/api/leads/:row", requireAdmin, auditAdmin("lead.update"), async (req, res) => {
   const leadId = String(req.params.row);
   const { status, notes } = req.body || {};
   const result = await updateLead(leadId, { status, notes });
   return res.json({ success: true, lead: result.lead });
 });
 
-app.delete("/api/leads/:row", requireAdmin, async (req, res) => {
+app.delete("/api/leads/:row", requireAdmin, auditAdmin("lead.delete"), async (req, res) => {
   const leadId = String(req.params.row);
   const result = await updateLead(leadId, { status: "Deleted" });
   return res.json({ success: true, lead: result.lead });
@@ -870,12 +892,12 @@ app.get("/api/leads/:row", requireAdmin, async (req, res) => {
   return res.json({ lead });
 });
 
-app.post("/api/admin/backup", requireAdmin, async (req, res) => {
+app.post("/api/admin/backup", requireAdmin, auditAdmin("admin.backup"), async (req, res) => {
   const result = await createBackup();
   return res.json({ ok: true, ...result });
 });
 
-app.post("/api/admin/restore", requireAdmin, async (req, res) => {
+app.post("/api/admin/restore", requireAdmin, auditAdmin("admin.restore"), async (req, res) => {
   try {
     const filePath = resolveBackupFilePath(req.body?.filePath);
     const result = await restoreBackup({ filePath });
