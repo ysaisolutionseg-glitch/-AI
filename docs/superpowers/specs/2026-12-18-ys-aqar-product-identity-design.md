@@ -54,6 +54,7 @@ YS Aqar (real estate) is the first product to get that identity.
 ## 5. Constraints
 
 - **Honesty:** the preview may not name units, prices or counts. It may show the assistant *asking a clarifying question* and stating that the answer comes from the catalogue.
+- **The preview must match the product's real behaviour.** The assistant's questions are taken from the live real-estate template (`lib/templates/index.js`), not invented for the page. The preview is labelled as an illustrative excerpt, so it may show a mid-qualification turn — but it may never show a behaviour the product does not have.
 - **Bilingual:** every new string lives in `public/platform-i18n.js` for both `ar` and `en`, and the static HTML fallback must equal the Arabic dictionary value (the existing parity guard enforces this).
 - **RTL/LTR:** the badge, the glow and the preview must mirror correctly in both directions.
 - **Accessibility:** accent text on dark surfaces ≥ 4.5:1, interactive targets ≥ 44×44 px, keyboard-reachable toggles with visible focus.
@@ -157,7 +158,8 @@ Measured contrast (WCAG 2.1 relative luminance):
 ### 8.2 Stylesheet (`public/css/aqar.css`)
 
 - The 23 token usages need no change.
-- The **40 hard-coded `rgba(20, 248, 232, α)` occurrences** are replaced with the new tint/glow tokens so no aqua survives anywhere in the product page, and a future re-skin is one token block rather than 40 edits.
+- The **40 hard-coded `rgba(20, 248, 232, α)` occurrences** are rewritten as
+  `color-mix(in srgb, var(--ys-aqar-accent) N%, transparent)`, keeping each site's own alpha (the file uses seventeen different alphas between 0.06 and 0.90, each carrying its own role — grid lines, borders, fills, gradients, shadows, focus rings). The accent therefore exists in exactly one place, and a future re-skin is a two-token edit rather than forty. `color-mix()` has been supported by every major browser since 2023.
 - The lead-temperature legend (Hot / Warm / Cold) drops the platform's teal so the product page carries no mother-platform colour:
 
   | Badge | Fill | Text | Measured |
@@ -182,7 +184,7 @@ Measured contrast (WCAG 2.1 relative luminance):
 
 ### 9.1 Structure
 
-The preview becomes a **miniature of the live widget**: the same header (house avatar, product name, tagline), the same bubble language, the same source and lead pills. The product therefore reads as one object in both places.
+The preview adopts the live widget's **visual language** — the same header (house avatar, product name, tagline), the same bubble shapes, typography and accent. It is a styled illustration of the product's conversation, not a pixel-parity replica of the live panel (the live widget has no source or lead summary event — see §10).
 
 ```html
 <aside class="hero-preview" data-preview>
@@ -192,6 +194,7 @@ The preview becomes a **miniature of the live widget**: the same header (house a
       <strong data-i18n="aqar.preview.title">مساعد YS Aqar</strong>
       <small data-i18n="aqar.preview.subtitle">من أول سؤال لحد السيلز.</small>
     </span>
+    <span class="preview-label" data-i18n="aqar.preview.label">معاينة توضيحية</span>
     <button type="button" class="preview-toggle" aria-expanded="true" aria-controls="preview-body">
       <span class="ys-visually-hidden" data-i18n="aqar.preview.toggleLabel">اقفل المعاينة</span>
       <svg …chevron…></svg>
@@ -203,19 +206,26 @@ The preview becomes a **miniature of the live widget**: the same header (house a
 </aside>
 ```
 
-- The toggle is a real button: `aria-expanded`, `aria-controls`, 44×44 px, visible focus ring, and an accessible label that changes between "open"/"close".
+- The **illustrative-preview disclosure stays visible** in the header. The 2026-12-17 spec requires it and the existing `aqar.preview.label` key is kept; the preview may never present itself as a live conversation.
+- The toggle is a real button: `aria-expanded`, `aria-controls`, 44×44 px, visible focus ring, and an accessible label that changes between "open" and "close".
 - Collapsed state: `hidden` on the body, so it leaves the accessibility tree. The card shrinks to header plus a one-line teaser.
 
 ### 9.2 The corrected dialogue
 
-The old reply ("I found matching units, price and finishing come from the catalogue") was a summary, not a behaviour. The new reply shows what the assistant actually does: it asks the qualifying question before it answers.
+The old reply ("I found matching units, price and finishing come from the catalogue") was a summary, not a behaviour. The new preview shows the two things the product actually does: **it qualifies before it answers, and it answers from the catalogue.**
+
+**What the product really does** (verified in code, `lib/templates/index.js:16-28`): the real-estate template walks a fixed script — name → property type → **purpose (سكني / استثماري / تجاري / إيجار)** → budget → location → phone → summary. The purpose question is exactly the "سكني ولا تجاري؟" the owner asked for. The knowledge layer grounds the answers in the client's catalogue.
+
+The preview is therefore an **illustrative excerpt of a qualification in progress**, not a literal first exchange: the earlier turns (name, type) are simply not shown, and the card says so by being labelled an illustrative preview. The assistant lines use the product's own question wording.
 
 **Arabic**
 
 | Turn | Copy |
 |---|---|
 | Client | عايز شقة في الشيخ زايد بميزانية معقولة — إيه المتاح؟ |
-| Assistant | تمام. تقصد سكني (شقق) ولا تجاري؟ هدوّر في كتالوج مشروعك وأرجعلك بالوحدات المتاحة. |
+| Assistant | تمام! 🎯 إيه الغرض من الشراء؟ سكني / استثماري / تجاري / إيجار |
+| Client | سكني. |
+| Assistant | ماشي. هدوّر في كتالوج مشروعك على الشقق المتاحة في الشيخ زايد، والسعر والتشطيب من الكتالوج نفسه. |
 | Source pill | مصدر: كتالوج مشروعك |
 | Lead pill | Lead جاهز للمتابعة: نوع العقار · المنطقة · الميزانية · مصدر المحادثة |
 
@@ -224,14 +234,17 @@ The old reply ("I found matching units, price and finishing come from the catalo
 | Turn | Copy |
 |---|---|
 | Client | Looking for an apartment in Sheikh Zayed within a reasonable budget — what is available? |
-| Assistant | Sure. Do you mean residential (apartments) or commercial? I will look through your project catalogue and come back with the available units. |
+| Assistant | Great! What is the purpose of the purchase — residential, investment, commercial, or rent? |
+| Client | Residential. |
+| Assistant | Got it. I will look through your project catalogue for the available apartments in Sheikh Zayed; the price and finishing come from that catalogue. |
 | Source pill | Source: your project catalogue |
 | Lead pill | Lead ready for follow-up: property type · area · budget · conversation source |
 
 Constraints this copy must keep:
 
 - The client line still names **Sheikh Zayed** and states a **budget** (qualitative, no amount) — required by the 2026-12-17 spec and asserted by `tests/aqar-page.test.js` and `tests/aqar-i18n-contract.test.js`.
-- **No digits, no prices, no unit counts, no customer names** anywhere in the preview — the existing no-fabrication guard covers every `aqar.preview.*` value in both languages and is extended to the new lines.
+- **No digits, no prices, no unit counts, no customer names** anywhere in the preview — the existing no-fabrication guard covers every `aqar.preview.*` value in both languages and is extended to the new lines. (This also rules out the template's budget wording "بالجنيه المصري", which is why the preview does not quote that question.)
+- The final assistant line is written in the **future tense** ("I will look through…"). It states where the answer comes from; it does not claim units were found.
 
 ### 9.3 Size and default state
 
@@ -247,9 +260,12 @@ Constraints this copy must keep:
 
 - `chat-widget.js` accepts two new optional attributes on its `<script>` tag:
   - `data-avatar="/assets/favicon-ys-aqar.svg"` — replaces the generic speech-bubble avatar in the panel header with the product mark.
-  - `data-accent="#ffb020"` — the product accent colour.
-- `chat-widget.css` introduces `--ys-w-accent` (default `#14b8a6`, today's teal) and uses it for the launcher, the avatar ring, the bot bubble, the send button and the focus ring.
+  - `data-accent="#ffb020"` — the product accent colour, as **one hex value**.
+- **The opt-in is explicit:** `data-accent` present ⇒ product mode (accent + dark-glass panel). `data-accent` absent ⇒ the widget renders **exactly as it does today** — white panel, teal launcher, pale bot bubble, amber send button. No other consumer of the widget changes.
+- The widget derives every other intensity from that single hex with `color-mix(in srgb, var(--ys-w-accent) N%, transparent)`, so the tint, the glow and the deep variant all follow the one value. `--ys-w-accent` defaults to today's teal `#14b8a6`.
 - On the Aqar page the widget is passed the house avatar and the Copper City accent, and the panel adopts the **dark glass** treatment used by the hero preview, so the floating demo chat and the inline preview are visibly the same product.
+
+The live widget's **source and lead pills stay absent** — the chat API exposes no such event, and adding one would be a new data contract and new behaviour, which this project does not need. The pills are a preview-only illustration of the lead hand-off; the two surfaces share a visual language, not a feature set.
 
 Behaviour, the API call, the Egyptian-Arabic replies and the mobile behaviour of the widget do not change.
 
@@ -277,16 +293,17 @@ Behaviour, the API call, the Egyptian-Arabic replies and the mobile behaviour of
 **Colour and assets**
 
 - `brand-tokens.css` exposes the Copper City values.
-- `aqar.css` contains no leftover `20, 248, 232` aqua.
+- `aqar.css` contains no leftover `20, 248, 232` aqua and no hard-coded accent literal — every accent reference goes through `--ys-aqar-accent`.
 - The logo gradient is `#FFC24A / #F97316`; the favicon is `#ffb020`.
-- The computed WCAG ratio of `#ffb020` on the page's dark surfaces is ≥ 4.5.
+- The computed WCAG ratio of `#ffb020` on the page's dark surfaces is ≥ 4.5, and no light text sits on the accent (mist on `#ffb020` is 1.67:1 and must not be used).
 
 **Preview**
 
-- The markup has the avatar, the identity block, the toggle with `aria-expanded` / `aria-controls`, and a body with the referenced id.
-- The client line names Sheikh Zayed and a budget, with no digits; the assistant line asks residential-vs-commercial in both languages.
+- The markup has the avatar, the identity block, the visible illustrative-preview label, the toggle with `aria-expanded` / `aria-controls`, and a body with the referenced id.
+- The client line names Sheikh Zayed and a budget, with no digits; the assistant line asks the purpose question in both languages; the second assistant line states the catalogue as the source in the future tense.
 - Every `aqar.preview.*` value exists in both dictionaries and matches the static fallback (existing parity guard, extended to the new keys).
-- The toggle script toggles `aria-expanded` and the `hidden` attribute.
+- The no-fabrication guard is extended to the new preview keys in both languages.
+- The toggle script toggles `aria-expanded` and the `hidden` attribute, and the mobile default is collapsed while the desktop default is open.
 
 **Platform**
 
@@ -296,8 +313,9 @@ Behaviour, the API call, the Egyptian-Arabic replies and the mobile behaviour of
 
 **Widget**
 
-- `chat-widget.js` honours `data-avatar` and `data-accent`, and falls back to the current speech-bubble icon and teal when they are absent.
+- `chat-widget.js` honours `data-avatar` and `data-accent`, and falls back to the current speech-bubble icon, white panel and teal when they are absent.
 - The Aqar page passes both attributes.
+- The unconfigured widget's markup and computed colours are unchanged (regression guard).
 
 ---
 
