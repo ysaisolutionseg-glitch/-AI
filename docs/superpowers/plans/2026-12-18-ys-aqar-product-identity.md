@@ -4,7 +4,7 @@
 
 **Goal:** Give YS Aqar its own visual identity (Copper City) across its page, its mark and the platform's Solutions section, and rebuild the two chat surfaces so the preview and the live widget show one coherent, truthful product.
 
-**Architecture:** One accent token pair in `public/css/brand-tokens.css` is the single source of the product colour; every accent reference in `public/css/aqar.css` goes through it via `color-mix()`, so a re-skin is a two-token edit. The platform declares its own `--product-*` contract on the product card, so the next product needs one block and no new CSS. The hero preview is a static, collapsible illustration that borrows the live widget's visual language; the widget itself becomes product-configurable through two optional script attributes, defaulting to today's appearance.
+**Architecture:** One accent token pair in `public/css/brand-tokens.css` is the single source of the product colour; every accent reference in `public/css/aqar.css` goes through it via `color-mix()`, so a re-skin is a two-token edit. The canonical token block also carries the derived `--ys-aqar-accent-tint` and `--ys-aqar-accent-glow` values from the approved spec (§6.3), so the identity contract is complete on the product side too. The platform declares its own `--product-*` contract on the product card, so the next product needs one block and no new CSS. The hero preview is a static, collapsible illustration that borrows the live widget's visual language; the widget itself becomes product-configurable through two optional script attributes, defaulting to today's appearance. **Product mode is triggered by the presence of `data-accent` on the script tag** — a value that arrives through the global widget configuration does not switch a consumer into product mode.
 
 **Tech Stack:** Static HTML/CSS/ES5-compatible browser JavaScript (no build step), shared bilingual dictionary in `public/platform-i18n.js`, Vitest contract tests in `tests/`.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - The platform keeps its own palette: `--dalil-teal #00dcc8`, `--dalil-cyan #27bdf5`, midnight `#061525`. The platform's CTA stays teal.
-- The product colour is **Copper City**: `--ys-aqar-accent: #ffb020`, `--ys-aqar-accent-strong: #f07d19`. Mark gradient `#FFC24A → #F97316`; favicon `#FFB020`.
+- The product colour is **Copper City**: `--ys-aqar-accent: #ffb020`, `--ys-aqar-accent-strong: #f07d19`, plus the derived `--ys-aqar-accent-tint: rgba(255, 176, 32, 0.14)` and `--ys-aqar-accent-glow: rgba(255, 176, 32, 0.55)`. Mark gradient `#FFC24A → #F97316`; favicon `#FFB020`.
 - The platform product card declares `--product-accent: #ffb020`, `--product-accent-strong: #f07d19`, `--product-accent-tint: rgba(255, 176, 32, 0.14)`, `--product-accent-glow: rgba(255, 176, 32, 0.55)`.
 - **Never place light text on the accent** — mist on `#ffb020` is 1.67:1. Accent-filled surfaces use midnight text (10.24:1).
 - Every new string exists in `public/platform-i18n.js` for **both** `ar` and `en`, and the static HTML fallback equals the Arabic dictionary value (the existing parity guard enforces this).
