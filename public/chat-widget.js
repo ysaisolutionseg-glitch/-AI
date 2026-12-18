@@ -20,6 +20,19 @@
 
   var ERROR_TEXT = "حدث خطأ في الاتصال. جرّب تاني.";
 
+  // A stable-per-submission key lets the server dedupe a lead that is
+  // submitted twice (double send, retry after a lost response).
+  function generateIdempotencyKey() {
+    try {
+      if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+      }
+    } catch (e) {
+      /* crypto unavailable — fall back to a timestamped random key */
+    }
+    return "ys-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  }
+
   function readConfig() {
     var source = window.YS_AI_WIDGET || window.YS_AI || {};
     var config = Object.assign({}, DEFAULT_CONFIG, source);
@@ -33,8 +46,13 @@
       var placeholder = script.getAttribute("data-placeholder");
       var avatar = script.getAttribute("data-avatar");
       var accent = script.getAttribute("data-accent");
+      var clientId = script.getAttribute("data-client-id") || script.getAttribute("data-bot-id");
       if (apiUrl) config.apiUrl = apiUrl;
       if (leadUrl) config.leadUrl = leadUrl;
+      // An embeddable widget is tenant-scoped: it carries the client id and
+      // submits leads through the widget endpoint. A plain page widget keeps
+      // the generic lead endpoint.
+      if (clientId) config.clientId = clientId;
       if (title) config.title = title;
       if (subtitle) config.subtitle = subtitle;
       if (greeting) config.greeting = greeting;
@@ -239,9 +257,17 @@
           payload[key] = data[key];
         }
       }
-      return fetch(config.leadUrl, {
+      // Embeddable widgets submit through the tenant-scoped widget endpoint;
+      // plain pages keep the generic lead endpoint.
+      var useWidgetRoute = Boolean(config.clientId);
+      var url = useWidgetRoute ? "/api/widget/lead" : config.leadUrl;
+      if (useWidgetRoute) payload.clientId = config.clientId;
+      var headers = { "Content-Type": "application/json" };
+      var idempotencyKey = generateIdempotencyKey();
+      if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+      return fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: headers,
         body: JSON.stringify(payload),
       })
         .then(function (response) {
@@ -350,10 +376,15 @@
 
       var typing = showTyping();
 
+      var chatPayload = { message: clean, state: state };
+      // Tenant-scoped chats: the server keys the persisted session by the
+      // embed clientId. Plain pages stay stateless.
+      if (config.clientId) chatPayload.clientId = config.clientId;
+
       return fetch(config.apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: clean, state: state }),
+        body: JSON.stringify(chatPayload),
       })
         .then(function (response) {
           return response.json().then(function (json) {

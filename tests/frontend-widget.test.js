@@ -467,6 +467,95 @@ describe("public/chat-widget.js — lead submission", () => {
     await api.sendMessage("صح");
     expect(fetchMock.mock.calls.some((c) => c[0] === "/api/lead")).toBe(false);
   });
+
+  function loadWidgetWithAttributes(fetchImpl, attributes) {
+    const dom = createFakeDom({ fetch: fetchImpl });
+    const script = new FakeElement("script");
+    for (const [key, value] of Object.entries(attributes)) script.setAttribute(key, value);
+    dom.document.currentScript = script;
+    const code = fs.readFileSync(path.join(rootDir, "public/chat-widget.js"), "utf8");
+    vm.runInNewContext(code, dom.sandbox, { filename: "public/chat-widget.js" });
+    return { ...dom, api: dom.sandbox.window.YS_AI_WIDGET_API };
+  }
+
+  function idempotencyKeyOf(headers) {
+    const key = headers && (headers["Idempotency-Key"] || headers.get?.("Idempotency-Key"));
+    expect(typeof key).toBe("string");
+    expect(key.length).toBeGreaterThan(8);
+    return key;
+  }
+
+  it("routes the lead to /api/widget/lead with clientId and an Idempotency-Key when a client is configured", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/api/chat") {
+        return jsonResponse({ reply: "تمام", state: completeState, isComplete: true });
+      }
+      if (url === "/api/widget/lead") {
+        return jsonResponse({ saved: true }, true);
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const { api } = loadWidgetWithAttributes(fetchMock, { "data-bot-id": "demo" });
+    await api.sendMessage("صح");
+
+    const chatCall = fetchMock.mock.calls.find((c) => c[0] === "/api/chat");
+    expect(chatCall).toBeTruthy();
+    expect(JSON.parse(chatCall[1].body).clientId).toBe("demo");
+
+    const leadCall = fetchMock.mock.calls.find((c) => c[0] === "/api/widget/lead");
+    expect(leadCall).toBeTruthy();
+    const payload = JSON.parse(leadCall[1].body);
+    expect(payload.clientId).toBe("demo");
+    expect(payload.name).toBe("Ahmed");
+    expect(payload.phone).toBe("01008920677");
+    idempotencyKeyOf(leadCall[1].headers);
+  });
+
+  it("keeps /api/lead for pages without a client id and still sends an Idempotency-Key", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/api/chat") {
+        return jsonResponse({ reply: "تمام", state: completeState, isComplete: true });
+      }
+      if (url === "/api/lead") {
+        return jsonResponse({ saved: true }, true);
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const { api } = loadWidget(fetchMock);
+    await api.sendMessage("صح");
+
+    const chatCall = fetchMock.mock.calls.find((c) => c[0] === "/api/chat");
+    expect(JSON.parse(chatCall[1].body).clientId).toBeUndefined();
+
+    const leadCall = fetchMock.mock.calls.find((c) => c[0] === "/api/lead");
+    expect(leadCall).toBeTruthy();
+    const payload = JSON.parse(leadCall[1].body);
+    expect(payload.clientId).toBeUndefined();
+    idempotencyKeyOf(leadCall[1].headers);
+  });
+
+  it("generates a different Idempotency-Key per lead submission", async () => {
+    const keys = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const fetchMock = vi.fn(async (url) => {
+        if (url === "/api/chat") {
+          return jsonResponse({ reply: "تمام", state: completeState, isComplete: true });
+        }
+        if (url === "/api/lead") {
+          return jsonResponse({ saved: true }, true);
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      });
+      const { api } = loadWidget(fetchMock);
+      await api.sendMessage("صح");
+      const leadCall = fetchMock.mock.calls.find((c) => c[0] === "/api/lead");
+      keys.push(leadCall[1].headers["Idempotency-Key"]);
+    }
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBeTruthy();
+    // Keys are random per submission; equality would mean a shared constant.
+    expect(keys[0]).not.toBe(keys[1]);
+  });
 });
 
 describe("public/widget/embed.js — IIFE + absolute URLs", () => {

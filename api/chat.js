@@ -24,6 +24,20 @@ import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
 import { createProviderRateLimitStore } from "../lib/rate-limit-store.js";
+import {
+  getChannelSession,
+  linkConversationsToLead,
+  saveConversation,
+  saveLead,
+  upsertChannelSession,
+} from "../lib/db-service.js";
+import { validatePhone } from "../lib/phones.js";
+import { computeLeadScore } from "../lib/scoring.js";
+import { normalizeLead } from "../lib/lead-fields.js";
+
+// Web chats are persisted under the "web" channel, keyed by the embed
+// clientId as external user (design §7.1).
+const WEB_CHANNEL = "web";
 
 // Provider registry instance (lazy-initialized)
 let providerRegistry = null;
@@ -188,8 +202,144 @@ async function checkOriginAuthorization(req, canonicalTenantId) {
   return false;
 }
 
+function initialWebState() {
+  return { step: "intro", data: {}, extractedData: {} };
+}
+
 /**
- * Chat handler — tenant/origin authorization, prompt guard, knowledge grounding, AI adapter, qualification.
+ * Whether a persisted session state can drive the engine. A session only
+ * carries a real state once an engine turn has run; an empty session must not
+ * override the state sent by the client.
+ */
+function hasEngineState(value) {
+  return Boolean(value && typeof value === "object" && typeof value.step === "string" && value.step);
+}
+
+/**
+ * Resolve the engine state for one web turn. The state sent by the client
+ * wins whenever it is present (every platform widget echoes the server state
+ * back, and a session is shared by everyone using the same embed clientId, so
+ * a stored session must not override a state the client explicitly sent); a
+ * client that sends no state resumes from the persisted session, and a
+ * brand-new session starts at the template intro state.
+ */
+function resolveWebTurnState(session, bodyState) {
+  if (bodyState && typeof bodyState === "object") return bodyState;
+  if (hasEngineState(session?.state)) return session.state;
+  return initialWebState();
+}
+
+/**
+ * Load the web session of one client, creating it on first contact. Returns
+ * null when the session can not be loaded — the turn then stays stateless
+ * instead of failing the chat.
+ */
+async function loadWebSession(tenantId, externalUserId, nowIso) {
+  try {
+    const existing = await getChannelSession(tenantId, WEB_CHANNEL, externalUserId);
+    if (existing) return existing;
+    return await upsertChannelSession({
+      tenantId,
+      channel: WEB_CHANNEL,
+      externalUserId,
+      state: {},
+      lastInboundAt: nowIso,
+    });
+  } catch (error) {
+    logError(error);
+    return null;
+  }
+}
+
+/**
+ * Persist one conversation row of a web turn. Persistence is best-effort: a
+ * storage failure is logged and never breaks the chat reply.
+ */
+async function persistWebConversation({ tenantId, externalUserId, leadId, role, text, turnState }) {
+  try {
+    await saveConversation(leadId || null, tenantId, role, text, {
+      channel: WEB_CHANNEL,
+      externalUserId,
+      state: turnState && typeof turnState === "object" ? turnState : {},
+    });
+  } catch (error) {
+    logError(error);
+  }
+}
+
+/**
+ * Update the web session after a turn: new engine state, the lead it produced
+ * (if any) and the inbound timestamp.
+ */
+async function updateWebSession({ tenantId, externalUserId, leadId, state, nowIso }) {
+  try {
+    await upsertChannelSession({
+      tenantId,
+      channel: WEB_CHANNEL,
+      externalUserId,
+      leadId: leadId || undefined,
+      state,
+      lastInboundAt: nowIso,
+    });
+  } catch (error) {
+    logError(error);
+  }
+}
+
+/**
+ * Create the lead of a completed web chat from the extracted qualification
+ * data, attach the earlier lead-less transcript rows of this user to it, and
+ * return the stored lead (or null when no valid lead could be created).
+ */
+async function createCompletedWebLead({ tenantId, externalUserId, extracted, finalState }) {
+  try {
+    const data = extracted && typeof extracted === "object" ? extracted : {};
+    const phone = validatePhone(data.phone);
+    if (!phone.valid) return null;
+    const { topic, propertyType, attributes } = normalizeLead(data);
+    const scoreResult = computeLeadScore({
+      budget: data.budget,
+      location: data.location,
+      propertyType,
+      phone: phone.normalized,
+      isComplete: true,
+    });
+    const saved = await saveLead({
+      tenantId,
+      name: data.name,
+      propertyType,
+      topicKey: topic?.key,
+      topicValue: topic?.value,
+      purpose: data.purpose,
+      budget: data.budget,
+      location: data.location,
+      phone: phone.normalized,
+      attributes,
+      score: scoreResult.score,
+      classification: scoreResult.classification,
+      status: "new",
+      source: WEB_CHANNEL,
+      transcript: finalState && typeof finalState === "object" ? finalState : null,
+    });
+    const lead = saved?.lead || null;
+    if (lead?.id) {
+      await linkConversationsToLead({
+        tenantId,
+        channel: WEB_CHANNEL,
+        externalUserId,
+        leadId: lead.id,
+      });
+    }
+    return lead;
+  } catch (error) {
+    logError(error);
+    return null;
+  }
+}
+
+/**
+ * Chat handler — tenant/origin authorization, server-side web persistence,
+ * prompt guard, knowledge grounding, AI adapter, qualification.
  *
  * @param {object} req
  * @param {object} res
@@ -219,14 +369,55 @@ export async function chatHandler(req, res) {
     return res.status(403).json({ error: "ORIGIN_FORBIDDEN" });
   }
 
+  // Server-side persistence context (design §7.1). Only requests carrying an
+  // embed clientId are keyed; a request without one stays stateless, exactly
+  // as before persistence existed.
+  const nowIso = new Date().toISOString();
+  let session = null;
+  if (clientId) {
+    session = await loadWebSession(canonicalTenantId, clientId, nowIso);
+  }
+  const engineState = resolveWebTurnState(session, state);
+
+  // Persist the inbound turn before any early reply so abandoned chats keep
+  // their transcript. Saving the user row after a lead creation would cancel
+  // the follow-ups scheduled for the freshly created lead.
+  if (session && promptText) {
+    await persistWebConversation({
+      tenantId: canonicalTenantId,
+      externalUserId: clientId,
+      leadId: session.leadId || null,
+      role: "user",
+      text: promptText,
+      turnState: engineState,
+    });
+  }
+
   // Prompt guard runs AFTER tenant/origin authorization
   const guard = evaluatePrompt(promptText);
   if (guard.blocked) {
+    if (session) {
+      await persistWebConversation({
+        tenantId: canonicalTenantId,
+        externalUserId: clientId,
+        leadId: session.leadId || null,
+        role: "assistant",
+        text: INJECTION_REPLY,
+        turnState: engineState,
+      });
+      await updateWebSession({
+        tenantId: canonicalTenantId,
+        externalUserId: clientId,
+        leadId: session.leadId,
+        state: engineState,
+        nowIso,
+      });
+    }
     return res.json({
       reply: INJECTION_REPLY,
       quickReplies: null,
-      state: state || { step: "intro", data: {}, extractedData: {} },
-      extracted: state?.extractedData || {},
+      state: engineState,
+      extracted: engineState?.extractedData || {},
       isComplete: false,
     });
   }
@@ -242,11 +433,30 @@ export async function chatHandler(req, res) {
     logError(error);
   }
   if (knowledgeReply) {
+    // A catalogue answer never advances the qualification state, but the turn
+    // is persisted like any other so no chat data is lost.
+    if (session) {
+      await persistWebConversation({
+        tenantId: canonicalTenantId,
+        externalUserId: clientId,
+        leadId: session.leadId || null,
+        role: "assistant",
+        text: knowledgeReply,
+        turnState: engineState,
+      });
+      await updateWebSession({
+        tenantId: canonicalTenantId,
+        externalUserId: clientId,
+        leadId: session.leadId,
+        state: engineState,
+        nowIso,
+      });
+    }
     return res.json({
       reply: knowledgeReply,
       quickReplies: null,
-      state: state || { step: "intro", data: {}, extractedData: {} },
-      extracted: state?.extractedData || {},
+      state: engineState,
+      extracted: engineState?.extractedData || {},
       isComplete: false,
       grounded: true,
     });
@@ -274,7 +484,7 @@ export async function chatHandler(req, res) {
   const aiArgs = {
     message,
     quickReply,
-    state,
+    state: engineState,
     systemPrompt: buildSystemPrompt(template),
     tools,
     executeTool,
@@ -292,12 +502,44 @@ export async function chatHandler(req, res) {
     aiResult = await adapter.generateReply({
       message,
       quickReply,
-      state,
+      state: engineState,
       systemPrompt: buildSystemPrompt(template),
       tenantConfig: config,
       template,
       tools,
       executeTool,
+    });
+  }
+
+  // Persist the completed turn: the lead (once per session) is created before
+  // the assistant row so the reply is attached to it directly, then the
+  // session stores the new engine state.
+  if (session) {
+    let lead = null;
+    if (aiResult?.isComplete && !session.leadId) {
+      lead = await createCompletedWebLead({
+        tenantId: canonicalTenantId,
+        externalUserId: clientId,
+        extracted: aiResult?.extracted,
+        finalState: aiResult?.state,
+      });
+    }
+    if (aiResult?.reply) {
+      await persistWebConversation({
+        tenantId: canonicalTenantId,
+        externalUserId: clientId,
+        leadId: session.leadId || lead?.id || null,
+        role: "assistant",
+        text: aiResult.reply,
+        turnState: aiResult?.state,
+      });
+    }
+    await updateWebSession({
+      tenantId: canonicalTenantId,
+      externalUserId: clientId,
+      leadId: lead?.id,
+      state: aiResult?.state,
+      nowIso,
     });
   }
 

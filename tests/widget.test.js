@@ -2,9 +2,29 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
+// The widget lead suite submits more leads from one test IP than the default
+// 5/hour lead limiter allows; raise it before config.js is imported.
+vi.hoisted(() => {
+  process.env.LEAD_RATE_LIMIT_MAX = "100";
+});
+
+// The tenant-origin lookup is database-backed; stub only that check so the
+// registered-origin path can be exercised without a database. Everything else
+// (platform allowlist, security middleware, CORS) stays real.
+vi.mock("../lib/security.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isTenantOriginAllowedForClient: vi.fn(async (origin, tenantId) =>
+      origin === "https://partner.example" && tenantId === "partner-tenant",
+    ),
+  };
+});
+
 import { app } from "../src/server.js";
 import { loadEmbed } from "./helpers/load-embed.js";
 import { getTenantConfig } from "../lib/tenant.js";
+import { createTenant, getLeads } from "./helpers/mock-db.js";
 
 const { getEmbedCode } = loadEmbed();
 
@@ -71,6 +91,115 @@ describe("Phase 6 embeddable widget API", () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error.code).toBe("VALIDATION_FAILED");
+  });
+
+  it("POST /api/widget/lead rejects a non-allowed origin", async () => {
+    const res = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+      body: JSON.stringify({
+        clientId: "demo",
+        name: "Ahmed",
+        propertyType: "شقة",
+        phone: "01008920677",
+      }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error.code).toBe("ORIGIN_FORBIDDEN");
+  });
+
+  it("POST /api/widget/lead accepts an origin registered in the tenant allowed_origins", async () => {
+    const tenant = await createTenant({
+      id: "partner-tenant",
+      name: "Partner Agency",
+      slug: "partner-tenant",
+      allowedOrigins: ["https://partner.example"],
+    });
+    expect(tenant).not.toBeNull();
+
+    const res = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://partner.example" },
+      body: JSON.stringify({
+        clientId: "partner-tenant",
+        name: "Mona",
+        propertyType: "فيلا",
+        phone: "01008920678",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.lead.source).toBe("widget");
+  });
+
+  it("POST /api/widget/lead returns 409 when the same Idempotency-Key is replayed", async () => {
+    const payload = {
+      clientId: "demo",
+      name: "Sara",
+      propertyType: "شقة",
+      phone: "01008920679",
+    };
+    const first = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "widget-key-1" },
+      body: JSON.stringify(payload),
+    });
+    expect(first.status).toBe(201);
+
+    const replay = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "widget-key-1" },
+      body: JSON.stringify(payload),
+    });
+    expect(replay.status).toBe(409);
+    const body = await replay.json();
+    expect(body.error.code).toBe("DUPLICATE_LEAD");
+
+    // The replay must not create a second lead, and the key is stored on it.
+    const { leads } = await getLeads({ tenantId: "demo" });
+    const keyed = leads.filter((lead) => lead.Attributes?.idempotency_key === "widget-key-1");
+    expect(keyed).toHaveLength(1);
+  });
+
+  it("POST /api/widget/lead accepts different Idempotency-Keys as separate leads", async () => {
+    const payload = {
+      clientId: "demo",
+      name: "Karim",
+      propertyType: "مكتب",
+      phone: "01008920680",
+    };
+    const first = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "widget-key-2" },
+      body: JSON.stringify(payload),
+    });
+    const second = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "widget-key-3" },
+      body: JSON.stringify(payload),
+    });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+  });
+
+  it("POST /api/widget/lead ignores a body-supplied idempotency key", async () => {
+    const res = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId: "demo",
+        name: "Laila",
+        propertyType: "شقة",
+        phone: "01008920681",
+        attributes: { idempotency_key: "body-key" },
+        idempotency_key: "body-key",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const { leads } = await getLeads({ tenantId: "demo" });
+    const lead = leads.find((row) => row.Name === "Laila");
+    expect(lead.Attributes?.idempotency_key).toBeUndefined();
   });
 
   it("generates embed code snippet with bot id and colors", () => {

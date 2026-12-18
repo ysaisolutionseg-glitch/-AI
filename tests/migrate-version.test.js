@@ -152,6 +152,24 @@ describe("lib/migrate — versioned migrations", () => {
     expect(status.applied).toBe(migrate.SCHEMA_VERSION);
   });
 
+  it("adds the tenant-scoped idempotency-key unique index for widget leads", async () => {
+    const fake = createFakeDatabase();
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const indexStatements = normalized.filter((sql) =>
+      sql.includes("uq_leads_tenant_idempotency_key"),
+    );
+    expect(indexStatements).toHaveLength(1);
+    const ddl = indexStatements[0];
+    // Idempotent DDL: re-running the migration must not fail.
+    expect(ddl).toContain("CREATE UNIQUE INDEX IF NOT EXISTS");
+    expect(ddl).toContain("ON leads (tenant_id, (attributes->>'idempotency_key'))");
+    expect(ddl).toContain("WHERE attributes ? 'idempotency_key'");
+  });
+
   it("skips migration when no database is configured", async () => {
     vi.resetModules();
     vi.doMock("../lib/database.js", () => ({

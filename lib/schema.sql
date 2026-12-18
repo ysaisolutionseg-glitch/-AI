@@ -304,3 +304,9 @@ SET config = jsonb_set(
     updated_at = now()
 WHERE config->>'primaryColor' = '#1a2332'
   AND config->>'accentColor' = '#d4af37';
+
+-- Idempotency key for widget lead submissions (design §7.2): one lead per
+-- (tenant, Idempotency-Key). Mirrors migration version 3 in lib/migrate.js.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_leads_tenant_idempotency_key
+  ON leads (tenant_id, (attributes->>'idempotency_key'))
+  WHERE attributes ? 'idempotency_key';

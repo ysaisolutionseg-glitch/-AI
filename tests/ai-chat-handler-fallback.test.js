@@ -57,9 +57,12 @@ vi.mock("../lib/templates/index.js", () => ({
   getTemplate: vi.fn(() => ({})),
 }));
 
-vi.mock("../lib/tenant-defaults.js", () => ({
-  DEFAULT_TENANT_ID: "default-tenant",
-}));
+// Keep the real module (memory-store seeds tenants through it); only the
+// fallback tenant id is overridden.
+vi.mock("../lib/tenant-defaults.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, DEFAULT_TENANT_ID: "default-tenant" };
+});
 
 vi.mock("../lib/knowledge/answer.js", () => ({
   KNOWLEDGE_TOOL: { function: { name: "search_knowledge" } },
@@ -98,6 +101,7 @@ vi.mock("../lib/security.js", async (importOriginal) => {
 import { chatHandler } from "../api/chat.js";
 import { createAiAdapter } from "../lib/ai/index.js";
 import { getTenantConfig, getTenantByClientId, getTenantById, getTenantBySlug } from "../lib/tenant.js";
+import { resetMemoryStore } from "../lib/memory-store.js";
 
 describe("chatHandler fallback to createAiAdapter", () => {
   let mockReq;
@@ -107,6 +111,10 @@ describe("chatHandler fallback to createAiAdapter", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // The handler now persists web sessions in the in-memory store; each test
+    // must start from a clean store so a session created by an earlier test
+    // cannot override the request state this file asserts on.
+    resetMemoryStore();
     mockJson = vi.fn();
     mockStatus = vi.fn(() => ({ json: mockJson }));
     mockReq = {

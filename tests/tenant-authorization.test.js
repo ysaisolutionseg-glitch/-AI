@@ -59,9 +59,12 @@ vi.mock("../lib/templates/index.js", () => ({
   getTemplate: vi.fn(() => ({})),
 }));
 
-vi.mock("../lib/tenant-defaults.js", () => ({
-  DEFAULT_TENANT_ID: "demo",
-}));
+// Keep the real module (memory-store seeds tenants through it); the override
+// only pins the fallback tenant id.
+vi.mock("../lib/tenant-defaults.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, DEFAULT_TENANT_ID: "demo" };
+});
 
 vi.mock("../lib/knowledge/answer.js", () => ({
   KNOWLEDGE_TOOL: { function: { name: "search_knowledge" } },

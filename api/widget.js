@@ -8,6 +8,11 @@ import { sendLeadWebhook } from "../lib/webhook.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { getTemplate } from "../lib/templates/index.js";
 import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
+import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
+
+// Idempotency keys are short client-generated identifiers (UUIDs in the
+// widget). The cap keeps request headers from bloating lead attributes.
+const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 
 /**
  * Widget config handler — resolve tenant config by client id.
@@ -50,6 +55,36 @@ export async function widgetConfigHandler(req, res) {
 export async function widgetLeadHandler(req, res) {
   const clientId = String(req.params?.clientId || req.body?.clientId || "");
   const lead = { ...(req.body || {}), clientId, source: "widget" };
+
+  const idempotencyKey = String(req.headers?.["idempotency-key"] || "").trim();
+  if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    return res.status(400).json({
+      error: { code: "INVALID_IDEMPOTENCY_KEY", message: "مفتاح الطلب مش صالح." },
+      message: "مفتاح الطلب مش صالح.",
+    });
+  }
+
+  const tenantConfig = await getTenantConfig(clientId);
+  if (!tenantConfig) {
+    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
+  }
+
+  // Origin check (design §7.2): a browser submission must come from the
+  // platform itself or from an origin this tenant registered for its widget.
+  // Non-browser clients send no Origin header; the endpoint stays public and
+  // rate-limited for them, exactly as before this check existed.
+  const origin = req.headers?.origin;
+  if (origin) {
+    const originAllowed =
+      isOriginAllowed(origin) ||
+      (await isTenantOriginAllowedForClient(origin, tenantConfig.tenantId));
+    if (!originAllowed) {
+      return res.status(403).json({
+        error: { code: "ORIGIN_FORBIDDEN", message: "مصدر الطلب مش مسموح له يبعت لعميل ده." },
+      });
+    }
+  }
+
   const phone = validatePhone(lead.phone);
   const { topic, propertyType, attributes } = normalizeLead(lead);
   const missing = [];
@@ -64,10 +99,10 @@ export async function widgetLeadHandler(req, res) {
     });
   }
 
-  const tenantConfig = await getTenantConfig(clientId);
-  if (!tenantConfig) {
-    return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
-  }
+  // Only the Idempotency-Key header counts; a body-supplied key (any type)
+  // is stripped so clients cannot forge or collide with keyed leads.
+  delete attributes.idempotency_key;
+  if (idempotencyKey) attributes.idempotency_key = idempotencyKey;
 
   const scoreResult = computeLeadScore({
     budget: lead.budget,
@@ -96,6 +131,14 @@ export async function widgetLeadHandler(req, res) {
   };
 
   const saved = await saveLead({ ...savedLead, Timestamp: new Date().toISOString() });
+
+  // A replayed Idempotency-Key means the lead already exists: answer 409
+  // with an error object and never run the side effects twice.
+  if (saved?.duplicate) {
+    return res.status(409).json({
+      error: { code: "DUPLICATE_LEAD", message: "الطلب اتسجل قبل كده." },
+    });
+  }
 
   const handoff = await runLeadHandoff({
     lead: saved.lead || savedLead,
