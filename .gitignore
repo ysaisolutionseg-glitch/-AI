@@ -1,7 +1,6 @@
 node_modules/
 .env
 .env.*
-!.env.example
 
 # google service account key files
 *.pem
@@ -19,3 +18,7 @@ data/backups/
 
 # Turborepo
 .turbo
+
+# Environment files (the example stays trackable)
+.env*
+!.env.example

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import path from "node:path";
 import { resolveBackupFilePath } from "../lib/backup.js";
 import { isOriginAllowed } from "../lib/security.js";
-import { verifyAdminPassword, createSessionToken, COOKIE_NAME } from "../lib/admin.js";
+import { verifyAdminPassword, createSessionToken, getAdminCookieName, LEGACY_ADMIN_COOKIE_NAME } from "../lib/admin.js";
 import { buildLeadsCSV } from "../public/csv.js";
 
 // Must run before config.js is imported (vi.hoisted executes before imports).
@@ -120,7 +120,8 @@ beforeAll(async () => {
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;
   baseUrl = `http://127.0.0.1:${port}`;
-  adminCookie = `${COOKIE_NAME}=${createSessionToken()}`;
+  const { getAdminCookieName } = await import("../lib/admin.js");
+  adminCookie = `${getAdminCookieName()}=${createSessionToken()}`;
 });
 
 afterAll(async () => {
@@ -135,7 +136,7 @@ describe("POST /api/admin/restore — SSRF protection", () => {
   it("rejects an absolute path outside data/backups", async () => {
     const res = await fetch(`${baseUrl}/api/admin/restore`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      headers: { "Content-Type": "application/json", cookie: adminCookie },
       body: JSON.stringify({ filePath: "/etc/passwd" }),
     });
     expect(res.status).toBe(400);
@@ -147,7 +148,7 @@ describe("POST /api/admin/restore — SSRF protection", () => {
     for (const filePath of ["../../data/tenants.json", "nested/file.zip", "notes.txt"]) {
       const res = await fetch(`${baseUrl}/api/admin/restore`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: adminCookie },
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
         body: JSON.stringify({ filePath }),
       });
       expect(res.status).toBe(400);

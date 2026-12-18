@@ -63,6 +63,22 @@ describe("TelegramAdapter", () => {
     ).resolves.toMatchObject({ ok: true });
   });
 
+  it("rejects a webhook with a prefix of the secret", async () => {
+    const adapter = new TelegramAdapter();
+    const config = { webhookSecret: "right-secret" };
+    await expect(
+      adapter.verifyWebhook({ headers: { "x-telegram-bot-api-secret-token": "right-secr" }, config }),
+    ).resolves.toMatchObject({ ok: false });
+  });
+
+  it("rejects a webhook with a longer secret", async () => {
+    const adapter = new TelegramAdapter();
+    const config = { webhookSecret: "right-secret" };
+    await expect(
+      adapter.verifyWebhook({ headers: { "x-telegram-bot-api-secret-token": "right-secret-extra" }, config }),
+    ).resolves.toMatchObject({ ok: false });
+  });
+
   it("parses a text message and extracts the profile name", () => {
     const { messages } = new TelegramAdapter().parseInbound(telegramUpdate);
     expect(messages).toHaveLength(1);

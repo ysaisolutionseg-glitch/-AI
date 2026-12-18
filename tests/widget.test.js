@@ -33,8 +33,9 @@ describe("Phase 6 embeddable widget API", () => {
     expect(body.primaryColor).toBeTruthy();
     expect(body.accentColor).toBeTruthy();
     expect(body).toHaveProperty("name");
-    expect(body).toHaveProperty("status");
-    expect(body).toHaveProperty("subscription");
+    // status and subscription should not be exposed publicly
+    expect(body).not.toHaveProperty("status");
+    expect(body).not.toHaveProperty("subscription");
   });
 
   it("returns 404 for unknown tenant client", async () => {

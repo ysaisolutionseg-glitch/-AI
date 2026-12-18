@@ -123,4 +123,11 @@ describe("YS Dalil independent platform homepage", () => {
     expect(body).toContain('<link rel="stylesheet" href="/css/platform.css"');
     expect(body).not.toContain('src="http');
   });
+
+  it("opens product pages in a new tab with noopener noreferrer", async () => {
+    const body = await (await fetch(`${baseUrl}/`)).text();
+    // YS Aqar link should have target="_blank" and rel="noopener noreferrer"
+    expect(body).toMatch(/<a[^>]*href="\/aqar\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+    expect(body).toMatch(/<a[^>]*href="\/aqar\/"[^>]*class="product-link"/);
+  });
 });

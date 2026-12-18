@@ -1,285 +1,359 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-page="aqar">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YS Aqar — مساعد عقاري ذكي</title>
-    <meta name="description" content="YS Aqar — مساعد عقاري ذكي بالمصري يرد على العميل، يفهم الميزانية والمنطقة، ويجهز ملخصه لفريق المبيعات." />
+    <title>YS Aqar — مساعد عقاري ذكي بالمصري</title>
+    <meta name="description" content="YS Aqar — مساعد عقاري ذكي يرد على عملاء شركات العقارات بالمصري من كتالوج وحداته ويجهز Leads مؤهلة لفريق المبيعات." />
+    <meta name="theme-color" content="#0b1220" />
     <link rel="icon" href="/assets/favicon-ys-aqar.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" />
     <link rel="stylesheet" href="/css/brand-tokens.css" />
-    <link rel="stylesheet" href="/css/home.css" />
+    <link rel="stylesheet" href="/css/aqar.css" />
     <link rel="stylesheet" href="/css/lead-form.css" />
     <link rel="stylesheet" href="/chat-widget.css" />
   </head>
-  <body>
-    <a href="#main" class="skip-link">الانتقال للمحتوى الرئيسي</a>
+  <body class="no-js">
+    <a href="#main" class="skip-link" data-i18n="accessibility.skip">الانتقال للمحتوى الرئيسي</a>
 
     <header class="nav" role="banner">
       <div class="nav-inner">
         <div class="nav-brand">
-          <a href="/" aria-label="YS Aqar - الصفحة الرئيسية">
-            <img src="/assets/logo-ys-aqar.svg" alt="YS Aqar" class="nav-logo" />
+          <span class="brand-mark">
+            <img src="/assets/logo-ys-aqar.svg" alt="YS Aqar" class="nav-logo" width="489" height="330" />
+          </span>
+          <span class="brand-copy">
+            <strong>YS Aqar</strong>
+            <small data-i18n="aqar.brand.descriptor">ذكاء عقاري</small>
+          </span>
+          <span class="brand-divider" aria-hidden="true"></span>
+          <a href="/" class="brand-parent">
+            <img src="/assets/logo-ys-dalil-3d.svg" alt="شعار YS Dalil" class="parent-logo" width="512" height="512" data-i18n-attr="alt:aqar.brand.parentAlt" />
+            <span data-i18n="aqar.brand.parent">منتج من YS Dalil</span>
           </a>
         </div>
-        <nav aria-label="التنقل الرئيسي" class="nav-links">
-          <a href="#how">كيف يشتغل</a>
-          <a href="#features">المميزات</a>
-          <a href="#faq">الأسئلة الشائعة</a>
-          <a href="https://wa.me/201000703581?text=YS%20Aqar%20Demo%20Request" target="_blank" rel="noopener noreferrer" class="nav-cta">اطلب Demo على شغل شركتك</a>
+
+        <nav aria-label="التنقل الرئيسي" class="nav-links" id="nav-links" data-i18n-attr="aria-label:nav.mainLabel">
+          <a href="#how" data-i18n="aqar.nav.how">إزاي بيشتغل</a>
+          <a href="#platform" data-i18n="aqar.nav.features">المميزات</a>
+          <a href="#demo" data-i18n="aqar.nav.demo">معاينة حية</a>
+          <a href="#faq" data-i18n="aqar.nav.faq">الأسئلة الشائعة</a>
+          <a href="#contact" class="nav-cta" data-i18n="aqar.nav.cta">اطلب Demo</a>
         </nav>
+
+        <div class="nav-actions">
+          <button type="button" class="language-toggle" id="language-toggle" aria-label="Switch to English" data-i18n-attr="aria-label:language.label">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></svg>
+            <span data-i18n="language.switch">EN</span>
+          </button>
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-controls="nav-links" aria-expanded="false" aria-label="فتح قائمة التنقل" data-i18n-attr="aria-label:nav.menuLabel">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
       </div>
     </header>
 
     <main id="main">
       <section class="hero" aria-labelledby="hero-heading">
-        <div class="container">
-          <span class="hero-badge">مساعد عقاري ذكي بالمصري</span>
-          <h1 id="hero-heading">من أول سؤال لحد السيلز.</h1>
-          <p>مساعد عقاري بالمصري يرد على العميل، يفهم ميزانيته ومنطقته، ويسلّم فريق المبيعات Lead مؤهل بملخص جاهز للمتابعة.</p>
-          <div class="hero-ctas">
-            <a href="https://wa.me/201000703581?text=YS%20Aqar%20Demo%20Request" target="_blank" rel="noopener noreferrer" class="btn-primary">اطلب Demo على شغل شركتك</a>
-            <button type="button" class="btn-secondary" data-ys-ai-open-chat="true">شوف نموذج المحادثة التجريبي</button>
-          </div>
+        <picture class="hero-media" aria-hidden="true">
+          <source srcset="/assets/ys-aqar-city.webp" type="image/webp" />
+          <img src="/assets/ys-aqar-city.png" alt="" class="hero-background" width="1672" height="941" fetchpriority="high" decoding="async" />
+        </picture>
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div class="hero-grid" aria-hidden="true"></div>
 
-          <div class="journey-rail" aria-label="رحلة العميل: سؤال، تأهيل، تسليم">
-            <div class="journey-step">
-              <div class="journey-node">
-                <span class="journey-dot" aria-hidden="true"></span>
-                <span class="journey-label">سؤال العميل</span>
+        <div class="container hero-container">
+          <div class="hero-layout">
+            <div class="hero-copy">
+              <span class="hero-badge">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z"></path><path d="m12 7 1.2 2.8L16 11l-2.8 1.2L12 15l-1.2-2.8L8 11l2.8-1.2L12 7Z"></path></svg>
+                <span data-i18n="aqar.hero.badge">مساعد عقاري ذكي بالمصري</span>
+              </span>
+              <h1 id="hero-heading" class="hero-title" data-i18n="aqar.hero.title">عقارات أذكى... لقرارات أفضل.</h1>
+              <p class="hero-description" data-i18n="aqar.hero.sub">YS Aqar بيرد على عميلك بالمصري من كتالوج وحداته، يفهم ميزانيته ومنطقته، ويجهّز لفريقك Lead مؤهل بملخص جاهز.</p>
+              <div class="hero-ctas">
+                <a href="https://wa.me/201000703581?text=YS%20Aqar%20Demo%20Request" target="_blank" rel="noopener noreferrer" class="btn-primary" data-i18n="aqar.hero.ctaPrimary">اطلب Demo على شغل شركتك</a>
+                <button type="button" class="btn-secondary" data-ys-ai-open-chat="true" data-i18n="aqar.hero.ctaSecondary">شوف المحادثة التجريبية</button>
               </div>
             </div>
-            <div class="journey-step">
-              <div class="journey-node">
-                <span class="journey-dot" aria-hidden="true"></span>
-                <span class="journey-label">تأهيل من بياناتك</span>
-              </div>
-            </div>
-            <div class="journey-step">
-              <div class="journey-node">
-                <span class="journey-dot" aria-hidden="true"></span>
-                <span class="journey-label">تسليم لفريق المبيعات</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <section class="section" id="how" aria-labelledby="how-heading">
-        <div class="container">
-          <h2 id="how-heading" class="section-title">كيف يعمل؟</h2>
-          <p class="section-sub">ثلاث خطوات بسيطة تخلّي فريق المبيعات يستقبل Leads مؤهلة جاهزة للمتابعة.</p>
-          <div class="how-it-works">
-            <article class="step-card">
-              <span class="step-number" aria-hidden="true">1</span>
-              <h3>الاستفسار</h3>
-              <p>رد فوري على كل استفسار جديد من الموقع أو القناة، بالمصري.</p>
-            </article>
-            <article class="step-card">
-              <span class="step-number" aria-hidden="true">2</span>
-              <h3>التأهيل</h3>
-              <p>أسئلة عن الميزانية والمنطقة والغرض من كتالوج بياناتك مع مصدر المعلومة.</p>
-            </article>
-            <article class="step-card">
-              <span class="step-number" aria-hidden="true">3</span>
-              <h3>التسليم</h3>
-              <p>Lead مؤهل بملخص جاهز يوصل لفريق المبيعات.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="features" aria-labelledby="features-heading">
-        <div class="container">
-          <h2 id="features-heading" class="section-title">YS يُجهّز، العميل يُسلِّم</h2>
-          <p class="section-sub">ما نجهّزه نحن مقابل ما يُقدّمه العميل.</p>
-          <div class="config-contrast">
-            <aside class="config-column">
-              <h3>YS Aqar يُجهّز</h3>
-              <ul class="config-list">
-                <li>كتالوج الوحدات والأسعار</li>
-                <li>أسئلة التأهيل والمتابعة</li>
-                <li>هوية العلامة التجارية والتسليم</li>
-                <li>توجيه Lead للمسؤول المناسب</li>
-                <li>تعديل المحتوى وفق الكتالوج</li>
-              </ul>
-            </aside>
-            <aside class="config-column">
-              <h3>العميل يُسلِّم</h3>
-              <ul class="config-list">
-                <li>كتالوج الوحدات والأسعار المعتمد</li>
-                <li>فريق المبيعات الذي يُغلق الصفقة</li>
-                <li>المسؤول عن المتابعة اليومية</li>
-              </ul>
+            <aside class="hero-preview">
+              <div class="preview-head">
+                <span class="preview-label" data-i18n="aqar.preview.label">معاينة توضيحية</span>
+              </div>
+              <div class="preview-body">
+                <p class="bubble bubble-client" data-i18n="aqar.preview.client">عايز شقة في الشيخ زايد بميزانية معقولة — إيه الوحدات المتاحة؟</p>
+                <p class="bubble bubble-assistant" data-i18n="aqar.preview.assistant">تمام — دورت في كتالوج مشروعك على الشقق المتاحة في الشيخ زايد. لقيت وحدات مطابقة، والسعر والتشطيب من الكتالوج نفسه.</p>
+                <p class="preview-source" data-i18n="aqar.preview.source">مصدر: كتالوج مشروعك</p>
+                <p class="preview-lead" data-i18n="aqar.preview.lead">Lead جاهز للمتابعة: نوع العقار · المنطقة · الميزانية · مصدر المحادثة</p>
+              </div>
             </aside>
           </div>
-        </div>
-      </section>
 
-      <section class="grounded-section" aria-labelledby="grounded-heading">
-        <div class="container">
-          <h2 id="grounded-heading" class="section-title">الإجابات مبنية على بياناتك</h2>
-          <p class="section-sub">الردود على الوحدات والأسعار من كتالوجك المعتمد مع توضيح المصدر، والسؤال خارج الكتالوج يتحول لرد تراجع بدل اختراع إجابة.</p>
-          <div class="grounded-grid">
-            <article class="grounded-card">
-              <div class="source">مصدر: كتالوج الوحدات</div>
-              <h4>الأسعار والتوفر</h4>
-              <p>الرد على أسعار الوحدات والتوفر من كتالوجك المعتمد، مع إشارة للمصدر.</p>
-            </article>
-            <article class="grounded-card">
-              <div class="source">مصدر: ملفات المشروع</div>
-              <h4>خطط الدفع والتقسيط</h4>
-              <p>تفاصيل خطط الدفع والتقسيط من ملفات مشروعك المعتمدة.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="lead-summary" aria-labelledby="lead-heading">
-        <div class="container">
-          <h2 id="lead-heading" class="section-title">ملخص الـ Lead ولوحة المدير</h2>
-          <p class="section-sub">Hot / Warm / Cold = أولوية متابعة داخلية، مش ضمان بيع.</p>
-          <div class="lead-badges" aria-label="تصنيفات أولوية المتابعة">
-            <span class="badge badge-hot">Hot</span>
-            <span class="badge badge-warm">Warm</span>
-            <span class="badge badge-cold">Cold</span>
-            <span class="badge badge-unqualified">Unqualified</span>
-          </div>
-          <div class="lead-grid">
-            <article class="lead-card">
-              <h3>ملخص جاهز للسيلز</h3>
-              <ul>
-                <li>الميزانية والمنطقة والغرض من الشراء</li>
-                <li>رقم التواصل ومصدر الاستفسار</li>
-                <li>إجابات العميل وسياق المحادثة المطلوب للمتابعة</li>
-              </ul>
-            </article>
-            <article class="lead-card">
-              <h3>لوحة المدير</h3>
-              <ul>
-                <li>مصدر الاستفسار وحالة التأهيل</li>
-                <li>مسؤول المتابعة ونتيجة المتابعة</li>
-                <li>الردود والمصادر المستخدمة أثناء المحادثة</li>
-              </ul>
-            </article>
-          </div>
-          <p class="summary-note">التصنيف أداة لترتيب المتابعة، مش ضمان بيع. فريقك هو صاحب قرار التواصل والمعاينة والإغلاق.</p>
-        </div>
-      </section>
-
-      <section class="pilot-section" aria-labelledby="pilot-heading">
-        <div class="container">
-          <h2 id="pilot-heading" class="section-title">تجربة تشغيلية موجهة</h2>
-          <p>نجرب على سير عمل شركتك: قناة واحدة، كتالوج معتمد، مسؤول متابعة واحد. نتائج تقاس أثناء التجربة — لا أرقام مخترعة.</p>
-          <div class="pilot-metrics">
-            <div class="metric">
-              <span class="metric-value">زمن أول رد</span>
-              <span class="metric-label">أثناء التجربة</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">اكتمال البيانات</span>
-              <span class="metric-label">الحقول المطلوبة</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">قبول السيلز</span>
-              <span class="metric-label">Leads المقبولة للمتابعة</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">متابعة الفريق</span>
-              <span class="metric-label">Leads تم التواصل معها</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="limitations" aria-labelledby="limits-heading">
-        <div class="container">
-          <h2 id="limits-heading" class="section-title">حدود صادقة وتكاليف خارجية</h2>
-          <ul>
+          <ul class="hero-features">
             <li>
-              <div>
-                <strong>الفريق يُغلق الصفقة</strong> — YS Aqar يؤهل ويسلّم، فريقك يبيع.</div>
+              <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z"></path><path d="M8 9h8M8 12h5"></path></svg></span>
+              <span><strong data-i18n="aqar.cap1">مساعد بالمصري يفهم العميل</strong><small data-i18n="aqar.cap1sub">بيفهم الميزانية والمنطقة ونوع العقار</small></span>
             </li>
             <li>
-              <div>
-                <strong>الذكاء الاصطناعي قد يخطئ</strong> — الإجابات من بياناتك مع تراجع للمناطق غير المغطاة.</div>
+              <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="17" rx="2"></rect><path d="M9 3h6v3H9zM9 11h6M9 15h4"></path></svg></span>
+              <span><strong data-i18n="aqar.cap2">تأهيل Lead وتلخيصه لفريق المبيعات</strong><small data-i18n="aqar.cap2sub">تصنيف Hot و Warm و Cold للمتابعة</small></span>
             </li>
             <li>
-              <div>
-                <strong>تكاليف واتساب/ميتا</strong> — رسوم Meta على حساب العميل، بموافقة مسبقة.</div>
+              <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5Z"></path><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5Z"></path><path d="M9 7h6"></path></svg></span>
+              <span><strong data-i18n="aqar.cap3">إجابة من كتالوجك مع ذكر المصدر</strong><small data-i18n="aqar.cap3sub">السؤال خارج الكتالوج ليه رد تراجع واضح</small></span>
             </li>
             <li>
-              <div>
-                <strong>لا ضمان للمبيعات</strong> — التصنيف أداة ترتيب، مش ضمان بيع.</div>
+              <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="m8.3 10.8 7.4-3.6M8.3 13.2l7.4 3.6"></path></svg></span>
+              <span><strong data-i18n="aqar.cap4">موقعك وواتساب وتيليجرام</strong><small data-i18n="aqar.cap4sub">كلها في نفس سياق واحد</small></span>
             </li>
           </ul>
         </div>
       </section>
 
-      <section class="faq" id="faq" aria-labelledby="faq-heading">
+      <section class="section" id="how" aria-labelledby="how-heading">
         <div class="container">
-          <h2 id="faq-heading" class="section-title">الأسئلة الشائعة</h2>
+          <span class="section-kicker" data-i18n="aqar.journey.kicker">آلية واضحة من أول سؤال</span>
+          <h2 id="how-heading" class="section-title" data-i18n="aqar.journey.title">من أول سؤال لحد السيلز.</h2>
+          <p class="section-sub" data-i18n="aqar.journey.sub">تلات خطوات بتخلّي فريقك يستقبل Leads مؤهلة جاهزة للمتابعة.</p>
+
+          <div class="journey-rail" aria-hidden="true">
+            <div class="journey-step">
+              <div class="journey-node">
+                <span class="journey-dot"></span>
+                <span class="journey-label" data-i18n="aqar.rail.question">سؤال العميل</span>
+              </div>
+            </div>
+            <div class="journey-step">
+              <div class="journey-node">
+                <span class="journey-dot"></span>
+                <span class="journey-label" data-i18n="aqar.rail.qualify">تأهيل من بياناتك</span>
+              </div>
+            </div>
+            <div class="journey-step">
+              <div class="journey-node">
+                <span class="journey-dot"></span>
+                <span class="journey-label" data-i18n="aqar.rail.handoff">تسليم لفريق المبيعات</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="steps-grid">
+            <article class="step-card">
+              <span class="step-number" aria-hidden="true">1</span>
+              <h3 data-i18n="aqar.journey.step1">الاستفسار</h3>
+              <p data-i18n="aqar.journey.step1body">رد فوري على كل استفسار جديد من موقعك أو القناة، بالمصري.</p>
+            </article>
+            <article class="step-card">
+              <span class="step-number" aria-hidden="true">2</span>
+              <h3 data-i18n="aqar.journey.step2">التأهيل</h3>
+              <p data-i18n="aqar.journey.step2body">أسئلة عن الميزانية والمنطقة والغرض من كتالوج بياناتك مع مصدر المعلومة.</p>
+            </article>
+            <article class="step-card">
+              <span class="step-number" aria-hidden="true">3</span>
+              <h3 data-i18n="aqar.journey.step3">التسليم</h3>
+              <p data-i18n="aqar.journey.step3body">Lead مؤهل بملخص جاهز يوصل لفريق المبيعات.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-alt" id="grounded" aria-labelledby="grounded-heading">
+        <div class="container">
+          <span class="section-kicker" data-i18n="aqar.grounded.kicker">الإجابات مبنية على بياناتك</span>
+          <h2 id="grounded-heading" class="section-title" data-i18n="aqar.grounded.title">كل إجابة ليها مصدر</h2>
+          <p class="section-sub" data-i18n="aqar.grounded.sub">الردود على الوحدات والأسعار من كتالوجك المعتمد مع توضيح المصدر، والسؤال خارج الكتالوج يتحول لرد تراجع بدل اختراع إجابة.</p>
+
+          <div class="grounded-grid">
+            <article class="grounded-card">
+              <span class="source" data-i18n="aqar.grounded.source1">مصدر: كتالوج الوحدات</span>
+              <h3 data-i18n="aqar.grounded.card1">الأسعار والتوفر</h3>
+              <p data-i18n="aqar.grounded.card1body">الرد على أسعار الوحدات والتوفر من كتالوجك المعتمد، مع إشارة للمصدر.</p>
+            </article>
+            <article class="grounded-card">
+              <span class="source" data-i18n="aqar.grounded.source2">مصدر: ملفات المشروع</span>
+              <h3 data-i18n="aqar.grounded.card2">خطط الدفع والتقسيط</h3>
+              <p data-i18n="aqar.grounded.card2body">تفاصيل خطط الدفع والتقسيط من ملفات مشروعك المعتمدة.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="lead" aria-labelledby="lead-heading">
+        <div class="container">
+          <span class="section-kicker" data-i18n="aqar.lead.kicker">المُخرَج اللي فريقك بيستلم</span>
+          <h2 id="lead-heading" class="section-title" data-i18n="aqar.lead.title">ملخص الـ Lead ولوحة المدير</h2>
+          <p class="section-sub" data-i18n="aqar.lead.sub">Hot / Warm / Cold = أولوية متابعة داخلية، مش ضمان بيع.</p>
+
+          <div class="lead-badges">
+            <span class="badge badge-hot">Hot</span>
+            <span class="badge badge-warm">Warm</span>
+            <span class="badge badge-cold">Cold</span>
+            <span class="badge badge-unqualified">Unqualified</span>
+          </div>
+
+          <div class="lead-grid">
+            <article class="lead-card">
+              <h3 data-i18n="aqar.lead.card1">ملخص جاهز للسيلز</h3>
+              <ul>
+                <li data-i18n="aqar.lead.b1">الميزانية والمنطقة والغرض من الشراء</li>
+                <li data-i18n="aqar.lead.b2">رقم التواصل ومصدر الاستفسار</li>
+                <li data-i18n="aqar.lead.b3">إجابات العميل وسياق المحادثة المطلوب للمتابعة</li>
+              </ul>
+            </article>
+            <article class="lead-card">
+              <h3 data-i18n="aqar.lead.card2">لوحة المدير</h3>
+              <ul>
+                <li data-i18n="aqar.lead.b4">مصدر الاستفسار وحالة التأهيل</li>
+                <li data-i18n="aqar.lead.b5">مسؤول المتابعة ونتيجة المتابعة</li>
+                <li data-i18n="aqar.lead.b6">الردود والمصادر المستخدمة أثناء المحادثة</li>
+              </ul>
+            </article>
+          </div>
+
+          <p class="summary-note" data-i18n="aqar.lead.note">التصنيف أداة لترتيب المتابعة، مش ضمان بيع. فريقك هو صاحب قرار التواصل والمعاينة والإغلاق.</p>
+        </div>
+      </section>
+
+      <section class="section demo-section" id="demo" aria-labelledby="demo-heading">
+        <div class="container demo-layout">
+          <div class="demo-copy">
+            <span class="section-kicker" data-i18n="aqar.demo.kicker">شوفها شغالة</span>
+            <h2 id="demo-heading" class="section-title" data-i18n="aqar.demo.title">معاينة حية للمحادثة</h2>
+            <p class="section-sub" data-i18n="aqar.demo.sub">افتح المحادثة التجريبية وجرّبها زي ما عميلك هيجرّبها.</p>
+            <p class="demo-caption" data-i18n="aqar.demo.caption">المساعد بيرد على عملائك بالمصري — ده المقصود. الصفحة ممكن تكون بالإنجليزي، أما هو فبيكلم عميلك بالطريقة اللي بيتكلم بيها.</p>
+          </div>
+          <div class="demo-actions">
+            <button type="button" class="btn-primary" data-ys-ai-open-chat="true" data-i18n="aqar.demo.cta">شوف نموذج المحادثة التجريبية</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-alt" id="platform" aria-labelledby="platform-heading">
+        <div class="container">
+          <span class="section-kicker" data-i18n="aqar.platform.kicker">المنصة ورا المساعد</span>
+          <h2 id="platform-heading" class="section-title" data-i18n="aqar.platform.title">YS Aqar مش رد آلي — ده منتج مبني على منصة كاملة بتتوسع معاك.</h2>
+
+          <div class="platform-grid">
+            <article class="platform-card">
+              <span class="platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"></path><path d="m8 10 4 4 4-4"></path><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path></svg></span>
+              <h3 data-i18n="aqar.platform.card1">استيراد الكتالوج بثلاث صيغ</h3>
+              <p data-i18n="aqar.platform.card1body">Excel و CSV و PDF. كشف تلقائي لأعمدة الكتالوج بالعربي والإنجليزي في Excel و CSV، و PDF بيتستورد كملف نص.</p>
+            </article>
+            <article class="platform-card">
+              <span class="platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path></svg></span>
+              <h3 data-i18n="aqar.platform.card2">تذكير تلقائي بالمتابعة</h3>
+              <p data-i18n="aqar.platform.card2body">مهام متابعة تتجدول لفريقك فما يتابعش حد.</p>
+            </article>
+            <article class="platform-card">
+              <span class="platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m5 10V4m5 16v-7m5 7H2"></path></svg></span>
+              <h3 data-i18n="aqar.platform.card3">تحليلات المحادثات</h3>
+              <p data-i18n="aqar.platform.card3body">الأرقام اللي بتهمك عن المحادثات والـLeads.</p>
+            </article>
+            <article class="platform-card">
+              <span class="platform-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="m8.3 10.8 7.4-3.6M8.3 13.2l7.4 3.6"></path></svg></span>
+              <h3 data-i18n="aqar.platform.card4">قنوات متعددة</h3>
+              <p data-i18n="aqar.platform.card4body">موقعك وواتساب وتيليجرام في نفس السياق.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section limitations" id="limits" aria-labelledby="limits-heading">
+        <div class="container">
+          <span class="section-kicker" data-i18n="aqar.limits.kicker">حدود صادقة وتكاليف خارجية</span>
+          <h2 id="limits-heading" class="section-title" data-i18n="aqar.limits.title">اللي YS Aqar مش بيعمله</h2>
+          <ul class="limit-list">
+            <li data-i18n="aqar.limits.item1">الفريق يُغلق الصفقة — YS Aqar يؤهل ويسلّم، فريقك يبيع.</li>
+            <li data-i18n="aqar.limits.item2">الذكاء الاصطناعي قد يخطئ — الإجابات من بياناتك مع تراجع للمناطق غير المغطاة.</li>
+            <li data-i18n="aqar.limits.item3">تكاليف واتساب/ميتا — رسوم Meta على حساب العميل، بموافقة مسبقة.</li>
+            <li data-i18n="aqar.limits.item4">لا ضمان للمبيعات — التصنيف أداة ترتيب، مش ضمان بيع.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section faq" id="faq" aria-labelledby="faq-heading">
+        <div class="container">
+          <span class="section-kicker" data-i18n="aqar.faq.kicker">قبل ما تبدأ</span>
+          <h2 id="faq-heading" class="section-title" data-i18n="aqar.faq.title">الأسئلة الشائعة</h2>
           <details>
-            <summary>هل YS Aqar يستبدل فريق المبيعات؟</summary>
-            <p>لا. YS Aqar يرد فورًا، يؤهل، ويسلّم Lead منظم لفريقك. فريقك يبقى صاحب قرار التواصل والمعاينة والإغلاق.</p>
+            <summary data-i18n="aqar.faq.q1">هل YS Aqar يستبدل فريق المبيعات؟</summary>
+            <p data-i18n="aqar.faq.a1">لا. YS Aqar يرد فورًا، يؤهل، ويسلّم Lead منظم لفريقك. فريقك يبقى صاحب قرار التواصل والمعاينة والإغلاق.</p>
           </details>
           <details>
-            <summary>هل الإجابات عن الأسعار والوحدات مضمونة؟</summary>
-            <p>الردود من كتالوجك المعتمد مع ذكر المصدر. الأسئلة خارج الكتالوج تتحول لرد تراجع (fallback) ولا تُخترع إجابة.</p>
+            <summary data-i18n="aqar.faq.q2">هل الإجابات عن الأسعار والوحدات مضمونة؟</summary>
+            <p data-i18n="aqar.faq.a2">الردود من كتالوجك المعتمد مع ذكر المصدر. الأسئلة خارج الكتالوج تتحول لرد تراجع (fallback) ولا تُخترع إجابة.</p>
           </details>
           <details>
-            <summary>كم تكلفة واتساب؟</summary>
-            <p>رسوم Meta/WhatsApp على حساب العميل، بموافقة مسبقة. نحن لا نمول ولا ندير رسوم القنوات الخارجية.</p>
+            <summary data-i18n="aqar.faq.q3">كم تكلفة واتساب؟</summary>
+            <p data-i18n="aqar.faq.a3">رسوم Meta/WhatsApp على حساب العميل، بموافقة مسبقة. نحن لا نمول ولا ندير رسوم القنوات الخارجية.</p>
           </details>
           <details>
-            <summary>ماذا نقيس في التجربة؟</summary>
-            <p>زمن أول رد، اكتمال البيانات، Leads المقبولة من السيلز، المتابعة الفعلية، وردود غير مدعومة بالكتالوج.</p>
+            <summary data-i18n="aqar.faq.q4">ماذا نقيس في التجربة؟</summary>
+            <p data-i18n="aqar.faq.a4">زمن أول رد، اكتمال البيانات، Leads المقبولة من السيلز، المتابعة الفعلية، وردود غير مدعومة بالكتالوج.</p>
+          </details>
+          <details>
+            <summary data-i18n="aqar.faq.q5">إيه الملفات اللي بنقدر نستورد منها الكتالوج؟</summary>
+            <p data-i18n="aqar.faq.a5">Excel و CSV و PDF. في Excel و CSV بنكشف أعمدة الكتالوج بالعربي والإنجليزي تلقائيًا، و PDF بنستورده كملف نص.</p>
           </details>
         </div>
       </section>
 
-      <section class="cta-final" id="contact" aria-labelledby="final-cta-heading">
-        <div class="container">
-          <h2 id="final-cta-heading">جاهز تجرب YS Aqar على سير عملك؟</h2>
-          <p>نجهز التجربة على بياناتك، ونقيس النتائج مع فريقك.</p>
-          <div class="final-ctas">
-            <a href="https://wa.me/201000703581?text=YS%20Aqar%20Demo%20Request" target="_blank" rel="noopener noreferrer" class="btn-primary">اطلب Demo على شغل شركتك</a>
-            <button type="button" class="btn-secondary" data-ys-ai-open-chat="true">شوف نموذج المحادثة التجريبي</button>
+      <section class="section cta-final" id="contact" aria-labelledby="contact-heading">
+        <div class="container contact-layout">
+          <div class="contact-copy">
+            <span class="section-kicker" data-i18n="aqar.cta.kicker">خلّي المساعد يتكلم بلغة شغلك</span>
+            <h2 id="contact-heading" class="section-title" data-i18n="aqar.cta.title">اطلب تجربة على شغل شركتك</h2>
+            <p data-i18n="aqar.cta.body">اكتب بيانات بسيطة، ونحوّلها لرسالة واتساب جاهزة ترسلها أنت بنفسك. نراجع مجالك واحتياجك ونحدد الخطوة المناسبة.</p>
+            <p class="email-fallback"><span data-i18n="aqar.cta.email">أو راسلنا بالإيميل:</span> <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
           </div>
-          <form class="lead-form" data-ys-lead-form novalidate>
-            <input type="hidden" name="vertical" value="العقارات" />
-            <div class="form-field">
-              <label for="aqar-lead-name">الاسم</label>
-              <input id="aqar-lead-name" name="name" type="text" autocomplete="name" required placeholder="مثال: أحمد" />
-            </div>
-            <div class="form-field">
-              <label for="aqar-lead-company">الشركة</label>
-              <input id="aqar-lead-company" name="company" type="text" autocomplete="organization" required placeholder="مثال: شركة النيل العقارية" />
-            </div>
-            <div class="form-field">
-              <label for="aqar-lead-inquiries">عدد الاستفسارات الشهرية تقريبًا</label>
-              <input id="aqar-lead-inquiries" name="inquiries" type="text" inputmode="numeric" placeholder="مثال: 50" />
-            </div>
-            <div class="form-submit">
-              <button type="submit" class="btn-primary">جهز رسالة واتساب</button>
-            </div>
-            <p class="form-error" data-ys-form-error role="alert" aria-live="polite"></p>
-            <p class="form-note">لا نحفظ هذه البيانات ولا نرسلها لخادمنا. ستظهر لك رسالة لمراجعتها في واتساب قبل الإرسال.</p>
-          </form>
-          <p class="email-fallback">أو راسلنا مباشرة: <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
+          <div class="form-card">
+            <form class="lead-form" data-ys-lead-form novalidate>
+              <input type="hidden" name="vertical" value="العقارات" data-i18n-attr="value:form.vertical" />
+              <div class="form-field">
+                <label for="aqar-lead-name" data-i18n="form.name">الاسم</label>
+                <input id="aqar-lead-name" name="name" type="text" autocomplete="name" required placeholder="مثال: أحمد" data-i18n-attr="placeholder:form.namePlaceholder" />
+              </div>
+              <div class="form-field">
+                <label for="aqar-lead-company" data-i18n="form.company">الشركة</label>
+                <input id="aqar-lead-company" name="company" type="text" autocomplete="organization" required placeholder="مثال: شركة النيل العقارية" data-i18n-attr="placeholder:form.companyPlaceholder" />
+              </div>
+              <div class="form-field">
+                <label for="aqar-lead-inquiries" data-i18n="form.inquiries">عدد الاستفسارات الشهرية تقريبًا</label>
+                <input id="aqar-lead-inquiries" name="inquiries" type="text" inputmode="numeric" placeholder="مثال: 50" data-i18n-attr="placeholder:form.inquiriesPlaceholder" />
+              </div>
+              <div class="form-submit">
+                <button type="submit" class="btn-primary" data-i18n="form.submit">جهز رسالة واتساب</button>
+              </div>
+              <p class="form-error" data-ys-form-error role="alert" aria-live="polite"></p>
+              <p class="form-note" data-i18n="form.note">لا نحفظ هذه البيانات ولا نرسلها لخادمنا. ستظهر لك رسالة لمراجعتها في واتساب قبل الإرسال.</p>
+            </form>
+            <p class="direct-contact-row"><span data-i18n="form.direct">أو افتح واتساب مباشرة:</span> <a class="direct-contact" href="https://wa.me/201000703581?text=YS%20Aqar%20Demo%20Request" target="_blank" rel="noopener noreferrer" data-i18n="form.directLink">اطلب Demo على شغل شركتك</a></p>
+          </div>
         </div>
       </section>
     </main>
 
     <footer class="footer" role="contentinfo">
-      <div class="container">
-        <img src="/assets/logo-ys-aqar-on-moss.svg" alt="YS Aqar" class="footer-logo" />
-        <p>YS Aqar — منتج من YS-Software</p>
-        <p><a href="/">YS Dalil — المنصة الأم</a></p>
-        <p><a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a></p>
+      <div class="container footer-layout">
+        <a href="/" class="footer-brand">
+          <img src="/assets/logo-ys-aqar.svg" alt="YS Aqar" class="footer-logo" width="489" height="330" loading="lazy" decoding="async" />
+          <span><strong>YS Aqar</strong><small data-i18n="aqar.footer.tagline">منتج من YS-Software</small></span>
+        </a>
+        <div class="footer-links">
+          <a href="/" class="footer-parent">
+            <img src="/assets/logo-ys-dalil-3d.svg" alt="شعار YS Dalil" class="footer-parent-logo" width="512" height="512" loading="lazy" decoding="async" data-i18n-attr="alt:aqar.brand.parentAlt" />
+            <span data-i18n="aqar.footer.parent">YS Dalil — المنصة الأم</span>
+          </a>
+          <a href="mailto:ys.ai.solutions.eg@gmail.com">ys.ai.solutions.eg@gmail.com</a>
+        </div>
       </div>
     </footer>
 
     <div id="ys-ai-widget-root"></div>
+    <script src="/platform-i18n.js"></script>
     <script src="/lead-form.js"></script>
     <script src="/chat-widget.js"></script>
   </body>

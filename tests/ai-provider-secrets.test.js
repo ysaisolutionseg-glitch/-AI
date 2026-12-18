@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import crypto from "node:crypto";
 import { encryptSecret, decryptSecret, maskSecret, validateEncryptionKey, clearEncryptionKeyCache } from "../lib/ai/provider-secrets.js";
 
 describe("provider-secrets", () => {
@@ -134,16 +135,16 @@ describe("provider-secrets", () => {
   });
 
   describe("ciphertext format", () => {
-    it("returns base64-encoded string with nonce:ciphertext:authTag format", () => {
+    it("returns a versioned envelope whose payload is nonce:ciphertext:authTag", () => {
       const secret = "test-secret";
       const encrypted = encryptSecret(secret);
-      // Should be base64 decodable
-      const decoded = Buffer.from(encrypted, "base64");
+      expect(encrypted.startsWith("v1:")).toBe(true);
+      const payload = encrypted.split(":").slice(2).join(":");
+      const decoded = Buffer.from(payload, "base64");
       expect(decoded.length).toBeGreaterThan(0);
       // Contains nonce (12 bytes) + ciphertext + authTag (16 bytes)
       expect(decoded.length).toBe(12 + secret.length + 16);
     });
-
     it("decryptSecret rejects tampered ciphertext", () => {
       const secret = "test-secret";
       const encrypted = encryptSecret(secret);
@@ -161,6 +162,53 @@ describe("provider-secrets", () => {
     it("decryptSecret rejects ciphertext with wrong structure", () => {
       // Too short (no room for nonce + authTag)
       expect(() => decryptSecret(Buffer.from("abc").toString("base64"))).toThrow();
+    });
+  });
+
+  describe("versioned key envelope", () => {
+    const KEY_A = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const KEY_B = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    function legacyEncrypt(plaintext, keyHex) {
+      const key = Buffer.from(keyHex, "hex");
+      const iv = Buffer.alloc(12, 7);
+      const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+      const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+      return Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString("base64");
+    }
+
+    it("encrypts into a versioned envelope that carries the key id", () => {
+      process.env.AI_PROVIDER_ENCRYPTION_KEY_ID = "k1";
+      clearEncryptionKeyCache();
+      const encrypted = encryptSecret("sk-live-123");
+      expect(encrypted.startsWith("v1:k1:")).toBe(true);
+    });
+
+    it("decrypts the versioned envelope", () => {
+      const encrypted = encryptSecret("sk-live-123");
+      expect(decryptSecret(encrypted)).toBe("sk-live-123");
+    });
+
+    it("still decrypts legacy ciphertext without an envelope", () => {
+      const legacy = legacyEncrypt("sk-old-key", KEY_A);
+      expect(decryptSecret(legacy)).toBe("sk-old-key");
+    });
+
+    it("decrypts with a rotated key when the old key id stays in the keyring", () => {
+      const encrypted = encryptSecret("sk-rotate");
+      process.env.AI_PROVIDER_ENCRYPTION_KEY = KEY_B;
+      process.env.AI_PROVIDER_ENCRYPTION_KEY_ID = "k2";
+      process.env.AI_PROVIDER_ENCRYPTION_KEYRING = JSON.stringify({ k1: KEY_A });
+      clearEncryptionKeyCache();
+      expect(decryptSecret(encrypted)).toBe("sk-rotate");
+    });
+
+    it("fails clearly when the key id is unknown", () => {
+      const encrypted = encryptSecret("sk-unknown-key");
+      process.env.AI_PROVIDER_ENCRYPTION_KEY_ID = "k2";
+      delete process.env.AI_PROVIDER_ENCRYPTION_KEYRING;
+      clearEncryptionKeyCache();
+      expect(() => decryptSecret(encrypted)).toThrow(/key id/i);
     });
   });
 });

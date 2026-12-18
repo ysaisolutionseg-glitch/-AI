@@ -169,6 +169,10 @@ export const exportSnapshot = vi.fn(async () => memory.exportSnapshot());
 
 export const restoreSnapshot = vi.fn(async (snapshot) => memory.restoreSnapshot(snapshot));
 
+export const insertAdminAudit = vi.fn(async (entry) => memory.insertAdminAudit(entry));
+
+export const listAdminAudit = vi.fn(async (options) => memory.listAdminAudit(options));
+
 export function resetMockDb() {
   memory.resetMemoryStore();
   vi.clearAllMocks();
