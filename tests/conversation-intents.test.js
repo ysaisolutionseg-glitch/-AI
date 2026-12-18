@@ -14,6 +14,10 @@ describe("lib/conversation/intents — detection", () => {
     expect(detectIntent(message, { step: "location" }).type).toBe("OFF_TOPIC");
   });
 
+  it("keeps a valid template option as NONE even when it matches the off-topic pattern", () => {
+    expect(detectIntent("برمجة", { step: "subject" }, ["رياضيات", "برمجة"]).type).toBe("NONE");
+  });
+
   it("detects an explicit request for a human", () => {
     expect(detectIntent("عايز أكلم مسؤول", { step: "budget" }).type).toBe("HANDOFF");
   });
