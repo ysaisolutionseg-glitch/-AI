@@ -42,7 +42,13 @@
       // Optional product identity: a product may give the widget its own mark
       // and its own colour. Without an accent the widget keeps its own look.
       if (avatar) config.avatar = avatar;
-      if (accent) config.accent = accent;
+      // Product mode is opted into by the attribute itself, so a value that
+      // arrives through the global widget configuration cannot switch a
+      // consumer into product mode by accident.
+      if (script.hasAttribute("data-accent")) {
+        config.accent = accent;
+        config.productMode = true;
+      }
     }
     return config;
   }
@@ -83,7 +89,7 @@
     var root = document.createElement("div");
     root.id = "ys-ai-widget";
     root.className = "ys-ai-widget";
-    if (config.accent) {
+    if (config.productMode && config.accent) {
       // Product mode: the page opted the widget into its own identity.
       root.classList.add("ys-ai-widget--product");
       root.style.setProperty("--ys-w-accent", config.accent);

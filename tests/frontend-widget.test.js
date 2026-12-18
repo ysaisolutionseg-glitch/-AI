@@ -78,6 +78,9 @@ class FakeElement {
   getAttribute(k) {
     return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null;
   }
+  hasAttribute(k) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, k);
+  }
   appendChild(child) {
     child.parentNode = this;
     this.children.push(child);
@@ -312,6 +315,44 @@ describe("public/chat-widget.js — product identity (opt-in)", () => {
     expect(css).toMatch(/\.ys-ai-widget--product\s+\.ys-ai-launcher\s*\{[^}]*var\(--ys-w-accent\)/s);
     // the default launcher still uses today's teal
     expect(css).toMatch(/\.ys-ai-launcher\s*\{[^}]*background:\s*var\(--ys-w-teal\)/s);
+  });
+
+  it("activates product mode only when the script tag carries data-accent", () => {
+    // The contract is about the attribute, not about the merged config: a
+    // global window config must not switch a consumer into product mode.
+    const dom = createFakeDom();
+    dom.sandbox.window.YS_AI_WIDGET = { apiUrl: "/api/chat", accent: "#ffb020" };
+    const code = fs.readFileSync(path.join(rootDir, "public/chat-widget.js"), "utf8");
+    vm.runInNewContext(code, dom.sandbox, { filename: "public/chat-widget.js" });
+    const root = dom.sandbox.window.YS_AI_WIDGET_API.root;
+    expect(root.classList.contains("ys-ai-widget--product")).toBe(false);
+  });
+
+  it("keeps the unconfigured widget's surfaces exactly as they were", () => {
+    const css = fs.readFileSync(path.join(rootDir, "public/chat-widget.css"), "utf8");
+    expect(css).toMatch(/\.ys-ai-panel\s*\{[^}]*background:\s*#ffffff/s);
+    expect(css).toMatch(/\.ys-ai-launcher\s*\{[^}]*background:\s*var\(--ys-w-teal\)/s);
+    expect(css).toMatch(/\.ys-ai-bubble\s*\{[^}]*background:\s*var\(--ys-w-bot\)/s);
+    expect(css).toMatch(/\.ys-ai-send\s*\{[^}]*background:\s*var\(--ys-w-amber\)/s);
+  });
+
+  it("keeps the product-mode bubble readable without color-mix()", () => {
+    const css = fs.readFileSync(path.join(rootDir, "public/chat-widget.css"), "utf8");
+    const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const pattern = /([^{}]+)\{([^{}]*)\}/g;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      const selectors = match[1].split(",").map((part) => part.trim().replace(/\s+/g, " "));
+      if (!selectors.includes(".ys-ai-widget--product .ys-ai-bubble")) continue;
+      const backgrounds = match[2]
+        .split(";")
+        .map((part) => part.trim())
+        .filter((part) => part.startsWith("background"));
+      expect(
+        backgrounds.some((part) => !part.includes("color-mix(")),
+        "the product bubble needs a dark background to fall back to",
+      ).toBe(true);
+    }
   });
 
   it("passes the product identity from the YS Aqar page", () => {

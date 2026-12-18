@@ -260,7 +260,7 @@ a { color: inherit; }
 }
 
 .nav-links a.nav-cta { color: var(--ys-midnight); }
-.nav-links a.nav-cta:hover { color: var(--ys-midnight); background: color-mix(in srgb, var(--ys-aqar-accent) 78%, #fff); }
+.nav-links a.nav-cta:hover { color: var(--ys-midnight); background: var(--ys-aqar-accent); background: color-mix(in srgb, var(--ys-aqar-accent) 78%, #fff); }
 
 /* ------------------------------------------------------------
    Buttons
@@ -300,7 +300,9 @@ a { color: inherit; }
 }
 
 .btn-secondary {
+  border: 1px solid rgba(241, 245, 249, 0.28);
   border: 1px solid color-mix(in srgb, var(--ys-aqar-accent) 42%, transparent);
+  background: rgba(11, 18, 32, 0.42);
   background: color-mix(in srgb, var(--ys-aqar-accent) 6%, transparent);
   color: var(--ys-mist);
 }
@@ -919,6 +921,7 @@ a { color: inherit; }
    ------------------------------------------------------------ */
 
 .demo-section {
+  background: var(--ys-surface);
   background:
     radial-gradient(circle at 82% 12%, color-mix(in srgb, var(--ys-aqar-accent) 12%, transparent), transparent 46%),
     var(--ys-surface);
@@ -1045,6 +1048,7 @@ a { color: inherit; }
    ------------------------------------------------------------ */
 
 .cta-final {
+  background: var(--ys-surface);
   background:
     radial-gradient(circle at 12% 18%, color-mix(in srgb, var(--ys-aqar-accent) 10%, transparent), transparent 42%),
     var(--ys-surface);

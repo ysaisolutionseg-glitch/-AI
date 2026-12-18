@@ -346,6 +346,7 @@
 }
 
 .ys-ai-widget--product .ys-ai-launcher:hover {
+  background: var(--ys-w-accent);
   background: color-mix(in srgb, var(--ys-w-accent) 86%, #000);
 }
 
@@ -374,6 +375,7 @@
 }
 
 .ys-ai-widget--product .ys-ai-bubble {
+  background: rgba(17, 26, 46, 0.92);
   background: color-mix(in srgb, var(--ys-w-accent) 14%, rgba(17, 26, 46, 0.92));
   border-color: color-mix(in srgb, var(--ys-w-accent) 34%, transparent);
   color: var(--ys-w-text-inverse);

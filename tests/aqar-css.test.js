@@ -42,6 +42,25 @@ function declaration(css, selector, property) {
   return match ? match[1].trim() : "";
 }
 
+/** Every declaration that applies to a selector, in source order. */
+function allDeclarations(css, selector) {
+  const pattern = /([^{}]+)\{([^{}]*)\}/g;
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const blocks = [];
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    const selectors = match[1]
+      .split(",")
+      .map((part) => part.trim().replace(/\s+/g, " "));
+    if (selectors.includes(selector)) blocks.push(match[2]);
+  }
+  return blocks
+    .join(";")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 async function brandTokens() {
   const css = await readFile("/css/brand-tokens.css");
   const tokens = new Map();
@@ -115,6 +134,59 @@ describe("YS Aqar page CSS", () => {
     expect(css).toMatch(
       /\.preview-head:has\(\.preview-toggle\[aria-expanded="false"\]\)\s+\.preview-identity small\s*\{[^}]*display:\s*none/s,
     );
+  });
+
+  it("never lets a color-mix() layer remove the only paint of a readable control", async () => {
+    const css = await readFile("/css/aqar.css");
+    // A rule that paints text must keep a neutral surface behind it, so a
+    // browser without color-mix() shows a readable control instead of the
+    // browser's own light button.
+    const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const pattern = /([^{}]+)\{([^{}]*)\}/g;
+    const offenders = [];
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      const declarations = match[2]
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (!declarations.some((part) => /^color\s*:/.test(part))) continue;
+      const paints = declarations.filter((part) => /^(background|border|outline)/.test(part));
+      if (!paints.some((part) => part.includes("color-mix("))) continue;
+      if (!paints.some((part) => !part.includes("color-mix("))) {
+        offenders.push(match[1].trim().replace(/\s+/g, " "));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps a neutral background under every accent section wash", async () => {
+    const css = await readFile("/css/aqar.css");
+    for (const selector of [".demo-section", ".cta-final"]) {
+      const backgrounds = allDeclarations(css, selector).filter((part) =>
+        part.startsWith("background"),
+      );
+      expect(backgrounds.length, selector).toBeGreaterThan(1);
+      expect(
+        backgrounds.some((part) => !part.includes("color-mix(")),
+        `${selector} needs a neutral background to fall back to`,
+      ).toBe(true);
+    }
+  });
+
+  it("keeps the accent out of the stylesheet as a literal", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).not.toMatch(/#ffb020|#f07d19/i);
+    expect(css).not.toMatch(/--ys-teal/);
+  });
+
+  it("exposes the four Copper City tokens", async () => {
+    const tokens = await brandTokens();
+    expect(tokens.get("--ys-aqar-accent")).toBe("#ffb020");
+    expect(tokens.get("--ys-aqar-accent-strong")).toBe("#f07d19");
+    const css = await readFile("/css/brand-tokens.css");
+    expect(css).toMatch(/--ys-aqar-accent-tint:\s*rgba\(255,\s*176,\s*32,\s*0\.14\)/);
+    expect(css).toMatch(/--ys-aqar-accent-glow:\s*rgba\(255,\s*176,\s*32,\s*0\.55\)/);
   });
 
   it("keeps every accent reference on the shared token", async () => {
