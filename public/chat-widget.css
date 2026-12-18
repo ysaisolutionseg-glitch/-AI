@@ -17,6 +17,8 @@
   --ys-w-text-inverse: #f1f5f9;
   --ys-w-muted: #5b6b82;
   --ys-w-border: #cbd5e1;
+  /* A product may replace the accent; the default keeps today's teal. */
+  --ys-w-accent: #14b8a6;
   font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, "Helvetica Neue", Arial, sans-serif;
   direction: rtl;
 }
@@ -322,6 +324,113 @@
   opacity: 0.55;
   cursor: not-allowed;
   transform: none;
+}
+
+/* ------------------------------------------------------------
+   Product mode — opted in by the page with data-accent.
+   The widget then wears the product's own colour and a dark
+   glass panel, so the floating demo and the page's preview
+   read as one and the same product. Without the attribute
+   every rule above stays exactly as it was.
+   ------------------------------------------------------------ */
+
+.ys-ai-widget--product .ys-ai-panel {
+  background: rgba(17, 26, 46, 0.96);
+  border-color: color-mix(in srgb, var(--ys-w-accent) 32%, rgba(241, 245, 249, 0.08));
+  box-shadow: 0 20px 60px rgba(3, 8, 18, 0.55), 0 0 32px color-mix(in srgb, var(--ys-w-accent) 22%, transparent);
+}
+
+.ys-ai-widget--product .ys-ai-launcher {
+  background: var(--ys-w-accent);
+  color: var(--ys-w-header);
+}
+
+.ys-ai-widget--product .ys-ai-launcher:hover {
+  background: var(--ys-w-accent);
+  background: color-mix(in srgb, var(--ys-w-accent) 86%, #000);
+}
+
+.ys-ai-widget--product .ys-ai-launcher:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ys-w-accent) 55%, transparent);
+}
+
+.ys-ai-widget--product .ys-ai-avatar {
+  background: rgba(11, 18, 32, 0.78);
+  border: 1px solid color-mix(in srgb, var(--ys-w-accent) 48%, transparent);
+  color: var(--ys-w-accent);
+}
+
+.ys-ai-widget--product .ys-ai-avatar-image {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.ys-ai-widget--product .ys-ai-messages {
+  background: #0f1729;
+}
+
+.ys-ai-widget--product .ys-ai-messages::-webkit-scrollbar-thumb {
+  background: rgba(241, 245, 249, 0.22);
+}
+
+.ys-ai-widget--product .ys-ai-bubble {
+  background: rgba(17, 26, 46, 0.92);
+  background: color-mix(in srgb, var(--ys-w-accent) 14%, rgba(17, 26, 46, 0.92));
+  border-color: color-mix(in srgb, var(--ys-w-accent) 34%, transparent);
+  color: var(--ys-w-text-inverse);
+  box-shadow: none;
+}
+
+.ys-ai-widget--product .ys-ai-msg.user .ys-ai-bubble {
+  background: rgba(241, 245, 249, 0.08);
+  border-color: rgba(241, 245, 249, 0.16);
+  color: var(--ys-w-text-inverse);
+}
+
+.ys-ai-widget--product .ys-ai-typing span {
+  background: var(--ys-w-accent);
+}
+
+.ys-ai-widget--product .ys-ai-quick-replies,
+.ys-ai-widget--product .ys-ai-input-row {
+  background: #0f1729;
+  border-top-color: rgba(241, 245, 249, 0.1);
+}
+
+.ys-ai-widget--product .ys-ai-quick-reply {
+  border-color: var(--ys-w-accent);
+  background: transparent;
+  color: var(--ys-w-text-inverse);
+}
+
+.ys-ai-widget--product .ys-ai-quick-reply:hover {
+  background: var(--ys-w-accent);
+  color: var(--ys-w-header);
+}
+
+.ys-ai-widget--product .ys-ai-quick-reply:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ys-w-accent) 45%, transparent);
+}
+
+.ys-ai-widget--product .ys-ai-input {
+  border-color: rgba(241, 245, 249, 0.16);
+  background: rgba(241, 245, 249, 0.06);
+  color: var(--ys-w-text-inverse);
+}
+
+.ys-ai-widget--product .ys-ai-input:focus {
+  border-color: var(--ys-w-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ys-w-accent) 24%, transparent);
+}
+
+.ys-ai-widget--product .ys-ai-send {
+  background: var(--ys-w-accent);
+  color: var(--ys-w-header);
+}
+
+.ys-ai-widget--product .ys-ai-send:hover {
+  background: color-mix(in srgb, var(--ys-w-accent) 86%, #000);
 }
 
 /* RTL layout */

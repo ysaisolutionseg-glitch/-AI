@@ -42,6 +42,25 @@ function declaration(css, selector, property) {
   return match ? match[1].trim() : "";
 }
 
+/** Every declaration that applies to a selector, in source order. */
+function allDeclarations(css, selector) {
+  const pattern = /([^{}]+)\{([^{}]*)\}/g;
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const blocks = [];
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    const selectors = match[1]
+      .split(",")
+      .map((part) => part.trim().replace(/\s+/g, " "));
+    if (selectors.includes(selector)) blocks.push(match[2]);
+  }
+  return blocks
+    .join(";")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 async function brandTokens() {
   const css = await readFile("/css/brand-tokens.css");
   const tokens = new Map();
@@ -80,8 +99,110 @@ describe("YS Aqar page CSS", () => {
 
   it("defines the product accent tokens", async () => {
     const body = await readFile("/css/brand-tokens.css");
-    expect(body).toContain("--ys-aqar-accent: #14f8e8");
-    expect(body).toContain("--ys-aqar-accent-strong: #08e4d8");
+    expect(body).toContain("--ys-aqar-accent: #ffb020");
+    expect(body).toContain("--ys-aqar-accent-strong: #f07d19");
+  });
+
+  it("puts the assistant on the same side as the live widget", async () => {
+    const css = await readFile("/css/aqar.css");
+    // The live widget aligns .bot to flex-start and .user to flex-end, so the
+    // preview must place the assistant on the start side and the client on the
+    // end side — otherwise the two surfaces read as different products.
+    expect(css).toMatch(/\.bubble-assistant\s*\{[^}]*justify-self:\s*start/);
+    expect(css).toMatch(/\.bubble-client\s*\{[^}]*justify-self:\s*end/);
+  });
+
+  it("gives the preview header room so the product name stays on one line", async () => {
+    const css = await readFile("/css/aqar.css");
+    // The header is a grid: the identity keeps the full middle column and the
+    // disclosure pill drops to its own row, so neither of them wraps.
+    expect(css).toMatch(/\.preview-head\s*\{[^}]*display:\s*grid/s);
+    expect(css).toMatch(/grid-template-areas:\s*"avatar identity toggle"\s*"avatar label\s+toggle"/s);
+    expect(css).toMatch(/\.preview-identity\s*\{[^}]*grid-area:\s*identity/s);
+    expect(css).toMatch(/\.preview-label\s*\{[^}]*grid-area:\s*label/s);
+  });
+
+  it("keeps the illustrative-preview disclosure visible at every width", async () => {
+    const css = await readFile("/css/aqar.css");
+    // The card may never present itself as a live conversation, so the label
+    // is never removed — not on a phone either.
+    expect(css).not.toMatch(/\.preview-label[^{]*\{[^}]*display:\s*none/s);
+  });
+
+  it("drops the tagline when the preview is collapsed", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).toMatch(
+      /\.preview-head:has\(\.preview-toggle\[aria-expanded="false"\]\)\s+\.preview-identity small\s*\{[^}]*display:\s*none/s,
+    );
+  });
+
+  it("never lets a color-mix() layer remove the only paint of a readable control", async () => {
+    const css = await readFile("/css/aqar.css");
+    // A rule that paints text must keep a neutral surface behind it, so a
+    // browser without color-mix() shows a readable control instead of the
+    // browser's own light button.
+    const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const pattern = /([^{}]+)\{([^{}]*)\}/g;
+    const offenders = [];
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      const declarations = match[2]
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (!declarations.some((part) => /^color\s*:/.test(part))) continue;
+      const paints = declarations.filter((part) => /^(background|border|outline)/.test(part));
+      if (!paints.some((part) => part.includes("color-mix("))) continue;
+      if (!paints.some((part) => !part.includes("color-mix("))) {
+        offenders.push(match[1].trim().replace(/\s+/g, " "));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps a neutral background under every accent section wash", async () => {
+    const css = await readFile("/css/aqar.css");
+    for (const selector of [".demo-section", ".cta-final"]) {
+      const backgrounds = allDeclarations(css, selector).filter((part) =>
+        part.startsWith("background"),
+      );
+      expect(backgrounds.length, selector).toBeGreaterThan(1);
+      expect(
+        backgrounds.some((part) => !part.includes("color-mix(")),
+        `${selector} needs a neutral background to fall back to`,
+      ).toBe(true);
+    }
+  });
+
+  it("keeps the accent out of the stylesheet as a literal", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).not.toMatch(/#ffb020|#f07d19/i);
+    expect(css).not.toMatch(/--ys-teal/);
+  });
+
+  it("exposes the four Copper City tokens", async () => {
+    const tokens = await brandTokens();
+    expect(tokens.get("--ys-aqar-accent")).toBe("#ffb020");
+    expect(tokens.get("--ys-aqar-accent-strong")).toBe("#f07d19");
+    const css = await readFile("/css/brand-tokens.css");
+    expect(css).toMatch(/--ys-aqar-accent-tint:\s*rgba\(255,\s*176,\s*32,\s*0\.14\)/);
+    expect(css).toMatch(/--ys-aqar-accent-glow:\s*rgba\(255,\s*176,\s*32,\s*0\.55\)/);
+  });
+
+  it("keeps every accent reference on the shared token", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).not.toMatch(/20,\s*248,\s*232/i);
+    expect(css).not.toMatch(/rgba\(\s*255,\s*176,\s*32/i);
+    expect(css).toMatch(/color-mix\(in srgb,\s*var\(--ys-aqar-accent\)/);
+  });
+
+  it("gives the product accent enough contrast on the dark surface", async () => {
+    const tokens = await brandTokens();
+    const accent = resolveColor("var(--ys-aqar-accent)", tokens);
+    const surface = resolveColor("var(--ys-midnight)", tokens);
+    expect(accent).toBeTruthy();
+    expect(surface).toBeTruthy();
+    expect(contrastRatio(accent, surface)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("mirrors the hero background in RTL so the tower stays opposite the copy", async () => {

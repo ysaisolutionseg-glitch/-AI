@@ -36,9 +36,11 @@
   --ys-amber-soft: #fff4e0;
   --ys-amber-tint: rgba(245, 158, 11, 0.14);
 
-  /* ---- YS Aqar product accent (owner-supplied house mark) ---- */
-  --ys-aqar-accent: #14f8e8;
-  --ys-aqar-accent-strong: #08e4d8;
+  /* ---- YS Aqar product identity (Copper City) ---- */
+  --ys-aqar-accent: #ffb020;
+  --ys-aqar-accent-strong: #f07d19;
+  --ys-aqar-accent-tint: rgba(255, 176, 32, 0.14);
+  --ys-aqar-accent-glow: rgba(255, 176, 32, 0.55);
 
   /* ---- Semantic colour ---- */
   --ys-bg: var(--ys-mist);

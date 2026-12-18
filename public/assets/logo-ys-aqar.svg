@@ -2,8 +2,8 @@
   <title>YS Aqar</title>
   <defs>
     <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="317">
-      <stop offset="0" stop-color="#14F8E8"/>
-      <stop offset="1" stop-color="#08E4D8"/>
+      <stop offset="0" stop-color="#FFC24A"/>
+      <stop offset="1" stop-color="#F97316"/>
     </linearGradient>
   </defs>
   <g fill="url(#g)">

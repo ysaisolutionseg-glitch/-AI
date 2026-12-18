@@ -130,4 +130,19 @@ describe("YS Dalil independent platform homepage", () => {
     expect(body).toMatch(/<a[^>]*href="\/aqar\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
     expect(body).toMatch(/<a[^>]*href="\/aqar\/"[^>]*class="product-link"/);
   });
+
+  it("presents YS Aqar as a product with its own badge and a clickable name", async () => {
+    const body = await (await fetch(`${baseUrl}/`)).text();
+    expect(body).toContain('class="product-badge"');
+    expect(body).toMatch(/<a[^>]*class="product-name"[^>]*href="\/aqar\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+    expect(body).toContain('class="future-dot"');
+  });
+
+  it("keeps the future specialties inert while marking each one", async () => {
+    const body = await (await fetch(`${baseUrl}/`)).text();
+    const list = body.match(/<ul class="future-list"[\s\S]*?<\/ul>/)?.[0] || "";
+    expect(list).toBeTruthy();
+    expect(list).not.toContain("<a ");
+    expect((list.match(/future-dot/g) || []).length).toBe(5);
+  });
 });

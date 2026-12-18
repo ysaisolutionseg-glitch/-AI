@@ -107,4 +107,13 @@ describe("YS Dalil platform CSS", () => {
     expect(body).not.toContain("http://");
     expect(body).not.toContain("https://");
   });
+
+  it("gives product cards their own accent contract and a circle badge", async () => {
+    const body = await (await fetch(`${baseUrl}/css/platform.css`)).text();
+    expect(body).toMatch(/\.product-card--featured\s*\{[^}]*--product-accent:\s*#ffb020/);
+    expect(body).toMatch(/\.product-card--featured\s*\{[^}]*--product-accent-strong:\s*#f07d19/);
+    expect(body).toMatch(/\.product-card--featured\s*\{[^}]*--product-accent-tint:/);
+    expect(body).toMatch(/\.product-card--featured\s*\{[^}]*--product-accent-glow:/);
+    expect(body).toMatch(/\.product-badge\s*\{[^}]*width:\s*84px[^}]*height:\s*84px[^}]*border-radius:\s*50%/s);
+  });
 });
