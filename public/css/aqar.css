@@ -451,18 +451,61 @@ a { color: inherit; }
 .preview-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+}
+
+.preview-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(241, 245, 249, 0.2);
+  border: 1px solid color-mix(in srgb, var(--ys-aqar-accent) 42%, transparent);
+  border-radius: 50%;
+  background: rgba(11, 18, 32, 0.6);
+  background: color-mix(in srgb, var(--ys-aqar-accent) 14%, rgba(11, 18, 32, 0.6));
+  color: var(--ys-aqar-accent);
+}
+
+.preview-avatar svg { width: 24px; height: 24px; }
+
+.preview-identity {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.preview-identity strong {
+  color: var(--ys-mist);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.preview-identity small {
+  color: var(--ys-fg-inverse-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .preview-label {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
+  padding: 5px 12px;
+  border: 1px solid rgba(241, 245, 249, 0.18);
+  border: 1px solid color-mix(in srgb, var(--ys-aqar-accent) 32%, transparent);
+  border-radius: 999px;
+  background: rgba(11, 18, 32, 0.45);
+  background: color-mix(in srgb, var(--ys-aqar-accent) 8%, transparent);
   color: var(--ys-aqar-accent);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
 
 .preview-label::before {
@@ -474,30 +517,65 @@ a { color: inherit; }
   box-shadow: 0 0 12px color-mix(in srgb, var(--ys-aqar-accent) 90%, transparent);
 }
 
+.preview-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(241, 245, 249, 0.16);
+  border-radius: 12px;
+  background: rgba(11, 18, 32, 0.5);
+  color: var(--ys-mist);
+  cursor: pointer;
+  transition: transform var(--ys-duration) var(--ys-ease), background var(--ys-duration) var(--ys-ease), border-color var(--ys-duration) var(--ys-ease);
+}
+
+.preview-toggle:hover {
+  border-color: var(--ys-aqar-accent);
+  background: color-mix(in srgb, var(--ys-aqar-accent) 12%, rgba(11, 18, 32, 0.5));
+}
+
+.preview-toggle:focus-visible {
+  outline: 3px solid var(--ys-aqar-accent);
+  outline-offset: 2px;
+}
+
+.preview-toggle svg {
+  width: 20px;
+  height: 20px;
+  transition: transform var(--ys-duration) var(--ys-ease);
+}
+
+.preview-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
+
 .preview-body {
   display: grid;
   gap: 12px;
 }
 
+[data-preview] .preview-body[hidden] { display: none; }
+
 .bubble {
   max-width: 92%;
   margin: 0;
-  padding: 13px 15px;
-  border-radius: 16px;
-  font-size: 15px;
-  line-height: 1.7;
+  padding: 11px 14px;
+  border-radius: 15px;
+  font-size: 14px;
+  line-height: 1.65;
 }
 
 .bubble-client {
-  justify-self: start;
+  justify-self: end;
+  margin-inline-start: auto;
   border: 1px solid rgba(241, 245, 249, 0.14);
   background: rgba(11, 18, 32, 0.62);
   color: #d8e4f0;
 }
 
 .bubble-assistant {
-  justify-self: end;
-  margin-inline-start: auto;
+  justify-self: start;
   border: 1px solid rgba(241, 245, 249, 0.18);
   border: 1px solid color-mix(in srgb, var(--ys-aqar-accent) 26%, transparent);
   background: rgba(241, 245, 249, 0.06);
@@ -1117,6 +1195,8 @@ a { color: inherit; }
 
 @media (min-width: 1024px) {
   .hero-layout { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
+  /* The preview stays narrow so the night-city photo keeps breathing. */
+  .hero-preview { width: min(100%, 440px); margin-inline-end: auto; }
 }
 
 @media (max-width: 1023px) {
@@ -1195,6 +1275,15 @@ a { color: inherit; }
   .bubble { max-width: 100%; }
 
   .form-card { padding: 22px; }
+
+  /* The collapsed preview stays one compact row on a phone. */
+  .hero-preview { gap: 12px; padding: 14px; }
+
+  .preview-head { gap: 10px; }
+
+  .preview-label { display: none; }
+
+  .preview-identity small { display: none; }
 }
 
 /* ------------------------------------------------------------

@@ -84,6 +84,15 @@ describe("YS Aqar page CSS", () => {
     expect(body).toContain("--ys-aqar-accent-strong: #f07d19");
   });
 
+  it("puts the assistant on the same side as the live widget", async () => {
+    const css = await readFile("/css/aqar.css");
+    // The live widget aligns .bot to flex-start and .user to flex-end, so the
+    // preview must place the assistant on the start side and the client on the
+    // end side — otherwise the two surfaces read as different products.
+    expect(css).toMatch(/\.bubble-assistant\s*\{[^}]*justify-self:\s*start/);
+    expect(css).toMatch(/\.bubble-client\s*\{[^}]*justify-self:\s*end/);
+  });
+
   it("keeps every accent reference on the shared token", async () => {
     const css = await readFile("/css/aqar.css");
     expect(css).not.toMatch(/20,\s*248,\s*232/i);

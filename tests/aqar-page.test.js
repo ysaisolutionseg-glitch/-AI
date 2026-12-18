@@ -150,10 +150,13 @@ describe("YS Aqar product page", () => {
       expect(body).not.toContain("<style");
       expect(body).not.toMatch(/\son[a-z]+\s*=/i);
       const scripts = [...body.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
-      expect(scripts).toHaveLength(3);
+      expect(scripts).toHaveLength(4);
       expect(scripts).toContain("/platform-i18n.js");
+      expect(scripts).toContain("/aqar/aqar-preview.js");
       expect(scripts).toContain("/lead-form.js");
       expect(scripts).toContain("/chat-widget.js");
+      // the page script must load after the dictionary it reads from
+      expect(body.indexOf('src="/platform-i18n.js"')).toBeLessThan(body.indexOf('src="/aqar/aqar-preview.js"'));
       expect(body).toContain('<div id="ys-ai-widget-root">');
     });
   });
@@ -311,6 +314,16 @@ describe("YS Aqar product page", () => {
       const text = card.replace(/<[^>]+>/g, " ");
       expect(text).not.toMatch(/\d/);
       expect(text).not.toContain("أحمد");
+    });
+
+    it("gives the preview a product header and an open/close control", async () => {
+      const { body } = await page();
+      expect(body).toContain('class="preview-avatar"');
+      expect(body).toContain('data-i18n="aqar.preview.title"');
+      expect(body).toContain('data-i18n="aqar.preview.subtitle"');
+      expect(body).toMatch(/<button[^>]*class="preview-toggle"[^>]*aria-expanded="true"[^>]*aria-controls="preview-body"/);
+      expect(body).toContain('id="preview-body"');
+      expect(body).toContain('src="/aqar/aqar-preview.js"');
     });
   });
 
