@@ -93,6 +93,30 @@ describe("YS Aqar page CSS", () => {
     expect(css).toMatch(/\.bubble-client\s*\{[^}]*justify-self:\s*end/);
   });
 
+  it("gives the preview header room so the product name stays on one line", async () => {
+    const css = await readFile("/css/aqar.css");
+    // The header is a grid: the identity keeps the full middle column and the
+    // disclosure pill drops to its own row, so neither of them wraps.
+    expect(css).toMatch(/\.preview-head\s*\{[^}]*display:\s*grid/s);
+    expect(css).toMatch(/grid-template-areas:\s*"avatar identity toggle"\s*"avatar label\s+toggle"/s);
+    expect(css).toMatch(/\.preview-identity\s*\{[^}]*grid-area:\s*identity/s);
+    expect(css).toMatch(/\.preview-label\s*\{[^}]*grid-area:\s*label/s);
+  });
+
+  it("keeps the illustrative-preview disclosure visible at every width", async () => {
+    const css = await readFile("/css/aqar.css");
+    // The card may never present itself as a live conversation, so the label
+    // is never removed — not on a phone either.
+    expect(css).not.toMatch(/\.preview-label[^{]*\{[^}]*display:\s*none/s);
+  });
+
+  it("drops the tagline when the preview is collapsed", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).toMatch(
+      /\.preview-head:has\(\.preview-toggle\[aria-expanded="false"\]\)\s+\.preview-identity small\s*\{[^}]*display:\s*none/s,
+    );
+  });
+
   it("keeps every accent reference on the shared token", async () => {
     const css = await readFile("/css/aqar.css");
     expect(css).not.toMatch(/20,\s*248,\s*232/i);

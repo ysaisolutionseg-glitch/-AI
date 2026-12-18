@@ -449,9 +449,14 @@ a { color: inherit; }
 }
 
 .preview-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "avatar identity toggle"
+    "avatar label   toggle";
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
+  row-gap: 8px;
 }
 
 .preview-avatar {
@@ -459,6 +464,7 @@ a { color: inherit; }
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
+  grid-area: avatar;
   width: 44px;
   height: 44px;
   border: 1px solid rgba(241, 245, 249, 0.2);
@@ -474,6 +480,7 @@ a { color: inherit; }
 .preview-identity {
   display: grid;
   flex: 1 1 auto;
+  grid-area: identity;
   gap: 2px;
   min-width: 0;
 }
@@ -491,10 +498,18 @@ a { color: inherit; }
   line-height: 1.5;
 }
 
+/* Collapsed, the card keeps its identity and its disclosure, and drops the
+   tagline so the closed preview stays one compact block. */
+.preview-head:has(.preview-toggle[aria-expanded="false"]) .preview-identity small {
+  display: none;
+}
+
 .preview-label {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
+  grid-area: label;
+  justify-self: start;
   gap: 8px;
   padding: 5px 12px;
   border: 1px solid rgba(241, 245, 249, 0.18);
@@ -522,6 +537,7 @@ a { color: inherit; }
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
+  grid-area: toggle;
   width: 44px;
   height: 44px;
   border: 1px solid rgba(241, 245, 249, 0.16);
@@ -1279,11 +1295,7 @@ a { color: inherit; }
   /* The collapsed preview stays one compact row on a phone. */
   .hero-preview { gap: 12px; padding: 14px; }
 
-  .preview-head { gap: 10px; }
-
-  .preview-label { display: none; }
-
-  .preview-identity small { display: none; }
+  .preview-head { column-gap: 10px; }
 }
 
 /* ------------------------------------------------------------
