@@ -1,16 +1,26 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import crypto from "node:crypto";
 
+// The webhook flows loop many posts in one file; raise the shared chat
+// limiter for this file. The limiter itself is pinned by
+// tests/channel-rate-limit.test.js with a low limit.
+vi.hoisted(() => {
+  process.env.CHAT_RATE_LIMIT_MAX = "1000";
+});
+
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { app } from "../src/server.js";
 import { resetMockDb } from "./helpers/mock-db.js";
 import {
   getChannelSession,
+  getChannelStats,
   getLeads,
   listChannelConfigs,
+  updateTenant,
   upsertChannelConfig,
 } from "../lib/db-service.js";
+import { MEDIA_ONLY_REPLY } from "../lib/conversation/handler.js";
 import { TelegramAdapter } from "../lib/channels/telegram-adapter.js";
 import { WhatsAppAdapter } from "../lib/channels/whatsapp-adapter.js";
 
@@ -39,7 +49,7 @@ function telegramUpdate(text, { id = "777", messageId = 1 } = {}) {
   };
 }
 
-function whatsappUpdate(text, { id = "2010", messageId = "wamid.1" } = {}) {
+function whatsappUpdate(text, { id = "2010", messageId = "wamid.1" } = {}, media = null) {
   return {
     object: "whatsapp_business_account",
     entry: [
@@ -52,13 +62,40 @@ function whatsappUpdate(text, { id = "2010", messageId = "wamid.1" } = {}) {
               messaging_product: "whatsapp",
               contacts: [{ profile: { name: "Yahia" }, wa_id: id }],
               messages: [
-                { from: id, id: messageId, timestamp: "1700000000", type: "text", text: { body: text } },
+                media
+                  ? {
+                      from: id,
+                      id: messageId,
+                      timestamp: "1700000000",
+                      type: media.type,
+                      [media.type]: media.body || {},
+                    }
+                  : {
+                      from: id,
+                      id: messageId,
+                      timestamp: "1700000000",
+                      type: "text",
+                      text: { body: text },
+                    },
               ],
             },
           },
         ],
       },
     ],
+  };
+}
+
+function telegramMediaUpdate(mediaKey, { id = "777", messageId = 1 } = {}) {
+  return {
+    update_id: messageId,
+    message: {
+      message_id: messageId,
+      from: { id, first_name: "Yahia", username: "yahia" },
+      chat: { id, type: "private" },
+      date: 1_700_000_000 + messageId,
+      [mediaKey]: mediaKey === "photo" ? [{ file_id: "f1" }] : { file_id: "f2" },
+    },
   };
 }
 
@@ -356,6 +393,169 @@ describe("WhatsApp webhook", () => {
       expect(response.status).toBe(200);
       expect(json.ok).toBe(true);
     });
+  });
+});
+
+describe("channel hardening", () => {
+  it("ignores a duplicate Telegram message id without replies or side effects", async () => {
+    await configureTelegram();
+    const first = await postJson("/api/telegram/webhook", telegramUpdate("مرحبا", { messageId: 50 }), {
+      "x-telegram-bot-api-secret-token": TELEGRAM_SECRET,
+    });
+    expect(first.response.status).toBe(200);
+    expect(first.json.results[0]).toMatchObject({ ok: true, skipped: false, sent: true });
+    expect(TelegramAdapter.prototype.send).toHaveBeenCalledTimes(1);
+    expect(await getChannelStats("demo", "telegram")).toMatchObject({ messages: 2 });
+
+    vi.mocked(TelegramAdapter.prototype.send).mockClear();
+    const duplicate = await postJson(
+      "/api/telegram/webhook",
+      telegramUpdate("مرحبا", { messageId: 50 }),
+      { "x-telegram-bot-api-secret-token": TELEGRAM_SECRET },
+    );
+    expect(duplicate.response.status).toBe(200);
+    expect(duplicate.json.results[0]).toMatchObject({ ok: true, skipped: true });
+    expect(TelegramAdapter.prototype.send).not.toHaveBeenCalled();
+    expect(await getChannelStats("demo", "telegram")).toMatchObject({ messages: 2 });
+    expect((await getChannelSession("demo", "telegram", "777")).state.conversationState.step).toBe(
+      "name",
+    );
+    const { leads } = await getLeads({ tenantId: "demo" });
+    expect(leads).toHaveLength(0);
+  });
+
+  it("ignores a duplicate WhatsApp message id without replies or side effects", async () => {
+    await configureWhatsApp();
+    const body = whatsappUpdate("مرحبا", { messageId: "wamid.dup" });
+    const first = await postJson("/api/whatsapp/webhook", body, {
+      "x-hub-signature-256": signWhatsAppBody(body),
+    });
+    expect(first.response.status).toBe(200);
+    expect(first.json.results[0]).toMatchObject({ ok: true, skipped: false, sent: true });
+    expect(WhatsAppAdapter.prototype.send).toHaveBeenCalledTimes(1);
+
+    const duplicate = await postJson("/api/whatsapp/webhook", body, {
+      "x-hub-signature-256": signWhatsAppBody(body),
+    });
+    expect(duplicate.response.status).toBe(200);
+    expect(duplicate.json.results[0]).toMatchObject({ ok: true, skipped: true });
+    expect(WhatsAppAdapter.prototype.send).toHaveBeenCalledTimes(1);
+    expect((await getChannelSession("demo", "whatsapp", "2010")).state.conversationState.step).toBe(
+      "name",
+    );
+    const { leads } = await getLeads({ tenantId: "demo" });
+    expect(leads).toHaveLength(0);
+  });
+
+  it("replies with the Arabic media redirect for a caption-less WhatsApp image", async () => {
+    await configureWhatsApp();
+    const body = whatsappUpdate("", { messageId: "wamid.img" }, { type: "image" });
+    const { response, json } = await postJson("/api/whatsapp/webhook", body, {
+      "x-hub-signature-256": signWhatsAppBody(body),
+    });
+    expect(response.status).toBe(200);
+    expect(json.processed).toBe(1);
+    expect(WhatsAppAdapter.prototype.send).toHaveBeenCalledTimes(1);
+    expect(WhatsAppAdapter.prototype.send).toHaveBeenCalledWith(
+      expect.objectContaining({ message: MEDIA_ONLY_REPLY }),
+    );
+    const { leads } = await getLeads({ tenantId: "demo" });
+    expect(leads).toHaveLength(0);
+    expect(
+      (await getChannelSession("demo", "whatsapp", "2010"))?.state?.conversationState,
+    ).toBeUndefined();
+
+    // A redelivered media webhook is deduped like a text message.
+    const duplicate = await postJson("/api/whatsapp/webhook", body, {
+      "x-hub-signature-256": signWhatsAppBody(body),
+    });
+    expect(duplicate.response.status).toBe(200);
+    expect(duplicate.json.results[0]).toMatchObject({ ok: true, skipped: true });
+    expect(WhatsAppAdapter.prototype.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a WhatsApp image caption as text and continues the flow", async () => {
+    await configureWhatsApp();
+    const body = whatsappUpdate("", { messageId: "wamid.cap" }, {
+      type: "image",
+      body: { caption: "دي شقة في التجمع" },
+    });
+    const { response, json } = await postJson("/api/whatsapp/webhook", body, {
+      "x-hub-signature-256": signWhatsAppBody(body),
+    });
+    expect(response.status).toBe(200);
+    expect(json.results[0]).toMatchObject({ ok: true, skipped: false });
+    expect(WhatsAppAdapter.prototype.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: MEDIA_ONLY_REPLY }),
+    );
+  });
+
+  it("replies with the Arabic media redirect for a caption-less Telegram photo", async () => {
+    await configureTelegram();
+    const { response, json } = await postJson(
+      "/api/telegram/webhook",
+      telegramMediaUpdate("photo", { messageId: 90 }),
+      { "x-telegram-bot-api-secret-token": TELEGRAM_SECRET },
+    );
+    expect(response.status).toBe(200);
+    expect(json.processed).toBe(1);
+    expect(TelegramAdapter.prototype.send).toHaveBeenCalledTimes(1);
+    expect(TelegramAdapter.prototype.send).toHaveBeenCalledWith(
+      expect.objectContaining({ message: MEDIA_ONLY_REPLY }),
+    );
+    const { leads } = await getLeads({ tenantId: "demo" });
+    expect(leads).toHaveLength(0);
+    expect(
+      (await getChannelSession("demo", "telegram", "777"))?.state?.conversationState,
+    ).toBeUndefined();
+  });
+
+  it("uses the tenant greeting as the first Telegram reply and keeps the flow after", async () => {
+    await configureTelegram();
+    await updateTenant("demo", { config: { greeting: "أهلاً بيك في YS Aqar 🏠" } });
+
+    const first = await postJson("/api/telegram/webhook", telegramUpdate("مرحبا", { messageId: 60 }), {
+      "x-telegram-bot-api-secret-token": TELEGRAM_SECRET,
+    });
+    expect(first.response.status).toBe(200);
+    expect(TelegramAdapter.prototype.send).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ message: "أهلاً بيك في YS Aqar 🏠" }),
+    );
+
+    const second = await postJson("/api/telegram/webhook", telegramUpdate("Ahmed", { messageId: 61 }), {
+      "x-telegram-bot-api-secret-token": TELEGRAM_SECRET,
+    });
+    expect(second.response.status).toBe(200);
+    expect(TelegramAdapter.prototype.send).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ message: expect.stringContaining("نوع العقار") }),
+    );
+  });
+
+  it("uses the tenant greeting as the first WhatsApp reply", async () => {
+    await configureWhatsApp();
+    await updateTenant("demo", { config: { greeting: "أهلاً بيك في YS Aqar 🏠" } });
+
+    const body = whatsappUpdate("مرحبا", { messageId: "wamid.greet" });
+    const { response } = await postJson("/api/whatsapp/webhook", body, {
+      "x-hub-signature-256": signWhatsAppBody(body),
+    });
+    expect(response.status).toBe(200);
+    expect(WhatsAppAdapter.prototype.send).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "أهلاً بيك في YS Aqar 🏠" }),
+    );
+  });
+
+  it("falls back to the template greeting when the tenant greeting is unset", async () => {
+    await configureTelegram();
+    const first = await postJson("/api/telegram/webhook", telegramUpdate("مرحبا", { messageId: 70 }), {
+      "x-telegram-bot-api-secret-token": TELEGRAM_SECRET,
+    });
+    expect(first.response.status).toBe(200);
+    expect(TelegramAdapter.prototype.send).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("المساعد العقاري") }),
+    );
   });
 });
 

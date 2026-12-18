@@ -315,13 +315,15 @@ app.get("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 app.post("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 
 // Channel webhooks. Telegram verifies x-telegram-bot-api-secret-token; WhatsApp
-// uses the GET verify token plus an optional POST X-Hub-Signature-256.
-app.post("/api/telegram/webhook", telegramWebhookHandler);
-app.post("/api/telegram/webhook/:tenantId", telegramWebhookHandler);
+// uses the GET verify token plus an optional POST X-Hub-Signature-256. POSTs
+// share the chat rate limit (30 msgs/hr per IP, design §8.4) while the
+// verification GET stays unlimited so Meta can complete webhook setup.
+app.post("/api/telegram/webhook", chatRateLimit, telegramWebhookHandler);
+app.post("/api/telegram/webhook/:tenantId", chatRateLimit, telegramWebhookHandler);
 app.get("/api/whatsapp/webhook", whatsappVerifyHandler);
 app.get("/api/whatsapp/webhook/:tenantId", whatsappVerifyHandler);
-app.post("/api/whatsapp/webhook", whatsappWebhookHandler);
-app.post("/api/whatsapp/webhook/:tenantId", whatsappWebhookHandler);
+app.post("/api/whatsapp/webhook", chatRateLimit, whatsappWebhookHandler);
+app.post("/api/whatsapp/webhook/:tenantId", chatRateLimit, whatsappWebhookHandler);
 
 // Channel registry and per-tenant channel configuration (admin only).
 app.get("/api/channels", listChannelsHandler);

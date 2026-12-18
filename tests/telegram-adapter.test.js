@@ -124,6 +124,46 @@ describe("TelegramAdapter", () => {
     });
   });
 
+  it("keeps a caption-less media message flagged for the Arabic redirect", () => {
+    const update = {
+      update_id: 101,
+      message: {
+        message_id: 57,
+        from: { id: 777, first_name: "Yahia" },
+        chat: { id: 777, type: "private" },
+        date: 1_700_000_002,
+        photo: [{ file_id: "f1" }],
+      },
+    };
+    const { messages } = new TelegramAdapter().parseInbound(update);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      channel: "telegram",
+      externalUserId: "777",
+      externalMessageId: "57",
+      message: "",
+      metadata: { mediaOnly: true },
+    });
+  });
+
+  it("keeps a captioned video as a text message, not media-only", () => {
+    const update = {
+      update_id: 102,
+      message: {
+        message_id: 58,
+        from: { id: 777, first_name: "Yahia" },
+        chat: { id: 777, type: "private" },
+        date: 1_700_000_003,
+        video: { file_id: "f2" },
+        caption: "اتفرج على الفيديو ده",
+      },
+    };
+    const { messages } = new TelegramAdapter().parseInbound(update);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].message).toBe("اتفرج على الفيديو ده");
+    expect(messages[0].metadata.mediaOnly).toBeUndefined();
+  });
+
   it("ignores unrelated updates", () => {
     expect(new TelegramAdapter().parseInbound({ update_id: 1 })).toEqual({ messages: [], statuses: [] });
     expect(new TelegramAdapter().parseInbound(null)).toEqual({ messages: [], statuses: [] });

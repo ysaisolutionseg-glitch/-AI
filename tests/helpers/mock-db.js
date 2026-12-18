@@ -34,6 +34,10 @@ export const getConversations = vi.fn(async (leadId, options) =>
   memory.getConversations(leadId, options),
 );
 
+export const findConversationByExternalMessageId = vi.fn(async (input) =>
+  memory.findConversationByExternalMessageId(input),
+);
+
 export const listChannelConfigs = vi.fn(async (tenantId) => memory.listChannelConfigs(tenantId));
 
 export const getChannelConfig = vi.fn(async (tenantId, channel) =>

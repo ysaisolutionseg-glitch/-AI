@@ -189,6 +189,87 @@ describe("WhatsAppAdapter", () => {
     expect(statuses[0]).toMatchObject({ externalMessageId: "wamid.1", status: "delivered" });
   });
 
+  it("keeps a caption-less media message flagged for the Arabic redirect", () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                contacts: [{ profile: { name: "Yahia" }, wa_id: "2010" }],
+                messages: [
+                  { from: "2010", id: "wamid.img", timestamp: "1700000000", type: "image", image: {} },
+                  { from: "2010", id: "wamid.doc", timestamp: "1700000001", type: "document", document: {} },
+                  { from: "2010", id: "wamid.aud", timestamp: "1700000002", type: "audio", audio: {} },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const { messages } = new WhatsAppAdapter().parseInbound(body);
+    expect(messages).toHaveLength(3);
+    for (const message of messages) {
+      expect(message.message).toBe("");
+      expect(message.metadata.mediaOnly).toBe(true);
+      expect(message.externalMessageId).toBeTruthy();
+    }
+    expect(messages.map((m) => m.externalMessageId)).toEqual([
+      "wamid.img",
+      "wamid.doc",
+      "wamid.aud",
+    ]);
+  });
+
+  it("keeps non-media empty-text messages dropped", () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  { from: "2010", id: "wamid.unsupported", timestamp: "1700000000", type: "unsupported" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const { messages } = new WhatsAppAdapter().parseInbound(body);
+    expect(messages).toEqual([]);
+  });
+
+  it("treats a media caption as text, not a media-only message", () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  {
+                    from: "2010",
+                    id: "wamid.cap",
+                    timestamp: "1700000000",
+                    type: "image",
+                    image: { caption: "دي الشقة" },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const { messages } = new WhatsAppAdapter().parseInbound(body);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].message).toBe("دي الشقة");
+    expect(messages[0].metadata.mediaOnly).toBeUndefined();
+  });
+
   it("ignores malformed payloads", () => {
     const adapter = new WhatsAppAdapter();
     expect(adapter.parseInbound(null)).toEqual({ messages: [], statuses: [] });

@@ -61,6 +61,7 @@ export async function whatsappWebhookHandler(req, res) {
       message: inbound.message,
       quickReply: inbound.quickReply,
       profile: inbound.profile,
+      metadata: inbound.metadata,
     });
 
     let delivery = null;
