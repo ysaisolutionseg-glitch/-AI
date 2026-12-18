@@ -30,48 +30,43 @@ describe("catalog tools", () => {
     // This will be implemented in lib/catalog/tools.js
     // For now, these tests document the expected behavior
 
-    it("calculates monthly payment using Egyptian annuity formula", async () => {
-      // price = 3,000,000 EGP
-      // downPaymentPct = 20%
-      // years = 10
-      // frequency = monthly (12 payments/year)
-      // annualRate = 18% (typical Egyptian mortgage)
-      // monthlyRate = 0.18/12 = 0.015
-      // months = 10 * 12 = 120
-      // financed = 3,000,000 * (1 - 20/100) = 2,400,000
-      // monthly = 2,400,000 * 0.015 / (1 - (1.015)^-120)
-      // monthly ≈ 2,400,000 * 0.015 / (1 - 0.167) ≈ 2,400,000 * 0.01802 ≈ 43,248
-      // downPayment = 600,000
-      // total = monthly * 120 ≈ 5,189,760
+    it("calculates monthly payment using Egyptian annuity formula (verified to the cent)", async () => {
+      // price = 1,000,000 EGP, downPaymentPct = 20%, years = 7, annualRate = 18%
+      // financed = 800,000
+      // monthlyRate = 0.015, months = 84
+      // monthly = 800000 * 0.015 / (1 - 1.015^-84) = 16814.27
+      // total = 16814.27 * 84 = 1412398.71
+      // downPayment = 200000
 
-      // This test will pass once paymentCalc is implemented
       const { paymentCalc } = await import("../lib/catalog/tools.js");
       
       const result = paymentCalc({
-        price: 3000000,
+        price: 1000000,
         downPaymentPct: 20,
-        years: 10,
+        years: 7,
         frequency: "monthly",
         maturityPayments: [],
       });
 
-      expect(result).toHaveProperty("monthly");
-      expect(result).toHaveProperty("total");
-      expect(result).toHaveProperty("financed");
-      expect(result).toHaveProperty("downPayment");
-      expect(result.financed).toBe(2400000);
-      expect(result.downPayment).toBe(600000);
-      expect(result.monthly).toBeGreaterThan(0);
-      expect(result.total).toBeGreaterThan(result.financed);
+      expect(result.financed).toBe(800000);
+      expect(result.downPayment).toBe(200000);
+      expect(result.monthly).toBe(16814.27);
+      expect(result.total).toBe(1412398.71);
     });
 
-    it("includes maturity payments in total only", async () => {
+    it("includes maturity payments in total only (verified to the cent)", async () => {
+      // Using same base as above: price=1,000,000, down=20%, years=7, monthly
+      // base monthly = 16814.27, base total = 1412398.71
+      // maturity payments = 100000 + 50000 = 150000
+      // expected total = 1412398.71 + 150000 = 1562398.71
+      // financed unchanged at 800000
+
       const { paymentCalc } = await import("../lib/catalog/tools.js");
       
       const result = paymentCalc({
-        price: 3000000,
+        price: 1000000,
         downPaymentPct: 20,
-        years: 10,
+        years: 7,
         frequency: "monthly",
         maturityPayments: [
           { amount: 100000, due_date: "2025-01-01" },
@@ -79,63 +74,72 @@ describe("catalog tools", () => {
         ],
       });
 
-      const maturityTotal = 100000 + 50000;
-      expect(result.total).toBeCloseTo(result.monthly * 120 + maturityTotal, 0);
-      expect(result.financed).toBe(2400000); // Maturity payments don't affect financed amount
+      expect(result.monthly).toBe(16814.27); // Monthly unchanged
+      expect(result.financed).toBe(800000); // Financed unchanged
+      expect(result.total).toBe(1562398.71); // Base total + maturity
     });
 
-    it("handles quarterly frequency", async () => {
+    it("handles quarterly frequency (verified to the cent)", async () => {
+      // price = 1,000,000, down=20%, years=7, quarterly
+      // quarterlyPayment = 50816.64, quarterlyTotal = 1422866.03
+      // monthly equivalent = 50816.64 * 4 / 12 = 16938.88
+
       const { paymentCalc } = await import("../lib/catalog/tools.js");
       
       const result = paymentCalc({
-        price: 3000000,
+        price: 1000000,
         downPaymentPct: 20,
-        years: 10,
+        years: 7,
         frequency: "quarterly",
         maturityPayments: [],
       });
 
-      // quarterly: 4 payments/year, 40 total periods
-      // quarterlyRate = 0.18/4 = 0.045
-      // periods = 40
-      expect(result).toHaveProperty("monthly");
-      expect(result).toHaveProperty("total");
+      expect(result.financed).toBe(800000);
+      expect(result.downPayment).toBe(200000);
+      expect(result.monthly).toBe(16938.88); // Monthly equivalent
+      expect(result.total).toBe(1422866.03);
     });
 
-    it("handles semi-annual frequency", async () => {
+    it("handles semi-annual frequency (verified to the cent)", async () => {
+      // price = 1,000,000, down=20%, years=7, semi-annual
+      // semiPayment = 102746.54, semiTotal = 1438451.54
+      // monthly equivalent = 102746.54 * 2 / 12 = 17124.42
+
       const { paymentCalc } = await import("../lib/catalog/tools.js");
       
       const result = paymentCalc({
-        price: 3000000,
+        price: 1000000,
         downPaymentPct: 20,
-        years: 10,
+        years: 7,
         frequency: "semi-annual",
         maturityPayments: [],
       });
 
-      // semi-annual: 2 payments/year, 20 total periods
-      // semiAnnualRate = 0.18/2 = 0.09
-      // periods = 20
-      expect(result).toHaveProperty("monthly");
-      expect(result).toHaveProperty("total");
+      expect(result.financed).toBe(800000);
+      expect(result.downPayment).toBe(200000);
+      expect(result.monthly).toBe(17124.42); // Monthly equivalent
+      expect(result.total).toBe(1438451.54);
     });
 
-    it("handles annual frequency", async () => {
+    it("handles annual frequency (verified to the cent)", async () => {
+      // price = 1,000,000, down=20%, years=7, annual
+      // annualPayment = 209889.60, annualTotal = 1469227.20
+      // monthly equivalent = 209889.60 * 1 / 12 = 17490.80
+
       const { paymentCalc } = await import("../lib/catalog/tools.js");
       
       const result = paymentCalc({
-        price: 3000000,
+        price: 1000000,
         downPaymentPct: 20,
-        years: 10,
+        years: 7,
         frequency: "annual",
         maturityPayments: [],
       });
 
-      // annual: 1 payment/year, 10 total periods
-      // annualRate = 0.18
-      // periods = 10
-      expect(result).toHaveProperty("monthly");
-      expect(result).toHaveProperty("total");
+      expect(result.financed).toBe(800000);
+      expect(result.downPayment).toBe(200000);
+      expect(result.monthly).toBe(17490.80); // Monthly equivalent
+      expect(result.total).toBe(1469227.20);
     });
 
     it("returns numbers only, never prose", async () => {

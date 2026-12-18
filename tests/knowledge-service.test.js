@@ -10,6 +10,7 @@ import {
   reindexKnowledgeFile,
   searchKnowledge,
 } from "../lib/knowledge/service.js";
+import { getUnitByExternalId } from "../lib/db-service.js";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -36,12 +37,13 @@ function importUnits({ tenantId = "demo", rows = [["شقة التجمع", 300000
   });
 }
 
-function importCatalog({ tenantId = "demo", rows = [], filename = "catalog.xlsx" } = {}) {
+function importCatalog({ tenantId = "demo", rows = [], filename = "catalog.xlsx", dryRun = false } = {}) {
   return importKnowledgeFile({
     tenantId,
     buffer: catalogWorkbook(rows),
     filename,
     mimetype: XLSX_MIME,
+    dryRun,
   });
 }
 
@@ -248,22 +250,40 @@ describe("importKnowledgeFile", () => {
     });
   });
 
-  it("dry-run returns per-row accepted/rejected with reasons", async () => {
-    // This test will be enhanced once dry-run is implemented
-    // For now, it verifies the import works with catalog fields
+  it("dry-run returns per-row accepted/rejected with reasons and writes nothing", async () => {
     const result = await importCatalog({
       rows: [
         ["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
         ["", "فيلا", "سكني", "300", "5", "4", "تشطيب كامل", "8000000", "25", "15", "ربع سنوي", "[]", "متاح", "كمبوند زايد", "UNIT-002"],
+        ["شقة الزمالك", "شقة", "سكني", "150", "4", "3", "تشطيب كامل", "5000000", "25", "15", "شهري", "[]", "محجوز", "كمبوند الزمالك"],
       ],
+      dryRun: true,
     });
 
-    expect(result.file.rowCount).toBe(1); // Second row missing name should be rejected
-    expect(result.file.errorCount).toBe(1);
-    expect(result.errors).toEqual([{ row: 3, field: "name", message: expect.any(String) }]);
+    expect(result.dryRun).toBe(true);
+    expect(result.accepted).toHaveLength(2);
+    expect(result.accepted[0]).toMatchObject({
+      row: 2,
+      external_id: "UNIT-001",
+      name: "شقة التجمع",
+      availability: "available",
+    });
+    expect(result.accepted[1]).toMatchObject({
+      row: 4,
+      name: "شقة الزمالك",
+      availability: "reserved",
+    });
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]).toMatchObject({
+      row: 3,
+      reason: expect.stringContaining("name"),
+    });
+    // Verify nothing was persisted
+    const files = await listKnowledgeFilesForTenant("demo");
+    expect(files).toHaveLength(0);
   });
 
-  it("upserts by external_id (stable key from source)", async () => {
+  it("upserts by external_id (stable key from source) updates existing unit", async () => {
     const first = await importCatalog({
       rows: [
         ["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
@@ -277,21 +297,42 @@ describe("importKnowledgeFile", () => {
       ],
     });
 
-    // Should update the same file (same checksum would mean same file, but different content = different file)
-    // The upsert by external_id happens at the units table level, not knowledge_files
-    expect(second.file.id).not.toBe(first.file.id); // Different content = different file
+    // Should update the unit (same external_id)
+    const unit = await getUnitByExternalId("demo", "UNIT-001");
+    expect(unit.name).toBe("شقة التجمع محدثة");
+    expect(unit.areaM2).toBe(130);
+    expect(unit.availability).toBe("sold");
+    expect(unit.price).toBe(3500000);
   });
 
-  it("missing rows in new upload become availability = 'reserved'", async () => {
-    // This test will be enhanced once the catalog sync logic is implemented
-    // For now, it verifies the import works
+  it("Arabic availability missing→reserved flip works with two imports", async () => {
+    // First import: 2 units with Arabic availability "متاح"
     const first = await importCatalog({
       rows: [
         ["شقة أ", "شقة", "سكني", "100", "2", "1", "نصف تشطيب", "2000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
         ["شقة ب", "شقة", "سكني", "110", "2", "2", "نصف تشطيب", "2200000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-002"],
       ],
     });
-    expect(first.file.rowCount).toBe(2);
+
+    // Verify both are available
+    let unit1 = await getUnitByExternalId("demo", "UNIT-001");
+    let unit2 = await getUnitByExternalId("demo", "UNIT-002");
+    expect(unit1.availability).toBe("available");
+    expect(unit2.availability).toBe("available");
+
+    // Second import: only UNIT-001 present, UNIT-002 missing
+    await importCatalog({
+      rows: [
+        ["شقة أ محدثة", "شقة", "سكني", "105", "2", "1", "نصف تشطيب", "2100000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
+      ],
+    });
+
+    // UNIT-001 should be updated, UNIT-002 should flip to reserved
+    unit1 = await getUnitByExternalId("demo", "UNIT-001");
+    unit2 = await getUnitByExternalId("demo", "UNIT-002");
+    expect(unit1.availability).toBe("available");
+    expect(unit1.areaM2).toBe(105);
+    expect(unit2.availability).toBe("reserved"); // Flipped from available to reserved
   });
 
   it("knowledge_files gains last_synced_at and content_hash", async () => {
@@ -301,9 +342,13 @@ describe("importKnowledgeFile", () => {
       ],
     });
 
-    // The file should have last_synced_at and content_hash in metadata
     expect(result.file.metadata).toBeDefined();
-    // These fields will be added in the implementation
+    expect(result.file.metadata.lastSyncedAt).toBeDefined();
+    expect(result.file.metadata.contentHash).toBeDefined();
+    // Verify they're also on the file object (from updateKnowledgeFileSyncInfo)
+    const file = await getKnowledgeFileForTenant("demo", result.file.id);
+    expect(file.metadata.lastSyncedAt).toBeDefined();
+    expect(file.metadata.contentHash).toBeDefined();
   });
 });
 

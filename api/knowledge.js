@@ -107,13 +107,25 @@ knowledgeRouter.post("/upload", parseUpload, async (req, res, next) => {
       throw new KnowledgeError("file_required", "لازم ترفع ملف .xlsx أو .csv.");
     }
     const mapping = parseMapping(req.body?.mapping);
+    const dryRun = req.body?.dryRun === "true" || req.body?.dryRun === true || req.query?.dryRun === "true";
     const result = await importKnowledgeFile({
       tenantId,
       buffer: req.file.buffer,
       filename: sanitizeFilename(req.file.originalname || "upload"),
       mimetype: req.file.mimetype,
       mapping,
+      dryRun,
     });
+
+    if (result.dryRun) {
+      return res.json({
+        dryRun: true,
+        accepted: result.accepted,
+        rejected: result.rejected,
+        columns: result.columns,
+        mapping: result.mapping,
+      });
+    }
 
     if (result.mappingRequired) {
       return res.status(422).json({

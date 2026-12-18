@@ -156,7 +156,7 @@ describe("searchUnits — structured filters (catalog v1)", () => {
     expect(twoBath.units[0].bathrooms).toBe(2);
   });
 
-  it("filters by availability (التوفر)", async () => {
+  it("filters by availability (التوفر) - uses canonicalized values", async () => {
     await importCatalog({
       rows: [
         ["شقة متاحة", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند أ", "UNIT-001"],
@@ -165,13 +165,18 @@ describe("searchUnits — structured filters (catalog v1)", () => {
       ],
     });
 
-    const available = await searchUnits({ tenantId: "demo", availability: "متاح" });
+    // Search uses canonicalized availability values (available, reserved, sold)
+    const available = await searchUnits({ tenantId: "demo", availability: "available" });
     expect(available.total).toBe(1);
-    expect(available.units[0].availability).toBe("متاح");
+    expect(available.units[0].availability).toBe("available");
 
-    const reserved = await searchUnits({ tenantId: "demo", availability: "محجوز" });
+    const reserved = await searchUnits({ tenantId: "demo", availability: "reserved" });
     expect(reserved.total).toBe(1);
-    expect(reserved.units[0].availability).toBe("محجوز");
+    expect(reserved.units[0].availability).toBe("reserved");
+
+    const sold = await searchUnits({ tenantId: "demo", availability: "sold" });
+    expect(sold.total).toBe(1);
+    expect(sold.units[0].availability).toBe("sold");
   });
 
   it("filters by projectId (المشروع)", async () => {
