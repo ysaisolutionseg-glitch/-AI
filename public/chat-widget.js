@@ -3,6 +3,11 @@
 (function () {
   "use strict";
 
+  // document.currentScript is only the script element while this file is
+  // executing. The widget may boot later, on DOMContentLoaded, when
+  // currentScript is already null — so the reference is captured here.
+  var SCRIPT_TAG = document.currentScript;
+
   var DEFAULT_CONFIG = {
     apiUrl: "/api/chat",
     leadUrl: "/api/lead",
@@ -18,7 +23,7 @@
   function readConfig() {
     var source = window.YS_AI_WIDGET || window.YS_AI || {};
     var config = Object.assign({}, DEFAULT_CONFIG, source);
-    var script = document.currentScript;
+    var script = SCRIPT_TAG;
     if (script) {
       var apiUrl = script.getAttribute("data-api-url");
       var leadUrl = script.getAttribute("data-lead-url");
@@ -26,12 +31,18 @@
       var subtitle = script.getAttribute("data-subtitle");
       var greeting = script.getAttribute("data-greeting");
       var placeholder = script.getAttribute("data-placeholder");
+      var avatar = script.getAttribute("data-avatar");
+      var accent = script.getAttribute("data-accent");
       if (apiUrl) config.apiUrl = apiUrl;
       if (leadUrl) config.leadUrl = leadUrl;
       if (title) config.title = title;
       if (subtitle) config.subtitle = subtitle;
       if (greeting) config.greeting = greeting;
       if (placeholder) config.placeholder = placeholder;
+      // Optional product identity: a product may give the widget its own mark
+      // and its own colour. Without an accent the widget keeps its own look.
+      if (avatar) config.avatar = avatar;
+      if (accent) config.accent = accent;
     }
     return config;
   }
@@ -72,6 +83,11 @@
     var root = document.createElement("div");
     root.id = "ys-ai-widget";
     root.className = "ys-ai-widget";
+    if (config.accent) {
+      // Product mode: the page opted the widget into its own identity.
+      root.classList.add("ys-ai-widget--product");
+      root.style.setProperty("--ys-w-accent", config.accent);
+    }
 
     var launcher = document.createElement("button");
     launcher.type = "button";
@@ -96,7 +112,15 @@
     header.className = "ys-ai-header";
     var avatar = document.createElement("div");
     avatar.className = "ys-ai-avatar";
-    avatar.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.99 3 3 6.58 3 11c0 2.07.92 3.96 2.44 5.4L4 21l4.9-1.5c.97.27 2 .4 3.1.4 5.01 0 9-3.58 9-8s-3.99-8-9-8z"/></svg>';
+    if (config.avatar) {
+      var avatarImage = document.createElement("img");
+      avatarImage.className = "ys-ai-avatar-image";
+      avatarImage.setAttribute("src", config.avatar);
+      avatarImage.setAttribute("alt", "");
+      avatar.appendChild(avatarImage);
+    } else {
+      avatar.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.99 3 3 6.58 3 11c0 2.07.92 3.96 2.44 5.4L4 21l4.9-1.5c.97.27 2 .4 3.1.4 5.01 0 9-3.58 9-8s-3.99-8-9-8z"/></svg>';
+    }
     var headerText = document.createElement("div");
     headerText.className = "ys-ai-header-text";
     var headerTitle = document.createElement("div");

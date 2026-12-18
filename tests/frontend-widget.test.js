@@ -25,6 +25,15 @@ class FakeElement {
     this.scrollHeight = 0;
     this.id = "";
     this._classes = new Set();
+    this.style = {
+      _properties: {},
+      setProperty(name, value) {
+        this._properties[name] = String(value);
+      },
+      getPropertyValue(name) {
+        return this._properties[name] || "";
+      },
+    };
     const self = this;
     this.classList = {
       add(c) {
@@ -240,6 +249,75 @@ describe("public/chat-widget mobile stacking and visible copy", () => {
     // Match any Unicode emoji (Extended Pictographic property approximation)
     const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F1E6}-\u{1F1FF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{2900}-\u{29FF}\u{3000}-\u{303F}\u{203C}\u{2049}\u{25AA}\u{25AB}\u{25B6}\u{25C0}\u{25FB}-\u{25FE}\u{2600}-\u{2604}\u{260E}\u{2611}\u{2614}\u{2615}\u{2618}\u{261D}\u{2620}\u{2622}\u{2623}\u{2626}\u{262A}\u{262E}\u{262F}\u{2638}-\u{263A}\u{2640}\u{2642}\u{2648}-\u{2653}\u{2660}\u{2663}\u{2665}\u{2666}\u{2668}\u{267B}\u{267F}\u{2692}-\u{2697}\u{2699}\u{269B}\u{269C}\u{26A0}\u{26A1}\u{26AA}\u{26AB}\u{26B0}\u{26B1}\u{26BD}\u{26BE}\u{26C4}\u{26C5}\u{26C8}\u{26CE}\u{26CF}\u{26D1}\u{26D3}\u{26D4}\u{26E9}-\u{26EF}\u{26F0}-\u{26F5}\u{26F7}-\u{26FA}\u{26FD}\u{2702}\u{2705}\u{2708}-\u{270D}\u{270F}\u{2712}\u{2714}\u{2716}\u{271D}\u{2721}\u{2728}\u{2733}\u{2734}\u{2744}\u{2747}\u{274C}\u{274E}\u{2753}-\u{2755}\u{2757}\u{2763}\u{2764}\u{2795}-\u{2797}\u{27A1}\u{27B0}\u{27BF}\u{2B05}-\u{2B07}\u{2B1B}\u{2B1C}\u{2B50}\u{2B55}\u{3030}\u{303D}\u{3297}\u{3299}]/u;
     expect(code).not.toMatch(emojiRegex);
+  });
+});
+
+describe("public/chat-widget.js — product identity (opt-in)", () => {
+  function loadWithScriptAttributes(attributes) {
+    const dom = createFakeDom();
+    const script = new FakeElement("script");
+    for (const [key, value] of Object.entries(attributes)) script.setAttribute(key, value);
+    dom.document.currentScript = script;
+    const code = fs.readFileSync(path.join(rootDir, "public/chat-widget.js"), "utf8");
+    vm.runInNewContext(code, dom.sandbox, { filename: "public/chat-widget.js" });
+    return dom;
+  }
+
+  it("applies the product identity when the page supplies an accent and an avatar", () => {
+    const dom = loadWithScriptAttributes({
+      "data-avatar": "/assets/favicon-ys-aqar.svg",
+      "data-accent": "#ffb020",
+    });
+    const root = dom.sandbox.window.YS_AI_WIDGET_API.root;
+    expect(root.classList.contains("ys-ai-widget--product")).toBe(true);
+    expect(root.style.getPropertyValue("--ys-w-accent")).toBe("#ffb020");
+    const image = root.querySelector(".ys-ai-avatar").querySelector("img");
+    expect(image).toBeTruthy();
+    expect(image.getAttribute("src")).toBe("/assets/favicon-ys-aqar.svg");
+  });
+
+  it("still reads the script tag when the widget boots after DOMContentLoaded", () => {
+    // In a real browser document.currentScript is null once the script has
+    // finished executing, and the widget boots on DOMContentLoaded — so the
+    // script element has to be captured while the file is still running.
+    const dom = createFakeDom();
+    dom.document.readyState = "loading";
+    const script = new FakeElement("script");
+    script.setAttribute("data-avatar", "/assets/favicon-ys-aqar.svg");
+    script.setAttribute("data-accent", "#ffb020");
+    dom.document.currentScript = script;
+    const code = fs.readFileSync(path.join(rootDir, "public/chat-widget.js"), "utf8");
+    vm.runInNewContext(code, dom.sandbox, { filename: "public/chat-widget.js" });
+    dom.document.currentScript = null;
+    dom.document.readyState = "complete";
+    for (const listener of dom.document._listeners.DOMContentLoaded || []) listener();
+    const root = dom.sandbox.window.YS_AI_WIDGET_API.root;
+    expect(root.classList.contains("ys-ai-widget--product")).toBe(true);
+    expect(root.style.getPropertyValue("--ys-w-accent")).toBe("#ffb020");
+  });
+
+  it("keeps the default widget untouched when no product is configured", () => {
+    const dom = loadWithScriptAttributes({});
+    const root = dom.sandbox.window.YS_AI_WIDGET_API.root;
+    expect(root.classList.contains("ys-ai-widget--product")).toBe(false);
+    const avatar = root.querySelector(".ys-ai-avatar");
+    expect(avatar.querySelector("img")).toBeFalsy();
+    expect(avatar.innerHTML).toContain("<svg");
+  });
+
+  it("styles the product mode without touching the default widget colours", () => {
+    const css = fs.readFileSync(path.join(rootDir, "public/chat-widget.css"), "utf8");
+    expect(css).toMatch(/\.ys-ai-widget\s*\{[^}]*--ys-w-accent:\s*#14b8a6/s);
+    expect(css).toMatch(/\.ys-ai-widget--product\s+\.ys-ai-panel\s*\{/);
+    expect(css).toMatch(/\.ys-ai-widget--product\s+\.ys-ai-launcher\s*\{[^}]*var\(--ys-w-accent\)/s);
+    // the default launcher still uses today's teal
+    expect(css).toMatch(/\.ys-ai-launcher\s*\{[^}]*background:\s*var\(--ys-w-teal\)/s);
+  });
+
+  it("passes the product identity from the YS Aqar page", () => {
+    const html = fs.readFileSync(path.join(rootDir, "public/aqar/index.html"), "utf8");
+    expect(html).toContain('data-avatar="/assets/favicon-ys-aqar.svg"');
+    expect(html).toContain('data-accent="#ffb020"');
   });
 });
 
