@@ -20,17 +20,43 @@
 
   var ERROR_TEXT = "حدث خطأ في الاتصال. جرّب تاني.";
 
-  // A stable-per-submission key lets the server dedupe a lead that is
-  // submitted twice (double send, retry after a lost response).
-  function generateIdempotencyKey() {
+  // One UUID generator backs both the per-submission Idempotency-Key and the
+  // stable per-visitor id.
+  function generateUuid() {
     try {
       if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") {
         return crypto.randomUUID();
       }
     } catch (e) {
-      /* crypto unavailable — fall back to a timestamped random key */
+      /* crypto unavailable — fall back to a timestamped random value */
     }
-    return "ys-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  }
+
+  // The visitor id is generated once and persisted so the server can key the
+  // web chat session per visitor instead of per tenant embed.
+  var VISITOR_ID_KEY = "ys-dalil-visitor-id";
+  var cachedVisitorId = null;
+
+  function getVisitorId() {
+    if (cachedVisitorId) return cachedVisitorId;
+    var existing = null;
+    try {
+      existing = window.localStorage.getItem(VISITOR_ID_KEY);
+    } catch (e) {
+      /* storage unavailable */
+    }
+    if (existing) {
+      cachedVisitorId = existing;
+      return cachedVisitorId;
+    }
+    cachedVisitorId = generateUuid();
+    try {
+      window.localStorage.setItem(VISITOR_ID_KEY, cachedVisitorId);
+    } catch (e) {
+      /* keep the id in memory for this page */
+    }
+    return cachedVisitorId;
   }
 
   function readConfig() {
@@ -261,9 +287,12 @@
       // plain pages keep the generic lead endpoint.
       var useWidgetRoute = Boolean(config.clientId);
       var url = useWidgetRoute ? "/api/widget/lead" : config.leadUrl;
-      if (useWidgetRoute) payload.clientId = config.clientId;
+      if (useWidgetRoute) {
+        payload.clientId = config.clientId;
+        payload.visitorId = getVisitorId();
+      }
       var headers = { "Content-Type": "application/json" };
-      var idempotencyKey = generateIdempotencyKey();
+      var idempotencyKey = generateUuid();
       if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
       return fetch(url, {
         method: "POST",
@@ -378,8 +407,12 @@
 
       var chatPayload = { message: clean, state: state };
       // Tenant-scoped chats: the server keys the persisted session by the
-      // embed clientId. Plain pages stay stateless.
-      if (config.clientId) chatPayload.clientId = config.clientId;
+      // visitor id (falling back to the embed clientId). Plain pages stay
+      // stateless.
+      if (config.clientId) {
+        chatPayload.clientId = config.clientId;
+        chatPayload.visitorId = getVisitorId();
+      }
 
       return fetch(config.apiUrl, {
         method: "POST",
@@ -398,10 +431,23 @@
 
           var replyText = result.ok && typeof payload.reply === "string" ? payload.reply : null;
           var quicks = result.ok && Array.isArray(payload.quickReplies) ? payload.quickReplies : null;
+          // A keyed chat whose server response already carries a leadId means
+          // the server created the lead: skip this widget's own submission so
+          // exactly one lead exists per completed chat.
+          var serverSavedLead =
+            result.ok && payload.isComplete === true && Boolean(payload.leadId);
           var shouldSubmit =
-            result.ok && payload.isComplete === true && !leadSubmitted && hasRequiredLeadFields(state.data);
-          if (shouldSubmit) leadSubmitted = true;
-          var savedPromise = shouldSubmit ? submitLead(state.data) : Promise.resolve(false);
+            !serverSavedLead &&
+            result.ok &&
+            payload.isComplete === true &&
+            !leadSubmitted &&
+            hasRequiredLeadFields(state.data);
+          if (serverSavedLead || shouldSubmit) leadSubmitted = true;
+          var savedPromise = serverSavedLead
+            ? Promise.resolve(true)
+            : shouldSubmit
+              ? submitLead(state.data)
+              : Promise.resolve(false);
 
           return savedPromise.then(function (saved) {
             window.setTimeout(function () {

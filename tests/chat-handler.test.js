@@ -2,6 +2,16 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
+// Completion side effects are asserted, not performed: no email/webhook traffic.
+vi.mock("../lib/lead-automation.js", () => ({
+  runLeadHandoff: vi.fn(async () => ({ success: true, skipped: true })),
+  scheduleLeadFollowups: vi.fn(async () => ({ scheduled: 0, jobs: [] })),
+}));
+vi.mock("../lib/webhook.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, sendLeadWebhook: vi.fn(async () => ({ success: true, skipped: true })) };
+});
+
 import { app } from "../src/server.js";
 import { getChannelSession, getConversations, getLeads } from "../lib/db-service.js";
 import { memoryStoreState } from "../lib/memory-store.js";
@@ -9,6 +19,8 @@ import { createTenant, resetMockDb } from "./helpers/mock-db.js";
 import { importKnowledgeFile } from "../lib/knowledge/service.js";
 import { buildXlsx } from "./helpers/xlsx-fixture.js";
 import { INJECTION_REPLY } from "../lib/prompt-guard.js";
+import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
+import { sendLeadWebhook } from "../lib/webhook.js";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -163,6 +175,10 @@ describe("POST /api/chat — server-side web persistence", () => {
     expect(lead.Transcript).toBeTruthy();
     expect(lead.Transcript.step).toBe("done");
 
+    // The response exposes the created lead so keyed widgets skip their own
+    // duplicate lead submission.
+    expect(json.leadId).toBe(lead.id);
+
     // The transcript rows of this session are attached to the new lead.
     const { conversations } = await getConversations(lead.id, { channel: "web" });
     expect(conversations).toHaveLength(2);
@@ -171,6 +187,45 @@ describe("POST /api/chat — server-side web persistence", () => {
     const session = await getChannelSession("demo", "web", "demo");
     expect(session.leadId).toBe(lead.id);
     expect(session.state.step).toBe("done");
+
+    // Completion side effects run exactly once (demo tenant has no webhook).
+    expect(runLeadHandoff).toHaveBeenCalledTimes(1);
+    expect(runLeadHandoff).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "demo" }));
+    expect(scheduleLeadFollowups).toHaveBeenCalledTimes(1);
+    expect(scheduleLeadFollowups).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "demo" }));
+    expect(sendLeadWebhook).not.toHaveBeenCalled();
+  });
+
+  it("runs handoff, follow-ups and the tenant webhook exactly once for a completed keyed chat", async () => {
+    const tenant = await createTenant({
+      name: "Hook Agency",
+      slug: "hook-agency",
+      config: { webhookUrl: "https://hooks.example.com/leads" },
+    });
+    expect(tenant).not.toBeNull();
+
+    const { response, json } = await postChat({ message: "صح", clientId: tenant.id, state: summaryState });
+    expect(response.status).toBe(200);
+    expect(json.isComplete).toBe(true);
+    expect(json.leadId).toBeTruthy();
+
+    const { leads } = await getLeads({ tenantId: tenant.id });
+    expect(leads).toHaveLength(1);
+
+    expect(runLeadHandoff).toHaveBeenCalledTimes(1);
+    expect(runLeadHandoff).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: tenant.id, lead: expect.objectContaining({ id: json.leadId }) }),
+    );
+    expect(scheduleLeadFollowups).toHaveBeenCalledTimes(1);
+    expect(sendLeadWebhook).toHaveBeenCalledTimes(1);
+    expect(sendLeadWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webhookUrl: "https://hooks.example.com/leads",
+        event: "lead.created",
+        lead: expect.objectContaining({ id: json.leadId }),
+        tenant: expect.objectContaining({ tenantId: tenant.id }),
+      }),
+    );
   });
 
   it("does not save a second lead when the completed session continues", async () => {
@@ -192,6 +247,46 @@ describe("POST /api/chat — server-side web persistence", () => {
     expect(response.status).toBe(200);
     expect(memoryStoreState.channel_sessions).toHaveLength(0);
     expect(memoryStoreState.conversations).toHaveLength(0);
+  });
+
+  it("keys the web session by visitorId, isolating visitors of the same tenant", async () => {
+    const first = await postChat({ message: "مرحبا", clientId: "demo", visitorId: "visitor-1", state: introState });
+    expect(first.json.state.step).toBe("name");
+    await postChat({ message: "Ahmed", clientId: "demo", visitorId: "visitor-1" });
+
+    // A second visitor under the same tenant gets its own session and rows.
+    const second = await postChat({ message: "مرحبا", clientId: "demo", visitorId: "visitor-2" });
+    expect(second.json.state.step).toBe("name");
+
+    const session1 = await getChannelSession("demo", "web", "visitor-1");
+    const session2 = await getChannelSession("demo", "web", "visitor-2");
+    expect(session1.state.step).toBe("propertyType");
+    expect(session1.state.data.name).toBe("Ahmed");
+    expect(session2.state.step).toBe("name");
+    expect(session2.state.data.name).toBeUndefined();
+
+    const { conversations } = await getConversations(null, { channel: "web" });
+    expect(conversations).toHaveLength(6);
+    expect(conversations.filter((row) => row.externalUserId === "visitor-1")).toHaveLength(4);
+    expect(conversations.filter((row) => row.externalUserId === "visitor-2")).toHaveLength(2);
+  });
+
+  it("falls back to clientId as the external user for API clients without visitorId", async () => {
+    const { response } = await postChat({ message: "مرحبا", clientId: "demo" });
+    expect(response.status).toBe(200);
+
+    const session = await getChannelSession("demo", "web", "demo");
+    expect(session).not.toBeNull();
+    const { conversations } = await getConversations(null, { channel: "web" });
+    expect(conversations).toHaveLength(2);
+    expect(conversations[0]).toMatchObject({ externalUserId: "demo" });
+  });
+
+  it("returns leadId null while the conversation is incomplete", async () => {
+    const { response, json } = await postChat({ message: "مرحبا", clientId: "demo", state: introState });
+    expect(response.status).toBe(200);
+    expect(json.isComplete).toBe(false);
+    expect(json.leadId).toBeNull();
   });
 
   it("keeps sessions isolated per client", async () => {

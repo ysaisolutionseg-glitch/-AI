@@ -24,7 +24,7 @@ vi.mock("../lib/security.js", async (importOriginal) => {
 import { app } from "../src/server.js";
 import { loadEmbed } from "./helpers/load-embed.js";
 import { getTenantConfig } from "../lib/tenant.js";
-import { createTenant, getLeads } from "./helpers/mock-db.js";
+import { createTenant, getConversations, getLeads, saveConversation } from "./helpers/mock-db.js";
 
 const { getEmbedCode } = loadEmbed();
 
@@ -181,6 +181,67 @@ describe("Phase 6 embeddable widget API", () => {
     });
     expect(first.status).toBe(201);
     expect(second.status).toBe(201);
+  });
+
+  it("POST /api/widget/lead links only the submitting visitor's transcript rows", async () => {
+    await saveConversation(null, "demo", "user", "visitor A message", {
+      channel: "web",
+      externalUserId: "visitor-A",
+    });
+    await saveConversation(null, "demo", "user", "visitor B message", {
+      channel: "web",
+      externalUserId: "visitor-B",
+    });
+
+    const res = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId: "demo",
+        visitorId: "visitor-A",
+        name: "Nour",
+        propertyType: "شقة",
+        phone: "01008920682",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    const leadId = body.lead.id;
+    expect(leadId).toBeTruthy();
+
+    const { conversations: linked } = await getConversations(leadId, { channel: "web" });
+    expect(linked).toHaveLength(1);
+    expect(linked[0].message).toBe("visitor A message");
+
+    // The other visitor's rows stay lead-less.
+    const { conversations: unlinked } = await getConversations(null, { channel: "web" });
+    const visitorB = unlinked.find((row) => row.message === "visitor B message");
+    expect(visitorB).toBeTruthy();
+    expect(visitorB.leadId).toBeNull();
+  });
+
+  it("POST /api/widget/lead does not link transcript rows without a visitorId", async () => {
+    await saveConversation(null, "demo", "user", "orphan row", {
+      channel: "web",
+      externalUserId: "visitor-C",
+    });
+
+    const res = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId: "demo",
+        name: "Hadi",
+        propertyType: "شقة",
+        phone: "01008920683",
+      }),
+    });
+    expect(res.status).toBe(201);
+
+    const { conversations } = await getConversations(null, { channel: "web" });
+    const orphan = conversations.find((row) => row.message === "orphan row");
+    expect(orphan).toBeTruthy();
+    expect(orphan.leadId).toBeNull();
   });
 
   it("POST /api/widget/lead ignores a body-supplied idempotency key", async () => {

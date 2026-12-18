@@ -508,7 +508,62 @@ describe("public/chat-widget.js — lead submission", () => {
     expect(payload.clientId).toBe("demo");
     expect(payload.name).toBe("Ahmed");
     expect(payload.phone).toBe("01008920677");
+    expect(typeof payload.visitorId).toBe("string");
+    expect(payload.visitorId.length).toBeGreaterThan(8);
     idempotencyKeyOf(leadCall[1].headers);
+  });
+
+  it("sends a stable visitorId with keyed chat requests", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/api/chat") {
+        return jsonResponse({ reply: "تمام", state: { step: "name", data: {}, extractedData: {} }, isComplete: false });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const { api } = loadWidgetWithAttributes(fetchMock, { "data-bot-id": "demo" });
+    await api.sendMessage("مرحبا");
+    await api.sendMessage("Ahmed");
+
+    const first = JSON.parse(fetchMock.mock.calls[0][1].body);
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(typeof first.visitorId).toBe("string");
+    expect(first.visitorId.length).toBeGreaterThan(8);
+    // The id is generated once and persisted for the page session.
+    expect(second.visitorId).toBe(first.visitorId);
+  });
+
+  it("skips the duplicate widget lead POST when the server already saved a lead", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/api/chat") {
+        return jsonResponse({ reply: "تمام", state: completeState, isComplete: true, leadId: "lead-123" });
+      }
+      if (url === "/api/widget/lead") {
+        return jsonResponse({ saved: true }, true);
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const { api } = loadWidgetWithAttributes(fetchMock, { "data-bot-id": "demo" });
+    await api.sendMessage("صح");
+
+    expect(fetchMock.mock.calls.some((c) => c[0] === "/api/widget/lead")).toBe(false);
+    expect(messageTexts(api)).toContain("تم حفظ بياناتك");
+  });
+
+  it("still submits its own lead when the completion response has no leadId", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/api/chat") {
+        return jsonResponse({ reply: "تمام", state: completeState, isComplete: true, leadId: null });
+      }
+      if (url === "/api/widget/lead") {
+        return jsonResponse({ saved: true }, true);
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const { api } = loadWidgetWithAttributes(fetchMock, { "data-bot-id": "demo" });
+    await api.sendMessage("صح");
+
+    const leadCall = fetchMock.mock.calls.find((c) => c[0] === "/api/widget/lead");
+    expect(leadCall).toBeTruthy();
   });
 
   it("keeps /api/lead for pages without a client id and still sends an Idempotency-Key", async () => {

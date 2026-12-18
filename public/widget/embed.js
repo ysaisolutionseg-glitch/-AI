@@ -96,6 +96,19 @@
     return String(value || "").replace(/"/g, "&quot;");
   }
 
+  // One UUID generator backs both the per-submission Idempotency-Key and the
+  // stable per-visitor id (same semantics as chat-widget.js).
+  function generateUuid() {
+    try {
+      if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+      }
+    } catch (e) {
+      /* crypto unavailable — fall back to a timestamped random value */
+    }
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  }
+
   // Runtime branding source: the public widget config endpoint. Resolves to
   // the parsed body on success and to null on expected failures (network error,
   // non-OK status, non-JSON body). Programming errors (invalid baseUrl/clientId)
@@ -253,6 +266,32 @@
     var destroyed = false;
     var leadSubmitted = false;
 
+    // The visitor id is generated once and persisted per client so the server
+    // can key the web chat session per visitor instead of per tenant embed.
+    var cachedVisitorId = null;
+
+    function getVisitorId() {
+      if (cachedVisitorId) return cachedVisitorId;
+      var storageKey = "ys-dalil-visitor-id:" + clientId;
+      var existing = null;
+      try {
+        existing = window.localStorage.getItem(storageKey);
+      } catch (e) {
+        /* storage unavailable */
+      }
+      if (existing) {
+        cachedVisitorId = existing;
+        return cachedVisitorId;
+      }
+      cachedVisitorId = generateUuid();
+      try {
+        window.localStorage.setItem(storageKey, cachedVisitorId);
+      } catch (e) {
+        /* keep the id in memory for this page */
+      }
+      return cachedVisitorId;
+    }
+
     host.style.setProperty("--w-primary", primaryColor || DEFAULTS.primaryColor);
     host.style.setProperty("--w-accent", accentColor || DEFAULTS.accentColor);
     host.classList.toggle("w-pos-left", position === "bottom-left");
@@ -295,9 +334,13 @@
 
     function submitLead(data) {
       var payload = buildLeadPayload(data, clientId);
+      payload.visitorId = getVisitorId();
       return fetch(baseUrl + "/api/widget/lead", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": generateUuid(),
+        },
         body: JSON.stringify(payload),
       })
         .then(function (res) {
@@ -319,6 +362,7 @@
         quickReply: quickReply || null,
         state: state,
         clientId: clientId,
+        visitorId: getVisitorId(),
       };
       return fetch(baseUrl + "/api/chat", {
         method: "POST",
@@ -341,6 +385,12 @@
           }
           if (data && data.isComplete === true && !leadSubmitted && hasRequiredLeadFields(state.data)) {
             leadSubmitted = true;
+            // The server already created the lead for this keyed chat: skip
+            // the widget's own submission so exactly one lead exists.
+            if (data.leadId) {
+              addMessage("bot", "تم حفظ بياناتك ✅ هيتواصل معاك فريق المبيعات قريباً.");
+              return undefined;
+            }
             return submitLead(state.data);
           }
           return undefined;

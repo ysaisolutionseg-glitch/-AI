@@ -182,13 +182,15 @@ describe("chatHandler fallback to createAiAdapter", () => {
     // Verify generateReply was called on the adapter
     expect(mockGenerateReply).toHaveBeenCalled();
 
-    // Verify the response matches the adapter's response
+    // Verify the response matches the adapter's response (leadId is the
+    // additive field keyed chats use to skip duplicate lead submissions).
     expect(mockJson).toHaveBeenCalledWith({
       reply: "mock adapter reply",
       quickReplies: ["opt1", "opt2"],
       state: { step: "name", data: {}, extractedData: {} },
       extracted: { name: "John" },
       isComplete: false,
+      leadId: null,
     });
   });
 

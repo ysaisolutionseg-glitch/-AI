@@ -34,9 +34,11 @@ import {
 import { validatePhone } from "../lib/phones.js";
 import { computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
+import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
+import { sendLeadWebhook } from "../lib/webhook.js";
 
-// Web chats are persisted under the "web" channel, keyed by the embed
-// clientId as external user (design §7.1).
+// Web chats are persisted under the "web" channel, keyed by the widget
+// visitor id when present and by the embed clientId otherwise (design §7.1).
 const WEB_CHANNEL = "web";
 
 // Provider registry instance (lazy-initialized)
@@ -287,6 +289,30 @@ async function updateWebSession({ tenantId, externalUserId, leadId, state, nowIs
 }
 
 /**
+ * Run the post-lead side effects of a completed web chat exactly once, the
+ * same way widgetLeadHandler does: handoff, follow-ups and the tenant
+ * webhook (when the tenant has one). Failures are logged and never break the
+ * chat reply.
+ */
+async function runCompletedLeadSideEffects({ lead, tenantId, tenantConfig }) {
+  try {
+    await runLeadHandoff({ lead, tenantId });
+    await scheduleLeadFollowups({ lead, tenantId });
+    if (tenantConfig?.webhookUrl) {
+      await sendLeadWebhook({
+        webhookUrl: tenantConfig.webhookUrl,
+        webhookSecret: tenantConfig.webhookSecret,
+        event: "lead.created",
+        lead,
+        tenant: tenantConfig,
+      });
+    }
+  } catch (error) {
+    logError(error);
+  }
+}
+
+/**
  * Create the lead of a completed web chat from the extracted qualification
  * data, attach the earlier lead-less transcript rows of this user to it, and
  * return the stored lead (or null when no valid lead could be created).
@@ -371,11 +397,17 @@ export async function chatHandler(req, res) {
 
   // Server-side persistence context (design §7.1). Only requests carrying an
   // embed clientId are keyed; a request without one stays stateless, exactly
-  // as before persistence existed.
+  // as before persistence existed. The session is keyed per visitor when the
+  // widget provides one, so visitors of the same tenant never share state or
+  // transcripts; API clients without a visitorId keep the historical
+  // clientId key (backward compatible).
+  const rawVisitorId = req.body?.visitorId;
+  const visitorId = typeof rawVisitorId === "string" ? rawVisitorId.trim().slice(0, 128) : "";
+  const externalUserId = visitorId || clientId;
   const nowIso = new Date().toISOString();
   let session = null;
   if (clientId) {
-    session = await loadWebSession(canonicalTenantId, clientId, nowIso);
+    session = await loadWebSession(canonicalTenantId, externalUserId, nowIso);
   }
   const engineState = resolveWebTurnState(session, state);
 
@@ -385,7 +417,7 @@ export async function chatHandler(req, res) {
   if (session && promptText) {
     await persistWebConversation({
       tenantId: canonicalTenantId,
-      externalUserId: clientId,
+      externalUserId,
       leadId: session.leadId || null,
       role: "user",
       text: promptText,
@@ -399,7 +431,7 @@ export async function chatHandler(req, res) {
     if (session) {
       await persistWebConversation({
         tenantId: canonicalTenantId,
-        externalUserId: clientId,
+        externalUserId,
         leadId: session.leadId || null,
         role: "assistant",
         text: INJECTION_REPLY,
@@ -407,7 +439,7 @@ export async function chatHandler(req, res) {
       });
       await updateWebSession({
         tenantId: canonicalTenantId,
-        externalUserId: clientId,
+        externalUserId,
         leadId: session.leadId,
         state: engineState,
         nowIso,
@@ -438,7 +470,7 @@ export async function chatHandler(req, res) {
     if (session) {
       await persistWebConversation({
         tenantId: canonicalTenantId,
-        externalUserId: clientId,
+        externalUserId,
         leadId: session.leadId || null,
         role: "assistant",
         text: knowledgeReply,
@@ -446,7 +478,7 @@ export async function chatHandler(req, res) {
       });
       await updateWebSession({
         tenantId: canonicalTenantId,
-        externalUserId: clientId,
+        externalUserId,
         leadId: session.leadId,
         state: engineState,
         nowIso,
@@ -512,22 +544,30 @@ export async function chatHandler(req, res) {
   }
 
   // Persist the completed turn: the lead (once per session) is created before
-  // the assistant row so the reply is attached to it directly, then the
-  // session stores the new engine state.
+  // the assistant row so the reply is attached to it directly, its side
+  // effects run exactly once here (keyed widgets skip their own lead POST),
+  // and the session stores the new engine state.
+  let lead = null;
   if (session) {
-    let lead = null;
     if (aiResult?.isComplete && !session.leadId) {
       lead = await createCompletedWebLead({
         tenantId: canonicalTenantId,
-        externalUserId: clientId,
+        externalUserId,
         extracted: aiResult?.extracted,
         finalState: aiResult?.state,
       });
+      if (lead?.id) {
+        await runCompletedLeadSideEffects({
+          lead,
+          tenantId: canonicalTenantId,
+          tenantConfig: config,
+        });
+      }
     }
     if (aiResult?.reply) {
       await persistWebConversation({
         tenantId: canonicalTenantId,
-        externalUserId: clientId,
+        externalUserId,
         leadId: session.leadId || lead?.id || null,
         role: "assistant",
         text: aiResult.reply,
@@ -536,7 +576,7 @@ export async function chatHandler(req, res) {
     }
     await updateWebSession({
       tenantId: canonicalTenantId,
-      externalUserId: clientId,
+      externalUserId,
       leadId: lead?.id,
       state: aiResult?.state,
       nowIso,
@@ -549,5 +589,8 @@ export async function chatHandler(req, res) {
     state: aiResult.state,
     extracted: aiResult.extracted,
     isComplete: aiResult.isComplete,
+    // Additive field: the lead this chat produced (or the session's existing
+    // one), so keyed widgets can skip submitting a duplicate lead.
+    leadId: lead?.id || session?.leadId || null,
   });
 }

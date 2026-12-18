@@ -3,12 +3,13 @@
 import { getTenantConfig } from "../lib/tenant.js";
 import { validatePhone } from "../lib/phones.js";
 import { computeLeadScore } from "../lib/scoring.js";
-import { saveLead } from "../lib/db-service.js";
+import { linkConversationsToLead, saveLead } from "../lib/db-service.js";
 import { sendLeadWebhook } from "../lib/webhook.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { getTemplate } from "../lib/templates/index.js";
 import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
+import { logError } from "../lib/monitoring.js";
 
 // Idempotency keys are short client-generated identifiers (UUIDs in the
 // widget). The cap keeps request headers from bloating lead attributes.
@@ -138,6 +139,25 @@ export async function widgetLeadHandler(req, res) {
     return res.status(409).json({
       error: { code: "DUPLICATE_LEAD", message: "الطلب اتسجل قبل كده." },
     });
+  }
+
+  // When the widget identified the visitor, attach that visitor's earlier
+  // lead-less web transcript rows to the lead. Rows of other visitors (and
+  // rows without a visitor id) are never linked.
+  const rawVisitorId = req.body?.visitorId;
+  const visitorId = typeof rawVisitorId === "string" ? rawVisitorId.trim().slice(0, 128) : "";
+  const savedLeadId = saved.lead?.id || saved.id || null;
+  if (visitorId && savedLeadId) {
+    try {
+      await linkConversationsToLead({
+        tenantId: tenantConfig.tenantId,
+        channel: "web",
+        externalUserId: visitorId,
+        leadId: savedLeadId,
+      });
+    } catch (error) {
+      logError(error);
+    }
   }
 
   const handoff = await runLeadHandoff({

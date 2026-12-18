@@ -192,10 +192,53 @@ describe("public/widget/embed.js — inline assets + widget lead capture", () =>
       phone: "01008920677",
       propertyType: "شقة",
     });
+    // Ruling 3: the embed widget sends an Idempotency-Key with the same
+    // generator semantics as chat-widget.js, plus the per-visitor id.
+    expect(typeof leadCall.init.headers["Idempotency-Key"]).toBe("string");
+    expect(leadCall.init.headers["Idempotency-Key"].length).toBeGreaterThan(8);
+    expect(typeof payload.visitorId).toBe("string");
+    expect(payload.visitorId.length).toBeGreaterThan(8);
+    const chatCall = calls.find((call) => call.url === "https://bot.example/api/chat");
+    expect(typeof JSON.parse(chatCall.init.body).visitorId).toBe("string");
 
     const host = body.children[0];
     expect(host.shadowRoot.children.some((child) => child.tagName === "STYLE")).toBe(true);
     const messages = host.shadowRoot.getElementById("w-messages");
+    expect(messages.children.some((message) => String(message.textContent).includes("تم حفظ بياناتك"))).toBe(true);
+  });
+
+  it("skips the lead POST when the chat response already carries a leadId", async () => {
+    const calls = [];
+    const fetchMock = vi.fn(async (url, init = {}) => {
+      calls.push({ url: String(url), init });
+      if (String(url).endsWith("/api/chat")) {
+        return {
+          ok: true,
+          json: async () => ({
+            reply: "تمام، بياناتك اتسجلت.",
+            state: {
+              step: "done",
+              data: { name: "Ahmed", phone: "01008920677", propertyType: "شقة" },
+              extractedData: {},
+              greetingCount: 0,
+            },
+            isComplete: true,
+            leadId: "lead-9",
+          }),
+        };
+      }
+      if (String(url).endsWith("/api/widget/lead")) {
+        return { ok: true, json: async () => ({ saved: true }) };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    const { body, api } = loadEmbed(fetchMock);
+    const widget = api.createWidget({ botId: "demo", baseUrl: "https://bot.example" });
+    await widget.send("مرحبا");
+
+    expect(calls.some((call) => call.url.endsWith("/api/widget/lead"))).toBe(false);
+    const messages = body.children[0].shadowRoot.getElementById("w-messages");
     expect(messages.children.some((message) => String(message.textContent).includes("تم حفظ بياناتك"))).toBe(true);
   });
 });
