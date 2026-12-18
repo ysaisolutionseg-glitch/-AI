@@ -177,6 +177,19 @@ export const insertAdminAudit = vi.fn(async (entry) => memory.insertAdminAudit(e
 
 export const listAdminAudit = vi.fn(async (options) => memory.listAdminAudit(options));
 
+// Catalog v1
+export const searchUnits = vi.fn(async (params) => memory.searchUnits(params));
+export const searchProjects = vi.fn(async (params) => memory.searchProjects(params));
+export const getUnitByExternalId = vi.fn(async (tenantId, externalId) => memory.getUnitByExternalId(tenantId, externalId));
+export const getUnitsByExternalIds = vi.fn(async (tenantId, externalIds) => memory.getUnitsByExternalIds(tenantId, externalIds));
+export const getProjectById = vi.fn(async (tenantId, projectId) => memory.getProjectById(tenantId, projectId));
+export const getProjectBySlug = vi.fn(async (tenantId, slug) => memory.getProjectBySlug(tenantId, slug));
+export const upsertProject = vi.fn(async (params) => memory.upsertProject(params));
+export const upsertUnit = vi.fn(async (params) => memory.upsertUnit(params));
+export const markUnitsNotInListAsReserved = vi.fn(async (tenantId, externalIds) => memory.markUnitsNotInListAsReserved(tenantId, externalIds));
+export const updateKnowledgeFileSyncInfo = vi.fn(async (tenantId, fileId, params) => memory.updateKnowledgeFileSyncInfo(tenantId, fileId, params));
+export const resolveTenantId = vi.fn(async (tenantId) => memory.resolveTenantId(tenantId));
+
 export function resetMockDb() {
   memory.resetMemoryStore();
   vi.clearAllMocks();

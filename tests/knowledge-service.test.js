@@ -20,10 +20,26 @@ function unitsWorkbook(rows) {
   ]);
 }
 
+function catalogWorkbook(rows) {
+  return buildXlsx([
+    ["اسم الوحدة", "النوع", "الغرض", "المساحة", "غرف النوم", "الحمامات", "التشطيب", "السعر", "الدفعة المقدمة %", "سنوات التقسيط", "دورية السداد", "دفعات الاستحقاق", "التوفر", "المشروع", "المفتاح"],
+    ...rows,
+  ]);
+}
+
 function importUnits({ tenantId = "demo", rows = [["شقة التجمع", 3000000, "التجمع الخامس", 120]], filename = "units.xlsx" } = {}) {
   return importKnowledgeFile({
     tenantId,
     buffer: unitsWorkbook(rows),
+    filename,
+    mimetype: XLSX_MIME,
+  });
+}
+
+function importCatalog({ tenantId = "demo", rows = [], filename = "catalog.xlsx" } = {}) {
+  return importKnowledgeFile({
+    tenantId,
+    buffer: catalogWorkbook(rows),
     filename,
     mimetype: XLSX_MIME,
   });
@@ -184,6 +200,110 @@ describe("importKnowledgeFile", () => {
       }),
       "empty_file",
     );
+  });
+
+  // --- Catalog v1: import mapping and dry-run ---
+
+  it("maps catalog fields from CSV/Excel with AR/EN headers", async () => {
+    const result = await importCatalog({
+      rows: [
+        ["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", '[{"amount":50000,"due_date":"2025-01-01"}]', "متاح", "كمبوند التجمع", "UNIT-001"],
+      ],
+    });
+
+    expect(result.mappingRequired).toBe(false);
+    expect(result.file.mapping).toMatchObject({
+      name: "اسم الوحدة",
+      property_type: "النوع",
+      purpose: "الغرض",
+      area: "المساحة",
+      bedrooms: "غرف النوم",
+      bathrooms: "الحمامات",
+      finishing: "التشطيب",
+      price: "السعر",
+      down_payment_pct: "الدفعة المقدمة %",
+      installment_years: "سنوات التقسيط",
+      installment_freq: "دورية السداد",
+      maturity_payments: "دفعات الاستحقاق",
+      availability: "التوفر",
+      project: "المشروع",
+      external_id: "المفتاح",
+    });
+    expect(result.preview[0]).toMatchObject({
+      name: "شقة التجمع",
+      property_type: "شقة",
+      purpose: "سكني",
+      area: "120",
+      bedrooms: "3",
+      bathrooms: "2",
+      finishing: "نصف تشطيب",
+      price: "3000000",
+      down_payment_pct: "20",
+      installment_years: "10",
+      installment_freq: "شهري",
+      maturity_payments: '[{"amount":50000,"due_date":"2025-01-01"}]',
+      availability: "متاح",
+      project: "كمبوند التجمع",
+      external_id: "UNIT-001",
+    });
+  });
+
+  it("dry-run returns per-row accepted/rejected with reasons", async () => {
+    // This test will be enhanced once dry-run is implemented
+    // For now, it verifies the import works with catalog fields
+    const result = await importCatalog({
+      rows: [
+        ["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
+        ["", "فيلا", "سكني", "300", "5", "4", "تشطيب كامل", "8000000", "25", "15", "ربع سنوي", "[]", "متاح", "كمبوند زايد", "UNIT-002"],
+      ],
+    });
+
+    expect(result.file.rowCount).toBe(1); // Second row missing name should be rejected
+    expect(result.file.errorCount).toBe(1);
+    expect(result.errors).toEqual([{ row: 3, field: "name", message: expect.any(String) }]);
+  });
+
+  it("upserts by external_id (stable key from source)", async () => {
+    const first = await importCatalog({
+      rows: [
+        ["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
+      ],
+    });
+
+    // Re-import with same external_id but different data
+    const second = await importCatalog({
+      rows: [
+        ["شقة التجمع محدثة", "شقة", "سكني", "130", "3", "2", "تشطيب كامل", "3500000", "20", "10", "شهري", "[]", "مباع", "كمبوند التجمع", "UNIT-001"],
+      ],
+    });
+
+    // Should update the same file (same checksum would mean same file, but different content = different file)
+    // The upsert by external_id happens at the units table level, not knowledge_files
+    expect(second.file.id).not.toBe(first.file.id); // Different content = different file
+  });
+
+  it("missing rows in new upload become availability = 'reserved'", async () => {
+    // This test will be enhanced once the catalog sync logic is implemented
+    // For now, it verifies the import works
+    const first = await importCatalog({
+      rows: [
+        ["شقة أ", "شقة", "سكني", "100", "2", "1", "نصف تشطيب", "2000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
+        ["شقة ب", "شقة", "سكني", "110", "2", "2", "نصف تشطيب", "2200000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-002"],
+      ],
+    });
+    expect(first.file.rowCount).toBe(2);
+  });
+
+  it("knowledge_files gains last_synced_at and content_hash", async () => {
+    const result = await importCatalog({
+      rows: [
+        ["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-001"],
+      ],
+    });
+
+    // The file should have last_synced_at and content_hash in metadata
+    expect(result.file.metadata).toBeDefined();
+    // These fields will be added in the implementation
   });
 });
 

@@ -185,4 +185,117 @@ describe("lib/migrate — versioned migrations", () => {
     expect(result.migrated).toBe(false);
     expect(result.reason).toMatch(/DATABASE_URL/i);
   });
+
+  // --- Version 4 (Catalog v1) tests ---
+
+  it("adds projects table with required fields and indexes", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const createProjects = normalized.find((sql) => sql.includes("CREATE TABLE IF NOT EXISTS projects"));
+    expect(createProjects).toBeTruthy();
+    expect(createProjects).toContain("id");
+    expect(createProjects).toContain("tenant_id");
+    expect(createProjects).toContain("name");
+    expect(createProjects).toContain("slug");
+    expect(createProjects).toContain("description");
+    expect(createProjects).toContain("location");
+    expect(createProjects).toContain("developer");
+    expect(createProjects).toContain("status");
+    expect(createProjects).toContain("created_at");
+    expect(createProjects).toContain("updated_at");
+    // Indexes
+    const idxTenant = normalized.find((sql) => sql.includes("idx_projects_tenant_id"));
+    expect(idxTenant).toBeTruthy();
+    const idxSlug = normalized.find((sql) => sql.includes("uq_projects_tenant_slug"));
+    expect(idxSlug).toBeTruthy();
+  });
+
+  it("adds units table with required fields and indexes", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const createUnits = normalized.find((sql) => sql.includes("CREATE TABLE IF NOT EXISTS units"));
+    expect(createUnits).toBeTruthy();
+    expect(createUnits).toContain("id");
+    expect(createUnits).toContain("tenant_id");
+    expect(createUnits).toContain("project_id");
+    expect(createUnits).toContain("external_id");
+    expect(createUnits).toContain("name");
+    expect(createUnits).toContain("property_type");
+    expect(createUnits).toContain("purpose");
+    expect(createUnits).toContain("area_m2");
+    expect(createUnits).toContain("bedrooms");
+    expect(createUnits).toContain("bathrooms");
+    expect(createUnits).toContain("finishing");
+    expect(createUnits).toContain("price");
+    expect(createUnits).toContain("down_payment_pct");
+    expect(createUnits).toContain("installment_years");
+    expect(createUnits).toContain("installment_freq");
+    expect(createUnits).toContain("maturity_payments");
+    expect(createUnits).toContain("availability");
+    expect(createUnits).toContain("description");
+    expect(createUnits).toContain("created_at");
+    expect(createUnits).toContain("updated_at");
+    // Indexes
+    const idxTenant = normalized.find((sql) => sql.includes("idx_units_tenant_id"));
+    expect(idxTenant).toBeTruthy();
+    const idxProject = normalized.find((sql) => sql.includes("idx_units_project_id"));
+    expect(idxProject).toBeTruthy();
+    const idxAvailability = normalized.find((sql) => sql.includes("idx_units_availability"));
+    expect(idxAvailability).toBeTruthy();
+    const idxPrice = normalized.find((sql) => sql.includes("idx_units_price"));
+    expect(idxPrice).toBeTruthy();
+    const idxTypePurpose = normalized.find((sql) => sql.includes("idx_units_type_purpose"));
+    expect(idxTypePurpose).toBeTruthy();
+    const idxExternalId = normalized.find((sql) => sql.includes("uq_units_tenant_external_id"));
+    expect(idxExternalId).toBeTruthy();
+    // GIN index for Arabic text search (uses to_tsvector)
+    const ginIndex = normalized.find((sql) => sql.includes("to_tsvector") && sql.includes("units") && sql.includes("GIN"));
+    expect(ginIndex).toBeTruthy();
+  });
+
+  it("adds bot_paused columns to channel_sessions", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const alterSession = normalized.filter((sql) => sql.includes("ALTER TABLE channel_sessions ADD COLUMN"));
+    const botPaused = alterSession.find((sql) => sql.includes("bot_paused"));
+    const pausedBy = alterSession.find((sql) => sql.includes("paused_by"));
+    const pausedAt = alterSession.find((sql) => sql.includes("paused_at"));
+    expect(botPaused).toBeTruthy();
+    expect(botPaused).toContain("DEFAULT false");
+    expect(pausedBy).toBeTruthy();
+    expect(pausedAt).toBeTruthy();
+  });
+
+  it("adds unique partial index uq_conversations_inbound on conversations", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const indexStmt = normalized.find((sql) => sql.includes("uq_conversations_inbound"));
+    expect(indexStmt).toBeTruthy();
+    expect(indexStmt).toContain("CREATE UNIQUE INDEX IF NOT EXISTS");
+    expect(indexStmt).toContain("ON conversations (tenant_id, channel, external_message_id)");
+    expect(indexStmt).toContain("WHERE external_message_id IS NOT NULL");
+  });
+
+  it("increments SCHEMA_VERSION to 4", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3] });
+    const migrate = await loadMigrate(fake);
+
+    expect(migrate.SCHEMA_VERSION).toBe(4);
+  });
 });

@@ -197,6 +197,78 @@ describe("autoMapColumns", () => {
     const result = autoMapColumns(["Location", "Unit"]);
     expect(result.columns).toEqual(["Location", "Unit"]);
   });
+
+  // --- Catalog v1: new field mappings ---
+
+  it("maps property_type aliases (AR/EN)", () => {
+    const result = autoMapColumns(["النوع", "type", "property type"]);
+    expect(result.mapping.property_type).toBeDefined();
+  });
+
+  it("maps purpose aliases (AR/EN)", () => {
+    const result = autoMapColumns(["الغرض", "purpose", "usage"]);
+    expect(result.mapping.purpose).toBeDefined();
+  });
+
+  it("maps area_m2 aliases (AR/EN)", () => {
+    const result = autoMapColumns(["المساحة", "area", "المساحة م2", "Area (sqm)"]);
+    expect(result.mapping.area).toBeDefined();
+  });
+
+  it("maps bedrooms aliases (AR/EN)", () => {
+    const result = autoMapColumns(["غرف النوم", "bedrooms", "غرف", "Beds"]);
+    expect(result.mapping.bedrooms).toBeDefined();
+  });
+
+  it("maps bathrooms aliases (AR/EN)", () => {
+    const result = autoMapColumns(["الحمامات", "bathrooms", "Baths"]);
+    expect(result.mapping.bathrooms).toBeDefined();
+  });
+
+  it("maps finishing aliases (AR/EN)", () => {
+    const result = autoMapColumns(["التشطيب", "finishing"]);
+    expect(result.mapping.finishing).toBeDefined();
+  });
+
+  it("maps price aliases (AR/EN)", () => {
+    const result = autoMapColumns(["السعر", "price", "السعر بالجنيه", "Price (EGP)"]);
+    expect(result.mapping.price).toBeDefined();
+  });
+
+  it("maps down_payment_pct aliases (AR/EN)", () => {
+    const result = autoMapColumns(["الدفعة المقدمة %", "down payment %", "Down Payment %"]);
+    expect(result.mapping.down_payment_pct).toBeDefined();
+  });
+
+  it("maps installment_years aliases (AR/EN)", () => {
+    const result = autoMapColumns(["سنوات التقسيط", "installment years", "Installment Years"]);
+    expect(result.mapping.installment_years).toBeDefined();
+  });
+
+  it("maps installment_freq aliases (AR/EN)", () => {
+    const result = autoMapColumns(["دورية السداد", "installment frequency", "Installment Frequency"]);
+    expect(result.mapping.installment_freq).toBeDefined();
+  });
+
+  it("maps maturity_payments aliases (AR/EN)", () => {
+    const result = autoMapColumns(["دفعات الاستحقاق", "maturity payments", "Maturity Payments"]);
+    expect(result.mapping.maturity_payments).toBeDefined();
+  });
+
+  it("maps availability aliases (AR/EN)", () => {
+    const result = autoMapColumns(["التوفر", "availability", "الحالة", "Status"]);
+    expect(result.mapping.availability).toBeDefined();
+  });
+
+  it("maps project aliases (AR/EN)", () => {
+    const result = autoMapColumns(["المشروع", "project", "compound", "Project Name"]);
+    expect(result.mapping.project).toBeDefined();
+  });
+
+  it("maps external_id aliases (AR/EN)", () => {
+    const result = autoMapColumns(["المفتاح", "external_id", "id", "External ID"]);
+    expect(result.mapping.external_id).toBeDefined();
+  });
 });
 
 describe("buildKnowledgeRows", () => {
@@ -252,6 +324,50 @@ describe("buildKnowledgeRows", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0].rowIndex).toBe(3);
     expect(result.errors).toEqual([]);
+  });
+
+  // --- Catalog v1: new field handling ---
+
+  it("includes catalog fields in data when mapped", () => {
+    const catHeaders = ["اسم الوحدة", "النوع", "الغرض", "المساحة", "غرف النوم", "الحمامات", "التشطيب", "السعر", "الدفعة المقدمة %", "سنوات التقسيط", "دورية السداد", "دفعات الاستحقاق", "التوفر", "المشروع", "المفتاح"];
+    const catMapping = {
+      name: "اسم الوحدة",
+      property_type: "النوع",
+      purpose: "الغرض",
+      area: "المساحة",
+      bedrooms: "غرف النوم",
+      bathrooms: "الحمامات",
+      finishing: "التشطيب",
+      price: "السعر",
+      down_payment_pct: "الدفعة المقدمة %",
+      installment_years: "سنوات التقسيط",
+      installment_freq: "دورية السداد",
+      maturity_payments: "دفعات الاستحقاق",
+      availability: "التوفر",
+      project: "المشروع",
+      external_id: "المفتاح",
+    };
+    const result = buildKnowledgeRows({
+      headers: catHeaders,
+      rows: [["شقة التجمع", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", '[{"amount":50000,"due_date":"2025-01-01"}]', "متاح", "كمبوند التجمع", "UNIT-001"]],
+      mapping: catMapping,
+    });
+    expect(result.rows).toHaveLength(1);
+    const data = result.rows[0].data;
+    expect(data.property_type).toBe("شقة");
+    expect(data.purpose).toBe("سكني");
+    expect(data.area).toBe("120");
+    expect(data.bedrooms).toBe("3");
+    expect(data.bathrooms).toBe("2");
+    expect(data.finishing).toBe("نصف تشطيب");
+    expect(data.price).toBe("3000000");
+    expect(data.down_payment_pct).toBe("20");
+    expect(data.installment_years).toBe("10");
+    expect(data.installment_freq).toBe("شهري");
+    expect(data.maturity_payments).toBe('[{"amount":50000,"due_date":"2025-01-01"}]');
+    expect(data.availability).toBe("متاح");
+    expect(data.project).toBe("كمبوند التجمع");
+    expect(data.external_id).toBe("UNIT-001");
   });
 });
 

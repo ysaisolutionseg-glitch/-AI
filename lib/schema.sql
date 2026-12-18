@@ -310,3 +310,66 @@ WHERE config->>'primaryColor' = '#1a2332'
 CREATE UNIQUE INDEX IF NOT EXISTS uq_leads_tenant_idempotency_key
   ON leads (tenant_id, (attributes->>'idempotency_key'))
   WHERE attributes ? 'idempotency_key';
+
+-- Catalog v1: projects table
+CREATE TABLE IF NOT EXISTS projects (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  slug          TEXT NOT NULL,
+  description   TEXT,
+  location      TEXT,
+  developer     TEXT,
+  status        TEXT NOT NULL DEFAULT 'active',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, slug)
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_tenant_id ON projects (tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_projects_tenant_slug ON projects (tenant_id, slug);
+
+-- Catalog v1: units table
+CREATE TABLE IF NOT EXISTS units (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id           TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id          UUID REFERENCES projects(id) ON DELETE SET NULL,
+  external_id         TEXT NOT NULL,
+  name                TEXT NOT NULL,
+  property_type       TEXT,
+  purpose             TEXT,
+  area_m2             NUMERIC,
+  bedrooms            INTEGER,
+  bathrooms           INTEGER,
+  finishing           TEXT,
+  price               NUMERIC,
+  down_payment_pct    NUMERIC,
+  installment_years   INTEGER,
+  installment_freq    TEXT,
+  maturity_payments   JSONB NOT NULL DEFAULT '[]'::jsonb,
+  availability        TEXT NOT NULL DEFAULT 'available',
+  description         TEXT,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, external_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_units_tenant_id ON units (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_units_project_id ON units (project_id);
+CREATE INDEX IF NOT EXISTS idx_units_availability ON units (availability);
+CREATE INDEX IF NOT EXISTS idx_units_price ON units (price);
+CREATE INDEX IF NOT EXISTS idx_units_type_purpose ON units (property_type, purpose);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_units_tenant_external_id ON units (tenant_id, external_id);
+CREATE INDEX IF NOT EXISTS idx_units_search_text ON units USING GIN (to_tsvector('arabic', coalesce(name, '') || ' ' || coalesce(description, '')));
+
+-- Catalog v1: bot_paused columns on channel_sessions
+ALTER TABLE channel_sessions ADD COLUMN IF NOT EXISTS bot_paused BOOLEAN DEFAULT false;
+ALTER TABLE channel_sessions ADD COLUMN IF NOT EXISTS paused_by TEXT;
+ALTER TABLE channel_sessions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
+
+-- Catalog v1: unique partial index on conversations for inbound dedupe
+CREATE UNIQUE INDEX IF NOT EXISTS uq_conversations_inbound ON conversations (tenant_id, channel, external_message_id) WHERE external_message_id IS NOT NULL;
+
+-- Knowledge files: add last_synced_at and content_hash
+ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS last_synced_at TIMESTAMPTZ;
+ALTER TABLE knowledge_files ADD COLUMN IF NOT EXISTS content_hash TEXT;
