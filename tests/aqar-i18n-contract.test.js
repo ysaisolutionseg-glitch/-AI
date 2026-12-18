@@ -71,11 +71,14 @@ describe("YS Aqar bilingual contract", () => {
     }
   });
 
-  it("uses every Aqar dictionary key on the page", () => {
+  it("uses every page-owned Aqar dictionary key on the page", () => {
     const dictionaryKeys = Object.keys(translations.ar).filter((key) => key.startsWith("aqar."));
     const scriptKeys = loadPageScriptKeys();
     expect(dictionaryKeys.length).toBeGreaterThan(50);
     for (const key of dictionaryKeys) {
+      // Server-side bot replies share the bilingual dictionary but are not
+      // content in this static product preview.
+      if (key.startsWith("aqar.intent.")) continue;
       // A key owned by the page script is still used — it just cannot be bound
       // in the markup, because the shared i18n script owns that node's text.
       if (scriptKeys.has(key)) continue;

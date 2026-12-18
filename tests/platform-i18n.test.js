@@ -194,6 +194,23 @@ describe("Per-page metadata and the Aqar dictionary", () => {
     expect(enKeys.sort()).toEqual(arKeys.sort());
   });
 
+  it("defines every server-side intent reply in both languages", () => {
+    const { translations } = loadModule();
+    const keys = [
+      "aqar.intent.greetingAck",
+      "aqar.intent.correctionEdit",
+      "aqar.intent.offTopic",
+      "aqar.intent.handoffOffer",
+      "aqar.intent.repeatParaphrase",
+      "aqar.intent.skipOption",
+      "aqar.intent.handoffEscalation",
+    ];
+    for (const key of keys) {
+      expect(translations.ar[key], key).toBeTruthy();
+      expect(translations.en[key], key).toBeTruthy();
+    }
+  });
+
   it("states only the import formats and detection the code supports", () => {
     const { translations } = loadModule();
 

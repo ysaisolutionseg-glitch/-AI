@@ -31,4 +31,64 @@ describe("lib/budget — Arabic budget parsing", () => {
     const result = parseBudget("مش عايز أعدي 5");
     expect(result.ready).toBe(false);
   });
+
+  it.each([
+    ["مليونين", 2_000_000],
+    ["اتنين مليون", 2_000_000],
+    ["مليونين ونص", 2_500_000],
+    ["اتنين مليون ونص", 2_500_000],
+    ["نص مليون", 500_000],
+    ["نصف مليون", 500_000],
+    ["تلاتة مليون", 3_000_000],
+  ])("parses the Egyptian amount %s", (input, amount) => {
+    const result = parseBudget(input);
+    expect(result).toMatchObject({ ready: true, amount, min: amount, max: amount, currency: "EGP" });
+  });
+
+  it.each([
+    ["اربعه مليون", 4_000_000],
+    ["خمسة مليون", 5_000_000],
+    ["ستة مليون", 6_000_000],
+    ["سبعة مليون", 7_000_000],
+    ["تمانية مليون", 8_000_000],
+    ["تسعة مليون", 9_000_000],
+    ["عشرة مليون", 10_000_000],
+  ])("parses the word number in %s", (input, amount) => {
+    expect(parseBudget(input).amount).toBe(amount);
+  });
+
+  it.each([
+    ["2.5M", 2_500_000],
+    ["2.5m", 2_500_000],
+    ["500k", 500_000],
+    ["500K", 500_000],
+  ])("parses the Latin unit suffix in %s", (input, amount) => {
+    expect(parseBudget(input)).toMatchObject({ ready: true, amount, currency: "EGP" });
+  });
+
+  it("parses a range made entirely of Egyptian words", () => {
+    const result = parseBudget("من مليونين لتلاتة");
+    expect(result).toMatchObject({
+      ready: true,
+      min: 2_000_000,
+      max: 3_000_000,
+      amount: 2_500_000,
+      currency: "EGP",
+    });
+  });
+
+  it("parses word numbers on both sides of a range", () => {
+    const result = parseBudget("من اتنين لـ تلاتة مليون");
+    expect(result.min).toBe(2_000_000);
+    expect(result.max).toBe(3_000_000);
+  });
+
+  it("rejects a bare decimal below the floor without a unit", () => {
+    const result = parseBudget("2.5");
+    expect(result).toEqual({ ready: false, amount: null, min: null, max: null, currency: "EGP" });
+  });
+
+  it("keeps a bare amount above the floor ready", () => {
+    expect(parseBudget("50000")).toMatchObject({ ready: true, amount: 50_000 });
+  });
 });
