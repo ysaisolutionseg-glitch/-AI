@@ -79,7 +79,11 @@ describe("YS Aqar bilingual contract", () => {
     // the script runs. That fallback must never drift from the dictionary.
     const pattern = /<(\w+)([^>]*data-i18n="([^"]+)"[^>]*)>([\s\S]*?)<\/\1>/g;
     const elements = [...pageHtml.matchAll(pattern)];
-    expect(elements.length).toBeGreaterThan(50);
+    const bindings = [...pageHtml.matchAll(/data-i18n="([^"]+)"/g)].map((match) => match[1]);
+    expect(bindings.length).toBeGreaterThan(50);
+    // Every discovered binding must be covered, so a markup shape the extractor
+    // cannot read fails the test instead of silently skipping the element.
+    expect(elements.length).toBe(bindings.length);
     for (const element of elements) {
       const key = element[3];
       const fallback = element[4].replace(/<[^>]+>/g, "").trim();
