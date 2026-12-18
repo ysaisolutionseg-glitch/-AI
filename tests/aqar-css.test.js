@@ -80,8 +80,24 @@ describe("YS Aqar page CSS", () => {
 
   it("defines the product accent tokens", async () => {
     const body = await readFile("/css/brand-tokens.css");
-    expect(body).toContain("--ys-aqar-accent: #14f8e8");
-    expect(body).toContain("--ys-aqar-accent-strong: #08e4d8");
+    expect(body).toContain("--ys-aqar-accent: #ffb020");
+    expect(body).toContain("--ys-aqar-accent-strong: #f07d19");
+  });
+
+  it("keeps every accent reference on the shared token", async () => {
+    const css = await readFile("/css/aqar.css");
+    expect(css).not.toMatch(/20,\s*248,\s*232/i);
+    expect(css).not.toMatch(/rgba\(\s*255,\s*176,\s*32/i);
+    expect(css).toMatch(/color-mix\(in srgb,\s*var\(--ys-aqar-accent\)/);
+  });
+
+  it("gives the product accent enough contrast on the dark surface", async () => {
+    const tokens = await brandTokens();
+    const accent = resolveColor("var(--ys-aqar-accent)", tokens);
+    const surface = resolveColor("var(--ys-midnight)", tokens);
+    expect(accent).toBeTruthy();
+    expect(surface).toBeTruthy();
+    expect(contrastRatio(accent, surface)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("mirrors the hero background in RTL so the tower stays opposite the copy", async () => {

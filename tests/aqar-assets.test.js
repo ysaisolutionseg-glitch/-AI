@@ -25,8 +25,8 @@ describe("YS Aqar brand assets", () => {
     expect(body).toMatch(/<title(?:\s|>)/);
     expect(body).toContain('viewBox="-8 -4 489 330"');
     expect(body).toContain("linearGradient");
-    expect(body).toContain('stop-color="#14F8E8"');
-    expect(body).toContain('stop-color="#08E4D8"');
+    expect(body).toContain('stop-color="#FFC24A"');
+    expect(body).toContain('stop-color="#F97316"');
   });
 
   it("serves a square favicon in the mark colour", async () => {
@@ -37,7 +37,7 @@ describe("YS Aqar brand assets", () => {
     expect(body.startsWith("<svg")).toBe(true);
     expect(body).toMatch(/<title(?:\s|>)/);
     expect(body).toContain('viewBox="0 0 32 32"');
-    expect(body.toUpperCase()).toContain("#14F8E8");
+    expect(body.toUpperCase()).toContain("#FFB020");
   });
 
   it("serves the hero background with a WebP alternative", async () => {
