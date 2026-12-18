@@ -207,7 +207,7 @@ The preview adopts the live widget's **visual language** — the same header (ho
 ```
 
 - The **illustrative-preview disclosure stays visible** in the header. The 2026-12-17 spec requires it and the existing `aqar.preview.label` key is kept; the preview may never present itself as a live conversation.
-- The toggle is a real button: `aria-expanded`, `aria-controls`, 44×44 px, visible focus ring, and an accessible label that changes between "open" and "close".
+- The toggle is a real button: `aria-expanded`, `aria-controls`, 44×44 px, visible focus ring, and an accessible label that changes between "open" and "close". The label lives in `aria-label` and is owned by `public/aqar/aqar-preview.js` (the shared i18n script owns `textContent` on `[data-i18n]` nodes and would overwrite a text label on every language switch, so the button uses the attribute instead).
 - Collapsed state: `hidden` on the body, so it leaves the accessibility tree. The card shrinks to header plus a one-line teaser.
 
 ### 9.2 The corrected dialogue
@@ -223,7 +223,7 @@ The preview is therefore an **illustrative excerpt of a qualification in progres
 | Turn | Copy |
 |---|---|
 | Client | عايز شقة في الشيخ زايد بميزانية معقولة — إيه المتاح؟ |
-| Assistant | تمام! 🎯 إيه الغرض من الشراء؟ سكني / استثماري / تجاري / إيجار |
+| Assistant | تمام! إيه الغرض من الشراء؟ سكني / استثماري / تجاري / إيجار |
 | Client | سكني. |
 | Assistant | ماشي. هدوّر في كتالوج مشروعك على الشقق المتاحة في الشيخ زايد، والسعر والتشطيب من الكتالوج نفسه. |
 | Source pill | مصدر: كتالوج مشروعك |
@@ -244,6 +244,7 @@ Constraints this copy must keep:
 
 - The client line still names **Sheikh Zayed** and states a **budget** (qualitative, no amount) — required by the 2026-12-17 spec and asserted by `tests/aqar-page.test.js` and `tests/aqar-i18n-contract.test.js`.
 - **No digits, no prices, no unit counts, no customer names** anywhere in the preview — the existing no-fabrication guard covers every `aqar.preview.*` value in both languages and is extended to the new lines. (This also rules out the template's budget wording "بالجنيه المصري", which is why the preview does not quote that question.)
+- **No emoji.** The page's own guard (`tests/aqar-page.test.js`, "no emoji in HTML") forbids them, so the template's "تمام! 🎯 إيه الغرض…" is quoted without its emoji.
 - The final assistant line is written in the **future tense** ("I will look through…"). It states where the answer comes from; it does not claim units were found.
 
 ### 9.3 Size and default state
@@ -302,6 +303,7 @@ Behaviour, the API call, the Egyptian-Arabic replies and the mobile behaviour of
 - The markup has the avatar, the identity block, the visible illustrative-preview label, the toggle with `aria-expanded` / `aria-controls`, and a body with the referenced id.
 - The client line names Sheikh Zayed and a budget, with no digits; the assistant line asks the purpose question in both languages; the second assistant line states the catalogue as the source in the future tense.
 - Every `aqar.preview.*` value exists in both dictionaries and matches the static fallback (existing parity guard, extended to the new keys).
+- The toggle's two label keys (`aqar.preview.collapse`, `aqar.preview.expand`) are owned by `public/aqar/aqar-preview.js`, not by the markup. The "every Aqar dictionary key is used by the page" guard is extended to accept keys referenced by the page's own script files — a script-owned key is still a used key, and the guard still catches genuinely dead ones.
 - The no-fabrication guard is extended to the new preview keys in both languages.
 - The toggle script toggles `aria-expanded` and the `hidden` attribute, and the mobile default is collapsed while the desktop default is open.
 
