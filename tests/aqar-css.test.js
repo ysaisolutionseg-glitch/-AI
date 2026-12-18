@@ -89,7 +89,7 @@ describe("YS Aqar page CSS", () => {
     expect(body).toMatch(/\[dir="rtl"\][\s\S]{0,120}scaleX\(-1\)/);
   });
 
-  it("keeps the hero responsive and free of horizontal overflow", async () => {
+  it("keeps the hero responsive with overflow containment", async () => {
     const body = await readFile("/css/aqar.css");
     expect(body).toMatch(/@media\s*\(min-width:/);
     expect(body).toMatch(/overflow-x:\s*hidden/);
@@ -162,6 +162,8 @@ describe("YS Aqar page CSS", () => {
       ".btn-primary",
       ".btn-secondary",
       ".footer-links a",
+      ".footer-parent",
+      ".email-fallback a",
       ".brand-parent",
       ".faq summary",
     ];

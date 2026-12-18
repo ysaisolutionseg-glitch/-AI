@@ -237,7 +237,7 @@ No other open items. The copy in this document is proposed by the builder and ne
 - Stat cards replaced by the conversation preview card, and the rule that the preview carries no commercial figures — argued from the "no invented numbers" principle already on the page.
 - The conversation preview is a static transcript, not a screenshot and not an embedded iframe.
 - **The live demo stays in Egyptian Arabic in both languages.** The widget has no language setting, and Egyptian Arabic is the product's differentiator; the page chrome is bilingual and the demo section states plainly that the assistant talks to buyers in Egyptian Arabic.
-- **The "platform behind the assistant" section lists capabilities verified in the code**, chosen by the owner over a roadmap section. Catalogue import is stated as three formats — Excel, CSV, and PDF — with automatic Arabic and English column detection, because that is what the product actually accepts.
+- **The "platform behind the assistant" section lists capabilities verified in the code**, chosen by the owner over a roadmap section. Catalogue import is stated as three formats — Excel, CSV, and PDF — because that is what the product actually accepts. Automatic Arabic and English column detection applies to Excel and CSV; PDF catalogues are imported as extracted text, so the copy does not claim column mapping for PDF.
 - HTML-built wordmark rather than a new image asset.
 - Background mirrored in RTL; mobile reuses the same image with focal positioning rather than a second asset.
 - Shared i18n script extended rather than a second i18n system.

@@ -958,6 +958,9 @@ a { color: inherit; }
 }
 
 .email-fallback a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--ys-aqar-accent);
   font-weight: 700;
   text-decoration: none;
@@ -1074,6 +1077,11 @@ a { color: inherit; }
 }
 
 .footer-links a:hover { color: var(--ys-aqar-accent); }
+
+.footer-parent {
+  gap: 8px;
+  min-height: 44px;
+}
 
 .footer-parent-logo {
   width: 28px;

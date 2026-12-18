@@ -74,6 +74,19 @@ describe("YS Aqar bilingual contract", () => {
     expect(translations.en["aqar.preview.client"]).toMatch(/budget/i);
   });
 
+  it("keeps every static fallback identical to the Arabic dictionary", () => {
+    // The markup ships the Arabic copy so the page still reads correctly before
+    // the script runs. That fallback must never drift from the dictionary.
+    const pattern = /<(\w+)([^>]*data-i18n="([^"]+)"[^>]*)>([\s\S]*?)<\/\1>/g;
+    const elements = [...pageHtml.matchAll(pattern)];
+    expect(elements.length).toBeGreaterThan(50);
+    for (const element of elements) {
+      const key = element[3];
+      const fallback = element[4].replace(/<[^>]+>/g, "").trim();
+      expect(fallback, `static fallback for ${key}`).toBe(translations.ar[key].trim());
+    }
+  });
+
   it("keeps the preview free of prices, counts, and customer names in both languages", () => {
     const previewKeys = [
       "aqar.preview.label",
