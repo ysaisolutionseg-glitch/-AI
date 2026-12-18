@@ -11,9 +11,15 @@ vi.mock("../lib/webhook.js", async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, sendLeadWebhook: vi.fn(async () => ({ success: true, skipped: true })) };
 });
+// Keep the real module (the server uses getPing/logSlowRequest); silence the
+// logger so the deliberate linking-failure test does not pollute the output.
+vi.mock("../lib/monitoring.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, logError: vi.fn() };
+});
 
 import { app } from "../src/server.js";
-import { getChannelSession, getConversations, getLeads } from "../lib/db-service.js";
+import { getChannelSession, getConversations, getLeads, linkConversationsToLead } from "../lib/db-service.js";
 import { memoryStoreState } from "../lib/memory-store.js";
 import { createTenant, resetMockDb } from "./helpers/mock-db.js";
 import { importKnowledgeFile } from "../lib/knowledge/service.js";
@@ -226,6 +232,27 @@ describe("POST /api/chat — server-side web persistence", () => {
         tenant: expect.objectContaining({ tenantId: tenant.id }),
       }),
     );
+  });
+
+  it("keeps the created lead and runs side effects when transcript linking fails", async () => {
+    // A transient linking error must not turn a saved lead into a null
+    // result: that would skip the side effects, lose session.leadId and let
+    // the widget submit a duplicate lead.
+    linkConversationsToLead.mockRejectedValueOnce(new Error("transient db error"));
+
+    const { response, json } = await postChat({ message: "صح", clientId: "demo", state: summaryState });
+    expect(response.status).toBe(200);
+    expect(json.isComplete).toBe(true);
+    expect(json.leadId).toBeTruthy();
+
+    const { leads } = await getLeads({ tenantId: "demo" });
+    expect(leads).toHaveLength(1);
+
+    expect(runLeadHandoff).toHaveBeenCalledTimes(1);
+    expect(scheduleLeadFollowups).toHaveBeenCalledTimes(1);
+
+    const session = await getChannelSession("demo", "web", "demo");
+    expect(session.leadId).toBe(json.leadId);
   });
 
   it("does not save a second lead when the completed session continues", async () => {

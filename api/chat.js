@@ -349,12 +349,20 @@ async function createCompletedWebLead({ tenantId, externalUserId, extracted, fin
     });
     const lead = saved?.lead || null;
     if (lead?.id) {
-      await linkConversationsToLead({
-        tenantId,
-        channel: WEB_CHANNEL,
-        externalUserId,
-        leadId: lead.id,
-      });
+      // Linking is best-effort and must not share the saveLead failure path:
+      // a transient linking error must not turn an already-saved lead into a
+      // null result, which would skip the side effects, lose session.leadId
+      // and let the widget submit a duplicate lead.
+      try {
+        await linkConversationsToLead({
+          tenantId,
+          channel: WEB_CHANNEL,
+          externalUserId,
+          leadId: lead.id,
+        });
+      } catch (error) {
+        logError(error);
+      }
     }
     return lead;
   } catch (error) {
