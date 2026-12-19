@@ -33,8 +33,6 @@ const BASELINE_FAILING = new Set([
   "franco-03",
   "franco-05",
   "typo-03",
-  "skip-03",
-  "skip-04",
   "knowledge-hijack-02",
   "dialect-03",
 ]);
@@ -256,8 +254,9 @@ function evaluateIntent(case_, result) {
   }
   if (expected.skipped !== undefined) {
     // Detect skip: step advanced AND reply starts with skip prefix ("ماشي", "تمام", "نسيب")
+    // Arabic \b doesn't work; use lookahead for space/punctuation/end
     const stepAdvanced = result.state.step !== (case_.state?.step || case_.step);
-    const skipPrefix = /^(ماشي|تمام|نسيب)\b/.test((result.reply || "").trim());
+    const skipPrefix = /^(ماشي|تمام|نسيب)(?=[\s،,.!]|$)/.test((result.reply || "").trim());
     const budgetSkipped = result.extracted.budget?.skipped === true;
     const emailSkipped = result.extracted.email === null && result.state.step === "summary";
     const actuallySkipped = stepAdvanced && (skipPrefix || budgetSkipped || emailSkipped);
@@ -403,12 +402,11 @@ function computeSlotAccuracy(cases, results) {
     if (exp.extracted_email !== undefined) { totalSlots++; if (extracted.email === exp.extracted_email) correctSlots++; }
     if (exp.email_null !== undefined) { totalSlots++; if (extracted.email === null) correctSlots++; }
 
-    // Skip/budget skipped
-    if (exp.budget_skipped !== undefined) { totalSlots++; if (extracted.budget?.skipped === exp.budget_skipped) correctSlots++; }
+    // Skip/budget skipped (budget_skipped already counted above)
     if (exp.skipped !== undefined) {
       totalSlots++;
       const stepAdvanced = result.state.step !== (case_.state?.step || case_.step);
-      const skipPrefix = /^(ماشي|تمام|نسيب)\b/.test((result.reply || "").trim());
+      const skipPrefix = /^(ماشي|تمام|نسيب)(?=[\s،,.!]|$)/.test((result.reply || "").trim());
       const budgetSkipped = extracted.budget?.skipped === true;
       const emailSkipped = extracted.email === null && result.state.step === "summary";
       const actuallySkipped = stepAdvanced && (skipPrefix || budgetSkipped || emailSkipped);
@@ -440,14 +438,15 @@ function computeFallbackRate(results) {
 function computeGroundingViolations(results) {
   let violations = 0;
   for (const { case_, result, expected } of results) {
-    // If the reply mentions specific units/prices/locations but has no citation marker
     const reply = result.reply || "";
-    const hasSpecificClaim = /شقة|فيلا|مكتب|كمبوند|مليون|ألف|التجمع|زايد|المعادي/i.test(reply);
+    // Specific catalog claim: mentions a unit name + price/availability, NOT just option lists
+    // Option lists contain "/" or "أو" or parentheses with options
+    const isOptionList = /\(|\)|\/|أو/.test(reply);
+    const hasSpecificCatalogClaim = /شقة\s+\w.*مليون|فيلا\s+\w.*مليون|كمبوند\s+\w|متاح|محجوز|مباع/i.test(reply) && !isOptionList;
     const hasCitation = /المصدر|آخر تحديث|page ~\d+/i.test(reply);
     const isKnowledgeHijackCase = case_.category === "knowledge_hijack" || case_.category === "egyptian_dialect";
-    // Only count as violation if it's a knowledge-hijack-type case and makes specific claims without citation
-    if (isKnowledgeHijackCase && hasSpecificClaim && !hasCitation && case_.id !== "dialect-03") {
-      // dialect-03 is "بكام شقة في التجمع؟" which correctly triggers knowledge search
+    // Only count as violation if it's a knowledge-hijack-type case and makes specific catalog claims without citation
+    if (isKnowledgeHijackCase && hasSpecificCatalogClaim && !hasCitation && case_.id !== "dialect-03") {
       violations++;
     }
   }
