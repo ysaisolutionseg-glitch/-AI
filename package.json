@@ -12,7 +12,8 @@
     "start": "node src/server.js",
     "build": "echo 'No build step required'",
     "migrate": "node scripts/migrate.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval": "node scripts/eval.js"
   },
   "dependencies": {
     "@upstash/redis": "^1.41.1",

@@ -26,11 +26,11 @@ dashboard manages the pipeline.
 - Excel/CSV knowledge base per tenant: automatic Arabic/English column mapping, idempotent re-import, per-row errors, preview/delete/reindex APIs and an admin section.
 - Grounded answers: the bot answers catalogue questions from stored rows with the source file and last-update date, and never invents a unit.
 - Lead webhook notifications (retry, backoff, HMAC signature, error log).
-- Landing page template (RTL Arabic, hero, property highlights, embedded widget, contact form fallback).
+- Landing page template (RTL Arabic, hero, embedded widget, contact form that builds a WhatsApp URL client-side — no backend handler).
 - Analytics (source breakdown, daily counts, funnel, top locations) plus Phase 3 analytics APIs and an admin analytics panel.
 - Lead lifecycle statuses (`new → contacted → qualified → won/lost`) with guarded transitions.
 - Handoff delivery by SMTP email or signed HTTPS webhook with SSRF protection and idempotency.
-- Follow-up automation with per-tenant sequences, timezone-aware quiet hours, stop-on-reply, and a protected cron processor.
+- Follow-up automation with per-tenant sequences, timezone-aware quiet hours, stop-on-reply, and a protected cron processor. **Disabled by default**; email collected only when the optional email step (realestate template) is answered; WhatsApp template path with email fallback.
 - CSV export with UTF-8 BOM and lifecycle/handoff columns.
 - Monitoring (health, ping, error log, slow request log, daily summary).
 - Backup (ZIP snapshot of PostgreSQL, restore; local JSON files when no database).
@@ -154,15 +154,17 @@ database connected, rate limiting active, HTTPS enforced.
 
 ## 8. Database Setup (Neon PostgreSQL)
 
-The app auto-migrates on startup: `lib/migrate.js` runs `CREATE TABLE IF NOT EXISTS` for `tenants`,
-`leads`, and `conversations`, creates indexes, and seeds the `demo` / `ys-demo` tenant. When
-`DATABASE_URL` is not set it logs a warning and uses the in-memory fallback store (development only).
+Migrations are a **deploy step**, not auto-run at boot. Run `npm run migrate` (which executes
+`scripts/migrate.js`) during deployment to apply `CREATE TABLE IF NOT EXISTS` statements for
+`tenants`, `leads`, `conversations`, `projects`, `units`, `channel_sessions`, `channel_configs`,
+`knowledge_files`, `knowledge_rows`, `followup_jobs`, and seeds the `demo` / `ys-demo` tenant.
+The runtime verifies the migration version on startup but does not mutate the schema.
 
 1. Create a Neon project and copy the **pooled** connection string.
 2. Keep `sslmode=verify-full` in the URL (not `require`) so the certificate is verified.
 3. Put it in `.env` as `DATABASE_URL` (never commit `.env`).
 4. On Vercel, add `DATABASE_URL`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` for Production and Preview.
-5. Start the app once to apply the migration; `GET /health` reports `database: "connected"`.
+5. Run `npm run migrate` during deployment; `GET /health` reports `database: "connected"` and the applied migration version.
 
 You can also apply the schema manually: `psql "$DATABASE_URL" -f lib/schema.sql`.
 
@@ -190,7 +192,9 @@ the admin dashboard exposes a template selector and an allowed-origins manager.
 `POST /api/widget/lead` fires webhook `{ event: 'lead.created', lead, tenant }` to tenant webhook URL
 with HMAC-SHA256 signature, 3 retries with exponential backoff, 5s timeout. Webhook targets must be
 public `https://` URLs: loopback, private ranges (`10.*`, `127.*`, `192.168.*`, `172.16–31.*`,
-`169.254.*`) and non-https schemes are rejected. Failures are logged to `data/webhook-errors.json`.
+`169.254.*`) and non-https schemes are rejected. Failures are logged to `data/webhook-errors.json`
+— **this file is ephemeral on Vercel** (serverless filesystem resets on each deploy/cold start);
+configure a persistent log drain for production observability.
 
 ## 12. Security
 
@@ -269,15 +273,37 @@ The qualification flow now runs unchanged on multiple channels. Each
 Endpoints:
 
 ```
-GET    /api/channels                       # registered channels + capabilities
-GET    /api/tenants/:id/channels           # configured channels + stats (admin)
-POST   /api/tenants/:id/channels           # add a channel (admin)
-PATCH  /api/tenants/:id/channels/:channel  # update config/enabled (admin)
-DELETE /api/tenants/:id/channels/:channel  # remove (admin)
-POST   /api/channels/:channel/test         # test send (admin)
-POST   /api/telegram/webhook[/:tenantId]
-GET|POST /api/whatsapp/webhook[/:tenantId]
+GET    /api/channels                                # registered channels + capabilities
+GET    /api/tenants/:id/channels                    # configured channels + stats (admin)
+POST   /api/tenants/:id/channels                    # add a channel (admin)
+PATCH  /api/tenants/:id/channels/:channel           # update config/enabled (admin)
+DELETE /api/tenants/:id/channels/:channel           # remove (admin)
+POST   /api/channels/:channel/test                  # test send (admin)
+POST   /api/telegram/webhook[/:tenantId]            # legacy + tenant-scoped
+GET|POST /api/whatsapp/webhook[/:tenantId]          # legacy + tenant-scoped
 ```
+
+**Canonical tenant-scoped webhook URLs** (recommended for new integrations):
+- `POST /api/telegram/webhook/:tenantId`
+- `POST /api/whatsapp/webhook/:tenantId` (and `GET` for verification)
+
+Legacy paths (`/api/telegram/webhook`, `/api/whatsapp/webhook`) remain functional and
+resolve the tenant from the channel config.
+
+### Human Takeover (Session Pause/Resume)
+
+Admin endpoints to pause/resume the bot for a specific session (all channels respect the
+`bot_paused` flag):
+
+```
+PATCH /api/admin/tenants/:tenantId/sessions/:sessionId/pause   # body: { paused: true, by?: "admin-1" }
+PATCH /api/admin/tenants/:tenantId/sessions/:sessionId/resume  # body: { by?: "admin-1" }
+```
+
+- `pause` sets `bot_paused=true`, records `pausedBy` and `pausedAt`; the channel adapter
+  stores inbound messages but sends no replies.
+- `resume` clears the pause fields and normal flow continues.
+- Requires admin authentication (HMAC session cookie).
 
 Webhooks and setup guides:
 
@@ -294,18 +320,10 @@ are masked as `********` in API responses; saving the mask back keeps the value.
 The admin dashboard exposes a **قنوات التواصل** section to add channels, toggle
 them, and send a test message.
 
-Channel env fallback:
-
-```bash
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_WEBHOOK_SECRET=
-
-WHATSAPP_PHONE_NUMBER_ID=
-WHATSAPP_ACCESS_TOKEN=
-WHATSAPP_BUSINESS_ACCOUNT_ID=
-WHATSAPP_VERIFY_TOKEN=
-WHATSAPP_APP_SECRET=
-```
+**Webhook secrets are tenant-config only** — there is no runtime env fallback for `whatsappAppSecret`,
+`telegramWebhookSecret`, or `webhookSecret`. They must be set per tenant via the admin API or dashboard.
+The env vars above (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, etc.) are used only by the
+admin "test send" feature and do not substitute for per-tenant webhook verification.
 
 ---
 
@@ -327,6 +345,11 @@ DELETE /api/knowledge/files/:id?tenantId=…
 POST   /api/knowledge/files/:id/reindex      # body { tenantId?, mapping? }
 ```
 
+**Search implementation:** knowledge search uses **PostgreSQL trigram similarity** (`pg_trgm`) on
+the precomputed `search_text` column — no `tsvector`/full-text search, no vector embeddings.
+Catalog search (structured unit filters) uses the `units` table with Postgres text operators and
+B-tree indexes on `external_id`, `project_id`, `availability`, `property_type`, `purpose`.
+
 Key rules:
 
 - `.xlsx` and `.csv` only; `.xls`, `.xlsm` and macro-enabled workbooks are rejected.
@@ -337,15 +360,21 @@ Key rules:
 - Every read/write is scoped to `tenant_id`; cross-tenant file ids return `404`.
 - Answers cite `المصدر: <file> — آخر تحديث: <date>`; no match returns the fixed
   Arabic fallback instead of an invented unit.
+- **Catalog import dry-run:** `POST /api/knowledge/upload?dryRun=true` returns a per-row report
+  (valid/invalid, mapped fields, canonicalized availability) without persisting.
+- **Availability canonicalization:** input values like `متاح`, `محجوز`, `مباع`, `available`,
+  `reserved`, `sold` are normalized to `available` / `reserved` / `sold` in the `units` table.
 
 The admin dashboard has a **قاعدة المعرفة (Excel / CSV)** section for upload,
 mapping, preview, row/error counts and delete.
 
 ---
 
-## 20. Knowledge Base: PDF / pgvector (Phase 6)
+## 20. Knowledge Base: PDF / pgvector (Phase 6 — Deferred)
 
-Upload a PDF catalogue and the bot answers from it with semantic search and citations.
+PDF upload is **accepted by the API** but **requires Neon AI Gateway** (`NEON_API_KEY` configured)
+for embeddings. Without it, the file is stored but not indexed or searchable. This feature is
+deferred to Phase 2 (see `docs/ROADMAP.md`); the current pilot uses Excel/CSV only.
 
 - [Knowledge base (PDF)](./docs/knowledge-base-pdf.md) — text extraction, chunking,
   embeddings via Neon AI Gateway, pgvector HNSW, hybrid search (RRF), limits, citations, isolation.
@@ -361,13 +390,13 @@ DELETE /api/knowledge/files/:id?tenantId=…
 POST   /api/knowledge/files/:id/reindex      # re-extracts, re-chunks, re-embeds for PDF
 ```
 
-Key rules:
+Key rules (when `NEON_API_KEY` is configured):
 
 - `.pdf` only (magic bytes `%PDF-` validated); no OCR, no images.
 - 10 MB, 200 pages max; text-only extraction via `pdf-parse`.
 - Chunking: ~800 tokens, 100 overlap via `gpt-tokenizer`.
 - Embeddings via Neon AI Gateway (`text-embedding-3-small`, 1536 dim).
-- Hybrid search: keyword (tsvector) + vector (cosine) with RRF (k=60).
+- Hybrid search: keyword (trigram) + vector (cosine) with RRF (k=60).
 - Answers cite PDF chunks as `page ~N from file.pdf — آخر تحديث: DATE`.
 - Idempotent: same checksum → re-embed & replace chunks.
 - Vercel 4.5 MB body limit applies; split large PDFs on that platform.
