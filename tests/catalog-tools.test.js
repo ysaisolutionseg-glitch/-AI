@@ -162,7 +162,7 @@ describe("catalog tools", () => {
 
     it("throws on invalid inputs", async () => {
       const { paymentCalc } = await import("../lib/catalog/tools.js");
-      
+
       expect(() => paymentCalc({
         price: -1000,
         downPaymentPct: 20,
@@ -178,6 +178,31 @@ describe("catalog tools", () => {
         frequency: "monthly",
         maturityPayments: [],
       })).toThrow();
+    });
+
+    it("throws on NaN and Infinity inputs", async () => {
+      const { paymentCalc } = await import("../lib/catalog/tools.js");
+      const base = { frequency: "monthly", maturityPayments: [] };
+
+      expect(() => paymentCalc({ ...base, price: NaN, downPaymentPct: 20, years: 10 })).toThrow();
+      expect(() => paymentCalc({ ...base, price: Infinity, downPaymentPct: 20, years: 10 })).toThrow();
+      expect(() => paymentCalc({ ...base, price: 1000000, downPaymentPct: NaN, years: 10 })).toThrow();
+      expect(() => paymentCalc({ ...base, price: 1000000, downPaymentPct: Infinity, years: 10 })).toThrow();
+      expect(() => paymentCalc({ ...base, price: 1000000, downPaymentPct: 20, years: NaN })).toThrow();
+      expect(() => paymentCalc({ ...base, price: 1000000, downPaymentPct: 20, years: Infinity })).toThrow();
+    });
+
+    it("throws on non-finite or negative maturity payment amounts", async () => {
+      const { paymentCalc } = await import("../lib/catalog/tools.js");
+      const base = { price: 1000000, downPaymentPct: 20, years: 7, frequency: "monthly" };
+
+      expect(() => paymentCalc({ ...base, maturityPayments: [{ amount: NaN }] })).toThrow();
+      expect(() => paymentCalc({ ...base, maturityPayments: [{ amount: Infinity }] })).toThrow();
+      expect(() => paymentCalc({ ...base, maturityPayments: [{ amount: -1 }] })).toThrow();
+      expect(() => paymentCalc({ ...base, maturityPayments: [{ amount: "100000" }] })).toThrow();
+
+      // Zero and positive finite amounts stay valid.
+      expect(() => paymentCalc({ ...base, maturityPayments: [{ amount: 0 }] })).not.toThrow();
     });
   });
 
@@ -260,7 +285,7 @@ describe("catalog tools", () => {
       });
 
       const { compareUnits } = await import("../lib/catalog/tools.js");
-      
+
       const result = await compareUnits({
         unitIds: ["UNIT-001", "UNIT-002"],
         tenantId: "demo",
@@ -273,6 +298,42 @@ describe("catalog tools", () => {
           expect(typeof result.deltas[key]).toBe("number");
         }
       }
+    });
+
+    it("orders the comparison by the requested unitIds so the delta base is deterministic", async () => {
+      await importCatalog({
+        rows: [
+          ["شقة صغيرة", "شقة", "سكني", "100", "2", "1", "نصف تشطيب", "2000000", "20", "10", "شهري", "[]", "متاح", "كمبوند أ", "UNIT-A"],
+          ["شقة كبيرة", "شقة", "سكني", "150", "3", "2", "تشطيب كامل", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند أ", "UNIT-B"],
+        ],
+      });
+
+      const { compareUnits } = await import("../lib/catalog/tools.js");
+
+      // Requested order differs from alphabetical order: rows follow the
+      // request, so the delta base is the first requested unit.
+      const result = await compareUnits({
+        unitIds: ["UNIT-B", "UNIT-A"],
+        tenantId: "demo",
+      });
+
+      expect(result.units.map((u) => u.external_id)).toEqual(["UNIT-B", "UNIT-A"]);
+      // Base row is UNIT-B (150 m², 3,000,000 EGP).
+      expect(result.deltas.area_m2).toBe(-50); // 100 - 150
+      expect(result.deltas.price).toBe(-1000000); // 2000000 - 3000000
+    });
+
+    it("returns units ordered by external_id regardless of import order", async () => {
+      await importCatalog({
+        rows: [
+          ["شقة ب", "شقة", "سكني", "140", "3", "2", "تشطيب كامل", "3500000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-B"],
+          ["شقة أ", "شقة", "سكني", "120", "3", "2", "نصف تشطيب", "3000000", "20", "10", "شهري", "[]", "متاح", "كمبوند التجمع", "UNIT-A"],
+        ],
+      });
+
+      const { getUnitsByExternalIds } = await import("../lib/catalog/search.js");
+      const units = await getUnitsByExternalIds("demo", ["UNIT-B", "UNIT-A"]);
+      expect(units.map((u) => u.externalId)).toEqual(["UNIT-A", "UNIT-B"]);
     });
   });
 });

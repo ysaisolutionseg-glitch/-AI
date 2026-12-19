@@ -654,3 +654,60 @@ describe("public/widget/embed.js — IIFE + absolute URLs", () => {
     expect(resolveBaseUrl(script)).toBe("https://ys-ai.vercel.app");
   });
 });
+
+describe("public/chat-widget.js — paused sessions (human takeover)", () => {
+  it("renders no bot bubble and no error when the server reports paused", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url !== "/api/chat") throw new Error(`unexpected fetch ${url}`);
+      return jsonResponse({
+        paused: true,
+        reply: "",
+        quickReplies: null,
+        state: { step: "name", data: {}, extractedData: {} },
+        extracted: {},
+        isComplete: false,
+        leadId: null,
+      });
+    });
+    const { api } = loadWidget(fetchMock);
+    await api.sendMessage("مرحبا");
+
+    // Only the user bubble exists — no empty bot bubble and no error text.
+    expect(messageTexts(api)).toBe("مرحبا");
+    expect(messageTexts(api)).not.toContain("حدث خطأ في الاتصال");
+  });
+
+  it("keeps the conversation usable after a paused turn", async () => {
+    let turn = 0;
+    const fetchMock = vi.fn(async (url) => {
+      if (url !== "/api/chat") throw new Error(`unexpected fetch ${url}`);
+      turn += 1;
+      if (turn === 1) {
+        return jsonResponse({
+          paused: true,
+          reply: "",
+          quickReplies: null,
+          state: { step: "name", data: {}, extractedData: {} },
+          extracted: {},
+          isComplete: false,
+          leadId: null,
+        });
+      }
+      return jsonResponse({
+        reply: "إزاي نعرفك؟",
+        quickReplies: null,
+        state: { step: "propertyType", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+        isComplete: false,
+      });
+    });
+    const { api } = loadWidget(fetchMock);
+    await api.sendMessage("مرحبا");
+    expect(api.state().step).toBe("name");
+
+    // A later (unpaused) turn renders a bot bubble again.
+    await api.sendMessage("Ahmed");
+    expect(messageTexts(api)).toContain("إزاي نعرفك؟");
+    expect(messageTexts(api)).toContain("مرحبا");
+    expect(messageTexts(api)).toContain("Ahmed");
+  });
+});

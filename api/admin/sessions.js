@@ -14,11 +14,11 @@ function isValidSessionId(value) {
   return id.length > 0 && id.length <= 100 && !/\s/.test(id);
 }
 
-function parseBody(req) {
+function parseBody(req, { includePaused = true } = {}) {
   const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
   const invalid = [];
   let paused;
-  if (body.paused !== undefined) {
+  if (includePaused && body.paused !== undefined) {
     if (typeof body.paused !== "boolean") {
       invalid.push("paused must be a boolean");
     } else {
@@ -52,7 +52,11 @@ async function setSessionPauseState(action, req, res) {
       error: { code: "VALIDATION_FAILED", missing: ["sessionId"] },
     });
   }
-  const { paused, by, invalid } = parseBody(req);
+  // The resume route always hands control back to the bot (design §9.2): a
+  // `paused` value in its body is ignored entirely, so a stale client payload
+  // can never re-pause a session through the resume route. The pause route
+  // keeps its optional-body behavior (default true).
+  const { paused, by, invalid } = parseBody(req, { includePaused: action === "pause" });
   if (invalid.length > 0) {
     return res.status(400).json({
       error: { code: "VALIDATION_FAILED", missing: ["paused"], invalid },
@@ -62,7 +66,7 @@ async function setSessionPauseState(action, req, res) {
   if (!tenant) {
     return res.status(404).json({ error: { code: "TENANT_NOT_FOUND", message: "عميل غير موجود" } });
   }
-  const shouldPause = paused ?? (action === "pause");
+  const shouldPause = action === "pause" ? (paused ?? true) : false;
   const session = await setChannelSessionPause(tenant.id, sessionId, {
     paused: shouldPause,
     by: by ?? "admin",

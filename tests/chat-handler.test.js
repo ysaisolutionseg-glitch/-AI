@@ -19,7 +19,13 @@ vi.mock("../lib/monitoring.js", async (importOriginal) => {
 });
 
 import { app } from "../src/server.js";
-import { getChannelSession, getConversations, getLeads, linkConversationsToLead } from "../lib/db-service.js";
+import {
+  getChannelSession,
+  getConversations,
+  getLeads,
+  linkConversationsToLead,
+  setChannelSessionPause,
+} from "../lib/db-service.js";
 import { memoryStoreState } from "../lib/memory-store.js";
 import { createTenant, resetMockDb } from "./helpers/mock-db.js";
 import { importKnowledgeFile } from "../lib/knowledge/service.js";
@@ -332,5 +338,81 @@ describe("POST /api/chat — server-side web persistence", () => {
     const session = await getChannelSession(other.id, "web", other.id);
     expect(session.state.step).toBe("name");
     expect(session.state.data.name).toBeUndefined();
+  });
+});
+
+describe("POST /api/chat — paused sessions (human takeover)", () => {
+  async function pauseWebSession(tenantId) {
+    await postChat({ message: "مرحبا", clientId: tenantId, state: introState });
+    const session = await getChannelSession(tenantId, "web", tenantId);
+    expect(session).not.toBeNull();
+    await setChannelSessionPause(tenantId, session.id, { paused: true, by: "admin-1" });
+    return session;
+  }
+
+  it("stores the inbound message but does not reply, advance or create a lead while paused", async () => {
+    const tenant = await createTenant({ name: "Paused Agency", slug: "paused-agency" });
+    expect(tenant).not.toBeNull();
+    await pauseWebSession(tenant.id);
+
+    runLeadHandoff.mockClear();
+    scheduleLeadFollowups.mockClear();
+    sendLeadWebhook.mockClear();
+
+    const { response, json } = await postChat({ message: "Ahmed", clientId: tenant.id });
+    expect(response.status).toBe(200);
+    // Additive paused shape: the widget gets nothing to render as a bot turn.
+    expect(json.paused).toBe(true);
+    expect(json.reply).toBe("");
+    expect(json.quickReplies).toBeNull();
+    expect(json.isComplete).toBe(false);
+    expect(json.leadId).toBeNull();
+    // The qualification state did not advance.
+    expect(json.state.step).toBe("name");
+    expect(json.extracted.name).toBeUndefined();
+
+    // The session kept its state and stays paused.
+    const stored = await getChannelSession(tenant.id, "web", tenant.id);
+    expect(stored.botPaused).toBe(true);
+    expect(stored.state.step).toBe("name");
+
+    // The inbound turn is persisted (transcript kept); no assistant reply row
+    // for the paused turn (the intro turn's own assistant row stays).
+    const { conversations } = await getConversations(null, { channel: "web" });
+    expect(conversations.some((row) => row.role === "user" && row.message === "Ahmed")).toBe(true);
+    expect(conversations.some((row) => row.role === "assistant" && row.message === "Ahmed")).toBe(false);
+    expect(conversations.filter((row) => row.role === "assistant")).toHaveLength(1);
+
+    // No lead and no side effects.
+    expect((await getLeads({ tenantId: tenant.id })).leads).toHaveLength(0);
+    expect(runLeadHandoff).not.toHaveBeenCalled();
+    expect(scheduleLeadFollowups).not.toHaveBeenCalled();
+    expect(sendLeadWebhook).not.toHaveBeenCalled();
+  });
+
+  it("resumes the flow after the session is unpaused", async () => {
+    const tenant = await createTenant({ name: "Resumed Agency", slug: "resumed-agency" });
+    expect(tenant).not.toBeNull();
+    const session = await pauseWebSession(tenant.id);
+    await setChannelSessionPause(tenant.id, session.id, { paused: false, by: "admin-1" });
+
+    const { response, json } = await postChat({ message: "Ahmed", clientId: tenant.id });
+    expect(response.status).toBe(200);
+    expect(json.paused).toBeUndefined();
+    expect(json.state.step).toBe("propertyType");
+    expect(json.extracted.name).toBe("Ahmed");
+
+    const stored = await getChannelSession(tenant.id, "web", tenant.id);
+    expect(stored.botPaused).toBe(false);
+    expect(stored.state.step).toBe("propertyType");
+  });
+
+  it("keeps stateless (no clientId) requests unchanged while the pause guard is active", async () => {
+    const { response, json } = await postChat({ message: "مرحبا", state: introState });
+    expect(response.status).toBe(200);
+    expect(json.paused).toBeUndefined();
+    expect(json.state.step).toBe("name");
+    expect(memoryStoreState.channel_sessions).toHaveLength(0);
+    expect(memoryStoreState.conversations).toHaveLength(0);
   });
 });

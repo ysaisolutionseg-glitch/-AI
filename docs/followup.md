@@ -84,8 +84,12 @@ Response:
 
 ## Channels
 
-Email is implemented. `sms` and `whatsapp` jobs are created but marked `skipped` with an
-explicit `last_error` until those providers are configured.
+Email is implemented. `sms` jobs are created but marked `skipped` with an explicit
+`last_error` until that provider is configured. A `whatsapp` job with a configured
+follow-up template is delivered as an approved template message; if that delivery is
+skipped (WhatsApp channel unconfigured, template unapproved, or the lead has no phone)
+it falls back to the collected lead email, and without an email it is skipped with an
+explicit `last_error`.
 
 ## Recipient resolution
 

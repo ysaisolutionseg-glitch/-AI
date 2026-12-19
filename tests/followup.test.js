@@ -15,7 +15,7 @@ import {
   updateLead,
   upsertChannelConfig,
 } from "../lib/db-service.js";
-import { processDueFollowups } from "../lib/followup-runner.js";
+import { processDueFollowups, toWhatsAppRecipient } from "../lib/followup-runner.js";
 import {
   DEFAULT_QUIET_HOURS,
   buildFollowupSchedule,
@@ -365,6 +365,11 @@ async function cancelPendingJobs() {
   }
 }
 
+async function jobStatus(leadId) {
+  const { jobs } = await getFollowupJobs({ leadId });
+  return jobs[0].status;
+}
+
 describe("optional email step after phone (realestate)", () => {
   async function runToPhone() {
     const engine = createConversationEngine();
@@ -425,6 +430,22 @@ describe("optional email step after phone (realestate)", () => {
     const recovered = await engine.process({ message: "ahmed@example.com", state: invalid.state });
     expect(recovered.state.step).toBe("summary");
     expect(recovered.extracted.email).toBe("ahmed@example.com");
+  });
+
+  it("rejects an implausibly long email instead of truncating it", async () => {
+    const { engine, state } = await runToPhone();
+    const overlong = `${"a".repeat(190)}@example.com`; // 202 chars
+    expect(overlong.length).toBeGreaterThan(200);
+    const rejected = await engine.process({ message: overlong, state });
+    expect(rejected.state.step).toBe("email");
+    expect(rejected.state.retryCount).toBe(1);
+    expect(rejected.extracted.email).toBeUndefined();
+
+    // A 200-character address is still valid and stored whole.
+    const atLimit = `${"a".repeat(188)}@example.com`; // exactly 200 chars
+    const accepted = await engine.process({ message: atLimit, state: rejected.state });
+    expect(accepted.extracted.email).toBe(atLimit);
+    expect(accepted.extracted.email.length).toBe(200);
   });
 
   it("keeps the email step out of the other industry templates", () => {
@@ -492,13 +513,45 @@ describe("follow-ups are disabled by default", () => {
   });
 });
 
+describe("toWhatsAppRecipient normalization", () => {
+  it("converts the Egyptian national format to the WhatsApp international format", () => {
+    expect(toWhatsAppRecipient("01008920677")).toBe("201008920677");
+  });
+
+  it("accepts a +20 international phone", () => {
+    expect(toWhatsAppRecipient("+20 100 892 0677")).toBe("201008920677");
+    expect(toWhatsAppRecipient("+201008920677")).toBe("201008920677");
+  });
+
+  it("strips a 00 international prefix", () => {
+    expect(toWhatsAppRecipient("00201008920677")).toBe("201008920677");
+    expect(toWhatsAppRecipient("00 20 100 892 0677")).toBe("201008920677");
+  });
+
+  it("keeps a bare international number", () => {
+    expect(toWhatsAppRecipient("201008920677")).toBe("201008920677");
+  });
+
+  it("returns an empty recipient for junk", () => {
+    expect(toWhatsAppRecipient("")).toBe("");
+    expect(toWhatsAppRecipient("not-a-phone")).toBe("");
+  });
+});
+
 describe("channel-aware follow-up delivery", () => {
   const WA_SEQUENCE = [
     { delay_hours: 1, messageAr: "متابعة واتساب", messageEn: "WhatsApp follow-up", channel: "whatsapp" },
   ];
   const WA_TEMPLATE = "lead_followup";
 
-  async function setupWhatsAppJob({ templateConfigured, withEmail, slugSuffix }) {
+  async function setupWhatsAppJob({
+    templateConfigured,
+    withEmail,
+    slugSuffix,
+    phone = "01008920677",
+    configureChannel = true,
+    approvedTemplates,
+  }) {
     await cancelPendingJobs();
     const tenant = await createTenant({
       name: "WA Agency",
@@ -507,18 +560,20 @@ describe("channel-aware follow-up delivery", () => {
       config: templateConfigured ? { whatsapp_template_id: WA_TEMPLATE } : {},
     });
     expect(tenant).not.toBeNull();
-    await upsertChannelConfig(tenant.id, "whatsapp", {
-      config: {
-        phoneNumberId: "123",
-        accessToken: "token",
-        approvedTemplates: [WA_TEMPLATE],
-      },
-      enabled: true,
-    });
+    if (configureChannel) {
+      await upsertChannelConfig(tenant.id, "whatsapp", {
+        config: {
+          phoneNumberId: "123",
+          accessToken: "token",
+          approvedTemplates: approvedTemplates ?? [WA_TEMPLATE],
+        },
+        enabled: true,
+      });
+    }
     const saved = await saveLead({
       tenantId: tenant.id,
       name: "WA Lead",
-      phone: "01008920677",
+      phone,
       ...(withEmail ? { attributes: { email: "wa@example.com" } } : {}),
       propertyType: "شقة",
       location: "التجمع الخامس",
@@ -611,5 +666,138 @@ describe("channel-aware follow-up delivery", () => {
     const after = await getFollowupJobs({ leadId: saved.lead.id });
     expect(after.jobs[0].status).toBe("skipped");
     expect(after.jobs[0].lastError).toBeTruthy();
+  });
+
+  it("sends the approved WhatsApp template for a +20 international phone", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: false,
+      slugSuffix: "t-plus",
+      phone: "+201008920677",
+    });
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ messages: [{ id: "wamid.plus" }] }),
+    }));
+    const summary = await processDueFollowups({ now: RUNNER_NOW, fetchImpl });
+    expect(summary.sent).toBeGreaterThanOrEqual(1);
+    const payload = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(payload.to).toBe("201008920677");
+    expect(await jobStatus(lead.id)).toBe("sent");
+  });
+
+  it("sends the approved WhatsApp template for a 00-prefixed international phone", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: false,
+      slugSuffix: "t-double-zero",
+      phone: "00201008920677",
+    });
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ messages: [{ id: "wamid.zero" }] }),
+    }));
+    const summary = await processDueFollowups({ now: RUNNER_NOW, fetchImpl });
+    expect(summary.sent).toBeGreaterThanOrEqual(1);
+    const payload = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(payload.to).toBe("201008920677");
+    expect(await jobStatus(lead.id)).toBe("sent");
+  });
+
+  it("falls back to email when the WhatsApp channel is not configured and an email was collected", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: true,
+      slugSuffix: "t-no-channel",
+      configureChannel: false,
+    });
+    const fetchImpl = vi.fn();
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m-fallback-1" })) };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport, fetchImpl });
+    expect(summary.sent).toBeGreaterThanOrEqual(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(transport.sendMail).toHaveBeenCalledOnce();
+    expect(transport.sendMail.mock.calls[0][0].to).toBe("wa@example.com");
+
+    expect(await jobStatus(lead.id)).toBe("sent");
+  });
+
+  it("keeps the skip when the WhatsApp channel is not configured and no email was collected", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: false,
+      slugSuffix: "t-no-channel-no-email",
+      configureChannel: false,
+    });
+    const fetchImpl = vi.fn();
+    const transport = { sendMail: vi.fn() };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport, fetchImpl });
+    expect(summary.skipped).toBeGreaterThanOrEqual(1);
+    expect(summary.sent).toBe(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(transport.sendMail).not.toHaveBeenCalled();
+
+    const { jobs } = await getFollowupJobs({ leadId: lead.id });
+    expect(jobs[0].status).toBe("skipped");
+    expect(jobs[0].lastError).toContain("WHATSAPP_NOT_CONFIGURED");
+  });
+
+  it("falls back to email when the WhatsApp template is not approved and an email was collected", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: true,
+      slugSuffix: "t-unapproved",
+      approvedTemplates: ["other_template"],
+    });
+    const fetchImpl = vi.fn();
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m-fallback-2" })) };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport, fetchImpl });
+    expect(summary.sent).toBeGreaterThanOrEqual(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(transport.sendMail).toHaveBeenCalledOnce();
+    expect(transport.sendMail.mock.calls[0][0].to).toBe("wa@example.com");
+
+    expect(await jobStatus(lead.id)).toBe("sent");
+  });
+
+  it("keeps the skip when the template is not approved and no email was collected", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: false,
+      slugSuffix: "t-unapproved-no-email",
+      approvedTemplates: ["other_template"],
+    });
+    const fetchImpl = vi.fn();
+    const transport = { sendMail: vi.fn() };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport, fetchImpl });
+    expect(summary.skipped).toBeGreaterThanOrEqual(1);
+    expect(summary.sent).toBe(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(transport.sendMail).not.toHaveBeenCalled();
+
+    const { jobs } = await getFollowupJobs({ leadId: lead.id });
+    expect(jobs[0].status).toBe("skipped");
+    expect(jobs[0].lastError).toContain("WHATSAPP_TEMPLATE_NOT_APPROVED");
+  });
+
+  it("does not double-send over email after a genuine WhatsApp transport failure", async () => {
+    const { lead } = await setupWhatsAppJob({
+      templateConfigured: true,
+      withEmail: true,
+      slugSuffix: "t-transport-fail",
+    });
+    const fetchImpl = vi.fn(async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: { message: "boom" } }),
+    }));
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m-never" })) };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport, fetchImpl });
+    expect(summary.failed).toBeGreaterThanOrEqual(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(transport.sendMail).not.toHaveBeenCalled();
+
+    const { jobs } = await getFollowupJobs({ leadId: lead.id });
+    expect(jobs[0].status).toBe("failed");
   });
 });

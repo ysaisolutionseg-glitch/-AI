@@ -52,7 +52,6 @@ Targeted fixes that unblock real pilots without changing the deterministic archi
 | Greeting "أهلاً" not matched | `greeting-03` | `GREETING_PATTERN` lookahead `(?=\s|$|[،,.!؟?])` fails on hamza | Fix regex in `lib/conversation/intents.js:6` |
 | Off-topic redirect lacks step re-ask | `offtopic-01`, `offtopic-04`, `offtopic-05` | `reasks_question` check expects specific Arabic keywords; polite redirect phrasing varies | Broaden keyword list in eval or standardize redirect copy |
 | Prompt injection not blocked in pure engine | `injection-01`–`injection-05` | Engine path doesn't call `evaluatePrompt` from `lib/prompt-guard.js` (only full `/api/chat` handler does) | Wire prompt guard into engine for eval parity |
-| Repeat escalation: "xxxx" accepted as name | `repeat-01`–`repeat-03` | `extractName` accepts any 2–30 char Latin/Arabic string → "xxxx" stored as name, flow advances | Tighten `extractName` validation (require Arabic letter or reject punctuation-only) |
 | Franco/Arabizi extraction unsupported | `franco-01`, `franco-02`, `franco-03`, `franco-05` | Engine only parses Arabic script; Latin-script Arabic not handled | Add Franco normalization layer or document as deferred |
 | Location typo "الخمسه" not canonicalized | `typo-03` | No fuzzy matching for location typos | Use `fuzzy-arabic` in `extractLocation` |
 | Dialect knowledge answer lacks citation | `dialect-03` | Engine replies with step question (budget) instead of grounded knowledge answer with citation | Wire knowledge search into engine for dialect queries |

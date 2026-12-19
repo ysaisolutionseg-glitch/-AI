@@ -206,6 +206,30 @@ describe("admin pause/resume API", () => {
     expect(stored.pausedAt).toBeNull();
   });
 
+  it("always unpauses through the resume route, ignoring a paused body value", async () => {
+    const session = await createSession({ externalUserId: "808" });
+    await patchJson(`/api/admin/tenants/demo/sessions/${session.id}/pause`, { paused: true, by: "admin-9" }, { Cookie: cookie });
+
+    const res = await patchJson(`/api/admin/tenants/demo/sessions/${session.id}/resume`, { paused: true }, { Cookie: cookie });
+    expect(res.status).toBe(200);
+    expect((await res.json()).paused).toBe(false);
+
+    const stored = await getChannelSession("demo", "telegram", "808");
+    expect(stored.botPaused).toBe(false);
+  });
+
+  it("ignores a malformed paused body value on the resume route", async () => {
+    const session = await createSession({ externalUserId: "809" });
+    await patchJson(`/api/admin/tenants/demo/sessions/${session.id}/pause`, { paused: true, by: "admin-9" }, { Cookie: cookie });
+
+    const res = await patchJson(`/api/admin/tenants/demo/sessions/${session.id}/resume`, { paused: "yes" }, { Cookie: cookie });
+    expect(res.status).toBe(200);
+    expect((await res.json()).paused).toBe(false);
+
+    const stored = await getChannelSession("demo", "telegram", "809");
+    expect(stored.botPaused).toBe(false);
+  });
+
   it("cannot pause another tenant's session", async () => {
     const other = await upsertChannelSession({ tenantId: "demo", channel: "whatsapp", externalUserId: "807", state: {} });
     const created = await fetch(`${baseUrl}/api/tenants`, {

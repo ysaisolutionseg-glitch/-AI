@@ -49,4 +49,38 @@ describe("lib/conversation/engine — name extraction", () => {
     expect(result.extracted.name).toBeUndefined();
     expect(result.state.step).toBe("name");
   });
+
+  it("rejects junk like 'xxxx' and stays on the name step with a retry", async () => {
+    const result = await nameStep("xxxx");
+    expect(result.extracted.name).toBeUndefined();
+    expect(result.state.step).toBe("name");
+    expect(result.state.retryCount).toBe(1);
+    expect(result.quickReplies).toBeTruthy();
+  });
+
+  it("rejects repeated-character junk like 'هههه'", async () => {
+    const result = await nameStep("هههه");
+    expect(result.extracted.name).toBeUndefined();
+    expect(result.state.step).toBe("name");
+    expect(result.state.retryCount).toBe(1);
+  });
+
+  it("rejects junk behind the اسمي prefix", async () => {
+    const result = await nameStep("اسمي xxxx");
+    expect(result.extracted.name).toBeUndefined();
+    expect(result.state.step).toBe("name");
+    expect(result.state.retryCount).toBe(1);
+  });
+
+  it("keeps a retrying junk sender on the name step across escalations", async () => {
+    const engine = createConversationEngine();
+    let state = { step: "name", data: {}, extractedData: {}, retryCount: 0 };
+    let result = engine.process({ message: "xxxx", state });
+    expect(result.state.retryCount).toBe(1);
+    result = engine.process({ message: "xxxx", state: result.state });
+    expect(result.state.retryCount).toBe(2);
+    result = engine.process({ message: "xxxx", state: result.state });
+    expect(result.state.retryCount).toBe(3);
+    expect(result.reply).toContain("مسؤول");
+  });
 });

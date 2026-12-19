@@ -302,7 +302,8 @@ PATCH /api/admin/tenants/:tenantId/sessions/:sessionId/resume  # body: { by?: "a
 
 - `pause` sets `bot_paused=true`, records `pausedBy` and `pausedAt`; the channel adapter
   stores inbound messages but sends no replies.
-- `resume` clears the pause fields and normal flow continues.
+- `resume` always unpauses — any `paused` value in its body is ignored — clears the
+  pause fields, and normal flow continues.
 - Requires admin authentication (HMAC session cookie).
 
 Webhooks and setup guides:

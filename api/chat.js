@@ -433,6 +433,29 @@ export async function chatHandler(req, res) {
     });
   }
 
+  // Human takeover (design §9.2): a paused keyed web session keeps storing
+  // the inbound turn (transcript + last-activity) but the bot stays silent —
+  // no engine/knowledge/provider run, no state advance, no lead creation and
+  // no side effects, exactly like the channel handler. The reply is an empty
+  // string with a `paused` marker so the widget renders no bot bubble.
+  if (session?.botPaused) {
+    await updateWebSession({
+      tenantId: canonicalTenantId,
+      externalUserId,
+      state: session.state,
+      nowIso,
+    });
+    return res.json({
+      reply: "",
+      quickReplies: null,
+      state: engineState,
+      extracted: engineState?.extractedData || {},
+      isComplete: false,
+      leadId: null,
+      paused: true,
+    });
+  }
+
   // Prompt guard runs AFTER tenant/origin authorization
   const guard = evaluatePrompt(promptText);
   if (guard.blocked) {

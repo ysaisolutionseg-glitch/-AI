@@ -431,6 +431,10 @@
 
           var replyText = result.ok && typeof payload.reply === "string" ? payload.reply : null;
           var quicks = result.ok && Array.isArray(payload.quickReplies) ? payload.quickReplies : null;
+          // Human takeover: the session is paused by an operator, so the bot
+          // stays silent — no bot bubble (and no error) is rendered for this
+          // turn; the conversation simply continues once it is resumed.
+          var paused = result.ok && payload.paused === true;
           // A keyed chat whose server response already carries a leadId means
           // the server created the lead: skip this widget's own submission so
           // exactly one lead exists per completed chat.
@@ -452,7 +456,10 @@
           return savedPromise.then(function (saved) {
             window.setTimeout(function () {
               typing.remove();
-              if (replyText) {
+              if (paused) {
+                // Render nothing for a paused turn — the empty reply must not
+                // surface as an empty bubble or as a connection error.
+              } else if (replyText) {
                 addMessage("bot", replyText, viaQuickReply ? null : quicks);
               } else {
                 addMessage("bot", ERROR_TEXT, null);
