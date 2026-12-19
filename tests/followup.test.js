@@ -6,12 +6,14 @@ import { app } from "../src/server.js";
 import { createSessionToken } from "../lib/admin.js";
 import { resetMockDb } from "./helpers/mock-db.js";
 import {
+  createTenant,
   getFollowupJobs,
   saveConversation,
   saveLead,
   scheduleFollowupsForLead,
   updateFollowupJob,
   updateLead,
+  upsertChannelConfig,
 } from "../lib/db-service.js";
 import { processDueFollowups } from "../lib/followup-runner.js";
 import {
@@ -21,6 +23,8 @@ import {
   nextAllowedTime,
   normalizeFollowupSequence,
 } from "../lib/followup.js";
+import { createConversationEngine } from "../lib/conversation/engine.js";
+import { getTemplate } from "../lib/templates/index.js";
 
 let server;
 let baseUrl;
@@ -346,5 +350,266 @@ describe("follow-up processor and cron", () => {
     const body = await allowed.json();
     expect(body.ok).toBe(true);
     expect(typeof body.processed).toBe("number");
+  });
+});
+
+// A deterministic mid-day instant in Cairo (14:00 local) so the default
+// quiet hours (22:00–08:00) never interfere with the runner tests below.
+const RUNNER_NOW = new Date("2026-12-19T12:00:00.000Z");
+const RUNNER_DUE = "2026-12-19T11:30:00.000Z";
+
+async function cancelPendingJobs() {
+  const { jobs } = await getFollowupJobs({ status: "pending" });
+  for (const job of jobs) {
+    await updateFollowupJob(job.id, { status: "cancelled", lastError: "test-isolation" });
+  }
+}
+
+describe("optional email step after phone (realestate)", () => {
+  async function runToPhone() {
+    const engine = createConversationEngine();
+    let state = { step: "intro", data: {}, extractedData: {} };
+    let result = await engine.process({ message: "مرحبا", state });
+    state = result.state;
+    result = await engine.process({ message: "Ahmed", state });
+    state = result.state;
+    result = await engine.process({ quickReply: "شقة", state });
+    state = result.state;
+    result = await engine.process({ message: "سكني", state });
+    state = result.state;
+    result = await engine.process({ message: "معايا 3 مليون", state });
+    state = result.state;
+    result = await engine.process({ message: "التجمع الخامس", state });
+    state = result.state;
+    result = await engine.process({ message: "01008920677", state });
+    state = result.state;
+    return { engine, state, result };
+  }
+
+  it("asks for an optional email after the phone with a skip quick reply", async () => {
+    const { result } = await runToPhone();
+    expect(result.state.step).toBe("email");
+    expect(result.reply).toContain("بريد");
+    expect(result.quickReplies).toEqual(["تخطى"]);
+  });
+
+  it("stores a valid email and reaches the summary", async () => {
+    const { engine, state } = await runToPhone();
+    const result = await engine.process({ message: "ahmed@example.com", state });
+    expect(result.state.step).toBe("summary");
+    expect(result.extracted.email).toBe("ahmed@example.com");
+  });
+
+  it("skips the email in one reply and still completes the flow", async () => {
+    const { engine, state, result: phoneResult } = await runToPhone();
+    expect(phoneResult.state.step).toBe("email");
+
+    let next = await engine.process({ message: "تخطى", state });
+    expect(next.state.step).toBe("summary");
+    expect(next.extracted.email ?? null).toBeNull();
+
+    next = await engine.process({ message: "صح", state: next.state });
+    expect(next.state.step).toBe("done");
+    expect(next.isComplete).toBe(true);
+    expect(next.extracted.phone).toBe("01008920677");
+  });
+
+  it("rejects an invalid email, re-asks and still offers the skip", async () => {
+    const { engine, state } = await runToPhone();
+    const invalid = await engine.process({ message: "مش عندي بريد صحيح", state });
+    expect(invalid.state.step).toBe("email");
+    expect(invalid.state.retryCount).toBe(1);
+    expect(invalid.extracted.email).toBeUndefined();
+    expect(invalid.quickReplies).toContain("تخطى");
+
+    const recovered = await engine.process({ message: "ahmed@example.com", state: invalid.state });
+    expect(recovered.state.step).toBe("summary");
+    expect(recovered.extracted.email).toBe("ahmed@example.com");
+  });
+
+  it("keeps the email step out of the other industry templates", () => {
+    for (const id of ["clinic", "restaurant", "beauty", "education", "gym"]) {
+      expect(getTemplate(id).steps.some((step) => step.key === "email")).toBe(false);
+    }
+    expect(getTemplate("realestate").steps.some((step) => step.key === "email")).toBe(true);
+  });
+});
+
+describe("follow-ups are disabled by default", () => {
+  it("schedules nothing for a tenant without followup_enabled", async () => {
+    const tenant = await createTenant({ name: "Quiet Agency", slug: "quiet-agency" });
+    expect(tenant).not.toBeNull();
+    const res = await fetch(`${baseUrl}/api/widget/lead`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId: tenant.id,
+        name: "Default Off Lead",
+        phone: "01008920677",
+        propertyType: "شقة",
+        location: "التجمع الخامس",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.followup.scheduled).toBe(0);
+    const { jobs } = await getFollowupJobs({ leadId: body.lead.id });
+    expect(jobs).toHaveLength(0);
+  });
+
+  it("skips due jobs when follow-ups are disabled for the tenant", async () => {
+    await cancelPendingJobs();
+    const tenant = await createTenant({ name: "Disabled Agency", slug: "disabled-agency" });
+    const saved = await saveLead({
+      tenantId: tenant.id,
+      name: "Disabled Tenant Lead",
+      phone: "01008920677",
+      attributes: { email: "disabled@example.com" },
+      propertyType: "شقة",
+      location: "التجمع الخامس",
+    });
+    const scheduled = await scheduleFollowupsForLead({
+      leadId: saved.lead.id,
+      tenantId: tenant.id,
+      settings: {
+        enabled: true,
+        sequence: [{ delay_hours: 1, messageAr: "متابعة", channel: "email" }],
+        maxTouches: 1,
+      },
+    });
+    expect(scheduled.scheduled).toBe(1);
+    const { jobs } = await getFollowupJobs({ leadId: saved.lead.id });
+    await updateFollowupJob(jobs[0].id, { scheduledAt: RUNNER_DUE });
+
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m" })) };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport });
+    expect(summary.skipped).toBeGreaterThanOrEqual(1);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+
+    const after = await getFollowupJobs({ leadId: saved.lead.id });
+    expect(after.jobs[0].status).toBe("skipped");
+    expect(after.jobs[0].lastError).toContain("disabled");
+  });
+});
+
+describe("channel-aware follow-up delivery", () => {
+  const WA_SEQUENCE = [
+    { delay_hours: 1, messageAr: "متابعة واتساب", messageEn: "WhatsApp follow-up", channel: "whatsapp" },
+  ];
+  const WA_TEMPLATE = "lead_followup";
+
+  async function setupWhatsAppJob({ templateConfigured, withEmail, slugSuffix }) {
+    await cancelPendingJobs();
+    const tenant = await createTenant({
+      name: "WA Agency",
+      slug: `wa-agency-${slugSuffix}`,
+      followupEnabled: true,
+      config: templateConfigured ? { whatsapp_template_id: WA_TEMPLATE } : {},
+    });
+    expect(tenant).not.toBeNull();
+    await upsertChannelConfig(tenant.id, "whatsapp", {
+      config: {
+        phoneNumberId: "123",
+        accessToken: "token",
+        approvedTemplates: [WA_TEMPLATE],
+      },
+      enabled: true,
+    });
+    const saved = await saveLead({
+      tenantId: tenant.id,
+      name: "WA Lead",
+      phone: "01008920677",
+      ...(withEmail ? { attributes: { email: "wa@example.com" } } : {}),
+      propertyType: "شقة",
+      location: "التجمع الخامس",
+    });
+    const scheduled = await scheduleFollowupsForLead({
+      leadId: saved.lead.id,
+      tenantId: tenant.id,
+      settings: { enabled: true, sequence: WA_SEQUENCE, maxTouches: 1 },
+    });
+    expect(scheduled.scheduled).toBe(1);
+    const { jobs } = await getFollowupJobs({ leadId: saved.lead.id });
+    expect(jobs[0].channel).toBe("whatsapp");
+    await updateFollowupJob(jobs[0].id, { scheduledAt: RUNNER_DUE });
+    return { tenant, lead: saved.lead, jobId: jobs[0].id };
+  }
+
+  it("sends the approved WhatsApp template when the template is configured", async () => {
+    const { lead } = await setupWhatsAppJob({ templateConfigured: true, withEmail: true, slugSuffix: "t1" });
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ messages: [{ id: "wamid.1" }] }),
+    }));
+    const summary = await processDueFollowups({ now: RUNNER_NOW, fetchImpl });
+    expect(summary.sent).toBeGreaterThanOrEqual(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toContain("/123/messages");
+    const payload = JSON.parse(init.body);
+    expect(payload.to).toBe("201008920677");
+    expect(payload.type).toBe("template");
+    expect(payload.template.name).toBe(WA_TEMPLATE);
+
+    const after = await getFollowupJobs({ leadId: lead.id });
+    expect(after.jobs[0].status).toBe("sent");
+    expect(after.jobs[0].sentAt).toBeTruthy();
+  });
+
+  it("falls back to email for a WhatsApp job when no template is configured but an email was collected", async () => {
+    const { lead } = await setupWhatsAppJob({ templateConfigured: false, withEmail: true, slugSuffix: "t2" });
+    const transport = { sendMail: vi.fn(async () => ({ messageId: "m1" })) };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport });
+    expect(summary.sent).toBeGreaterThanOrEqual(1);
+    expect(transport.sendMail).toHaveBeenCalledOnce();
+    expect(transport.sendMail.mock.calls[0][0].to).toBe("wa@example.com");
+
+    const after = await getFollowupJobs({ leadId: lead.id });
+    expect(after.jobs[0].status).toBe("sent");
+  });
+
+  it("skips a WhatsApp job when no template is configured and no email was collected", async () => {
+    const { lead } = await setupWhatsAppJob({ templateConfigured: false, withEmail: false, slugSuffix: "t3" });
+    const fetchImpl = vi.fn();
+    const transport = { sendMail: vi.fn() };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport, fetchImpl });
+    expect(summary.skipped).toBeGreaterThanOrEqual(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(transport.sendMail).not.toHaveBeenCalled();
+
+    const after = await getFollowupJobs({ leadId: lead.id });
+    expect(after.jobs[0].status).toBe("skipped");
+    expect(after.jobs[0].lastError).toBeTruthy();
+  });
+
+  it("skips an email follow-up when the lead has no collected email", async () => {
+    await cancelPendingJobs();
+    const saved = await saveLead({
+      tenantId: "demo",
+      name: "No Email Lead",
+      phone: "01008920677",
+      propertyType: "شقة",
+      location: "التجمع الخامس",
+    });
+    await scheduleFollowupsForLead({
+      leadId: saved.lead.id,
+      tenantId: "demo",
+      settings: {
+        enabled: true,
+        sequence: [{ delay_hours: 1, messageAr: "متابعة", channel: "email" }],
+        maxTouches: 1,
+      },
+    });
+    const { jobs } = await getFollowupJobs({ leadId: saved.lead.id });
+    await updateFollowupJob(jobs[0].id, { scheduledAt: RUNNER_DUE });
+
+    const transport = { sendMail: vi.fn() };
+    const summary = await processDueFollowups({ now: RUNNER_NOW, transport });
+    expect(summary.skipped).toBeGreaterThanOrEqual(1);
+    expect(transport.sendMail).not.toHaveBeenCalled();
+
+    const after = await getFollowupJobs({ leadId: saved.lead.id });
+    expect(after.jobs[0].status).toBe("skipped");
+    expect(after.jobs[0].lastError).toBeTruthy();
   });
 });

@@ -55,6 +55,7 @@ import {
   updateTenantChannelHandler,
 } from "../api/channels.js";
 import { knowledgeRouter } from "../api/knowledge.js";
+import { pauseTenantSessionHandler, resumeTenantSessionHandler } from "../api/admin/sessions.js";
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   listProviders,
@@ -850,6 +851,24 @@ app.patch("/api/tenants/:id/followup", leadsRateLimit, requireAdmin, auditAdmin(
   const updated = await updateTenant(tenant.id, patch);
   return res.json({ tenantId: tenant.id, followup: serializeFollowup(updated) });
 });
+
+// Human takeover (design §9.2): pause the bot on one channel session so an
+// operator answers personally, and resume it to hand control back. Both
+// routes resolve the session inside the requested tenant only.
+app.patch(
+  "/api/admin/tenants/:tenantId/sessions/:sessionId/pause",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("session.pause"),
+  pauseTenantSessionHandler,
+);
+app.patch(
+  "/api/admin/tenants/:tenantId/sessions/:sessionId/resume",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("session.resume"),
+  resumeTenantSessionHandler,
+);
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
 

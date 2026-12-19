@@ -58,6 +58,10 @@ export const getChannelSession = vi.fn(async (tenantId, channel, externalUserId)
 
 export const upsertChannelSession = vi.fn(async (params) => memory.upsertChannelSession(params));
 
+export const setChannelSessionPause = vi.fn(async (tenantId, sessionId, input) =>
+  memory.setChannelSessionPause(tenantId, sessionId, input),
+);
+
 export const getChannelStats = vi.fn(async (tenantId, channel) =>
   memory.getChannelStats(tenantId, channel),
 );

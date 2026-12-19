@@ -43,6 +43,10 @@ describe("lib/conversation/engine — qualification flow", () => {
     state = result.state;
     result = await engine.process({ message: "01008920677", state });
     state = result.state;
+    // The optional email step follows the phone; skipping it keeps the flow.
+    expect(result.state.step).toBe("email");
+    result = await engine.process({ message: "تخطى", state });
+    state = result.state;
     expect(result.state.step).toBe("summary");
     result = await engine.process({ message: "صح", state });
     state = result.state;

@@ -23,6 +23,8 @@ async function runFlow(channel, externalUserId, { phone = "01008920677" } = {}) 
   await handleChannelMessage({ tenantId: TENANT, channel, externalUserId, message: "معايا 3 مليون" });
   await handleChannelMessage({ tenantId: TENANT, channel, externalUserId, message: "التجمع الخامس" });
   await handleChannelMessage({ tenantId: TENANT, channel, externalUserId, message: phone });
+  // The optional email step is skipped with one reply.
+  await handleChannelMessage({ tenantId: TENANT, channel, externalUserId, message: "تخطى" });
   return handleChannelMessage({ tenantId: TENANT, channel, externalUserId, message: "صح" });
 }
 

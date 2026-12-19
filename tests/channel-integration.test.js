@@ -115,7 +115,7 @@ async function postJson(path, body, headers = {}) {
 }
 
 async function walkTelegramFlow() {
-  const messages = ["Ahmed", "شقة", "سكني", "معايا 3 مليون", "التجمع الخامس", "01008920677", "صح"];
+  const messages = ["Ahmed", "شقة", "سكني", "معايا 3 مليون", "التجمع الخامس", "01008920677", "تخطى", "صح"];
   let last = null;
   for (const [index, text] of messages.entries()) {
     last = await postJson("/api/telegram/webhook", telegramUpdate(text, { messageId: index + 2 }), {
@@ -251,6 +251,7 @@ describe("WhatsApp webhook", () => {
       "معايا 3 مليون",
       "التجمع الخامس",
       "01008920677",
+      "تخطى",
       "صح",
     ].entries()) {
       const body = whatsappUpdate(text, { messageId: `wamid.${index}` });

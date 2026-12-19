@@ -52,6 +52,7 @@ export async function telegramWebhookHandler(req, res) {
           externalUserId: inbound.externalUserId,
           message: result.reply,
           quickReplies: result.quickReplies,
+          session: result.session,
           config,
         });
         if (delivery?.success) {

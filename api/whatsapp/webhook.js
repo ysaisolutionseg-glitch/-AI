@@ -72,6 +72,7 @@ export async function whatsappWebhookHandler(req, res) {
           message: result.reply,
           quickReplies: result.quickReplies,
           windowOpen: isWindowOpen(result.session?.lastInboundAt),
+          session: result.session,
           config,
         });
         if (delivery?.success) {
