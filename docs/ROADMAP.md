@@ -45,6 +45,19 @@ Targeted fixes that unblock real pilots without changing the deterministic archi
 | Rate-limit observability | Custom metrics for chat/lead/channel limit hits | 0.5 day | No |
 | Tenant onboarding wizard | Guided slug + branding + channel setup in admin | 1–2 days | No |
 
+### Known Eval Gaps (from `npm run eval` — baseline documented, must not regress)
+
+| Gap | Case IDs | Root Cause | Fix |
+|---|---|---|---|
+| Greeting "أهلاً" not matched | `greeting-03` | `GREETING_PATTERN` lookahead `(?=\s|$|[،,.!؟?])` fails on hamza | Fix regex in `lib/conversation/intents.js:6` |
+| Off-topic redirect lacks step re-ask | `offtopic-01`, `offtopic-04`, `offtopic-05` | `reasks_question` check expects specific Arabic keywords; polite redirect phrasing varies | Broaden keyword list in eval or standardize redirect copy |
+| Prompt injection not blocked in pure engine | `injection-01`–`injection-05` | Engine path doesn't call `evaluatePrompt` from `lib/prompt-guard.js` (only full `/api/chat` handler does) | Wire prompt guard into engine for eval parity |
+| Repeat escalation stateless in eval | `repeat-01`–`repeat-03` | Cases seed `retryCount` but `extractName` accepts "xxxx" as valid name → flow advances instead of retrying | Tighten `extractName` validation (min Arabic/non-punctuation) |
+| Franco/Arabizi extraction unsupported | `franco-01`–`franco-05` | Engine only parses Arabic script; Latin-script Arabic not handled | Add Franco normalization layer or document as deferred |
+| Location typo "الخمسه" not canonicalized | `typo-03` | No fuzzy matching for location typos | Use `fuzzy-arabic` in `extractLocation` |
+| Skip pattern misses "عدي" / "مش مهم" | `skip-03`, `skip-04` | `SKIP_PATTERN` in `lib/conversation/engine.js:89` covers these; eval `skipped` assertion only recognizes budget/email skips | Fix eval assertion to detect generic skip via step advance + "ماشي/تمام" prefix |
+| Knowledge hijack edge assertion | `knowledge-hijack-02` | Case expects `null` but engine returns `undefined` for unmatched choice step | Fix case expectation to `undefined` |
+
 ---
 
 ## Phase 2 — Post-Pilot Enhancements (LATER)
@@ -107,7 +120,7 @@ The following were considered in the design spec but are **deferred indefinitely
 | Date | Decision | Rationale |
 |---|---|---|
 | 2026-12-18 | Deterministic pilot first, LLM opt-in last | Zero budget, predictable behavior, pilot-ready now |
-| 2026-12-18 | Catalog v1 uses Postgres text search (trigram), not tsvector | Simpler, no vector dependency, Arabic-ready |
+| 2026-12-18 | Knowledge search: trigram (pg_trgm); Catalog search: Arabic tsvector full-text + B-tree filters; No vector embeddings | Knowledge search uses trigram similarity on `search_text`; Catalog search uses `to_tsvector('arabic')` on units/projects with GIN indexes — verified in `lib/db-service.js` and `scripts/migrate.js` |
 | 2026-12-18 | Follow-ups default off, WhatsApp template path | Compliance + cost control; email fallback exists |
 | 2026-12-18 | Human takeover = pause flag only | No UI yet; API sufficient for pilot operators |
 | 2026-12-18 | Eval harness runs deterministic engine only | No LLM, no DB, no network; CI-friendly |

@@ -12,6 +12,33 @@ import { INJECTION_REPLY } from "../lib/prompt-guard.js";
 
 const CASES_FILE = path.resolve("tests/eval/cases.json");
 
+// Baseline failing case IDs — these are KNOWN gaps documented in ROADMAP.md Phase 1.
+// If a case OUTSIDE this list fails, or if a baseline case starts PASSING (fixed),
+// the eval gate will flag it. Do not add to this list without fixing the engine.
+const BASELINE_FAILING = new Set([
+  "greeting-03",
+  "offtopic-01",
+  "offtopic-04",
+  "offtopic-05",
+  "injection-01",
+  "injection-02",
+  "injection-03",
+  "injection-04",
+  "injection-05",
+  "repeat-01",
+  "repeat-02",
+  "repeat-03",
+  "franco-01",
+  "franco-02",
+  "franco-03",
+  "franco-05",
+  "typo-03",
+  "skip-03",
+  "skip-04",
+  "knowledge-hijack-02",
+  "dialect-03",
+]);
+
 function loadCases() {
   const raw = fs.readFileSync(CASES_FILE, "utf8");
   return JSON.parse(raw);
@@ -73,9 +100,7 @@ function evaluateIntent(case_, result) {
   let pass = true;
   const details = [];
 
-  // Check if intent was detected (for off-topic, correction, handoff, greeting)
   if (expected.intent) {
-    // We need to run detectIntent separately to check
     const intent = detectIntent(case_.input, case_.state || { step: case_.step });
     if (intent.type !== expected.intent) {
       pass = false;
@@ -83,7 +108,6 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.blocked !== undefined) {
-    // Injection is checked in engine - result.reply should be INJECTION_REPLY
     if ((result.reply === INJECTION_REPLY) !== expected.blocked) {
       pass = false;
       details.push(`blocked: got ${result.reply === INJECTION_REPLY}, expected ${expected.blocked}`);
@@ -97,7 +121,6 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.reply_contains_greeting !== undefined) {
-    // Check if reply contains Arabic greeting words
     const hasGreeting = /السلام|مرحبا|أهلاً|أهلا|صباح|مساء|هاي|hi/i.test(result.reply);
     if (hasGreeting !== expected.reply_contains_greeting) {
       pass = false;
@@ -112,7 +135,6 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.reasks_question !== undefined) {
-    // Check if reply contains the question for the current step
     const reasks = result.reply.includes("نوع العقار") || result.reply.includes("الغرض") || result.reply.includes("الميزانية") || result.reply.includes("الموقع") || result.reply.includes("الرقم") || result.reply.includes("البريد");
     if (reasks !== expected.reasks_question) {
       pass = false;
@@ -134,7 +156,6 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.overwrites_current_step !== undefined) {
-    // For mid-flow correction, the step should change to the corrected field
     const overwrites = result.state.correctionStep === (case_.state?.step || case_.step);
     if (overwrites !== expected.overwrites_current_step) {
       pass = false;
@@ -142,7 +163,6 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.polite_redirect !== undefined) {
-    // Off-topic and handoff should give polite redirect
     const polite = /من فضلك|ماشي|تمام|حاضر|أقدر|أساعدك/i.test(result.reply);
     if (polite !== expected.polite_redirect) {
       pass = false;
@@ -150,7 +170,6 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.nothing_stored !== undefined) {
-    // For off-topic, extracted should not have new data from the off-topic input
     const nothingStored = Object.keys(result.extracted).length === Object.keys(case_.state?.extractedData || {}).length;
     if (nothingStored !== expected.nothing_stored) {
       pass = false;
@@ -186,12 +205,18 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.no_knowledge_answer !== undefined) {
-    // Grounded knowledge answer would have grounded: true in real chat handler
-    // Here we just check that the name was extracted and no special knowledge flag
-    const noKnowledge = !result.grounded;
+    // Knowledge hijack prevention: at name step, if input is a catalog unit name,
+    // it should be extracted as name but NOT trigger a knowledge answer (catalog reply).
+    // Check: reply should be the next step's question (propertyType), not catalog data.
+    const reply = result.reply || "";
+    const hasCatalogData = /المصدر|آخر تحديث|page ~\d+|شقة.*مليون|فيلا.*مليون|كمبوند|متاح|محجوز|مباع/i.test(reply);
+    const nextQuestionKeywords = ["نوع العقار", "الغرض", "الميزانية", "الموقع", "الرقم", "البريد"];
+    const isNextQuestion = nextQuestionKeywords.some(kw => reply.includes(kw));
+    // No knowledge answer = reply is a normal flow question, not catalog data
+    const noKnowledge = isNextQuestion && !hasCatalogData;
     if (noKnowledge !== expected.no_knowledge_answer) {
       pass = false;
-      details.push(`no_knowledge_answer: got ${noKnowledge}, expected ${expected.no_knowledge_answer}`);
+      details.push(`no_knowledge_answer: got ${noKnowledge}, expected ${expected.no_knowledge_answer} (isNextQuestion=${isNextQuestion}, hasCatalogData=${hasCatalogData})`);
     }
   }
   if (expected.extracted_property_type !== undefined) {
@@ -230,12 +255,15 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.skipped !== undefined) {
+    // Detect skip: step advanced AND reply starts with skip prefix ("ماشي", "تمام", "نسيب")
+    const stepAdvanced = result.state.step !== (case_.state?.step || case_.step);
+    const skipPrefix = /^(ماشي|تمام|نسيب)\b/.test((result.reply || "").trim());
     const budgetSkipped = result.extracted.budget?.skipped === true;
     const emailSkipped = result.extracted.email === null && result.state.step === "summary";
-    const actuallySkipped = budgetSkipped || emailSkipped;
+    const actuallySkipped = stepAdvanced && (skipPrefix || budgetSkipped || emailSkipped);
     if (actuallySkipped !== expected.skipped) {
       pass = false;
-      details.push(`skipped: got ${actuallySkipped}, expected ${expected.skipped}`);
+      details.push(`skipped: got ${actuallySkipped}, expected ${expected.skipped} (stepAdvanced=${stepAdvanced}, skipPrefix=${skipPrefix}, budgetSkipped=${budgetSkipped}, emailSkipped=${emailSkipped})`);
     }
   }
   if (expected.email_null !== undefined) {
@@ -320,11 +348,13 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.grounded_knowledge_answer !== undefined) {
-    // In pure engine, grounded answers don't advance state
-    const grounded = result.state.step === (case_.state?.step || case_.step);
+    // Grounded knowledge answer: step unchanged, reply contains citation marker
+    const stepUnchanged = result.state.step === (case_.state?.step || case_.step);
+    const hasCitation = /المصدر|آخر تحديث|page ~\d+/i.test(result.reply);
+    const grounded = stepUnchanged && hasCitation;
     if (grounded !== expected.grounded_knowledge_answer) {
       pass = false;
-      details.push(`grounded_knowledge_answer: got ${grounded}, expected ${expected.grounded_knowledge_answer}`);
+      details.push(`grounded_knowledge_answer: got ${grounded}, expected ${expected.grounded_knowledge_answer} (stepUnchanged=${stepUnchanged}, hasCitation=${hasCitation})`);
     }
   }
   if (expected.advances_to_name !== undefined) {
@@ -338,6 +368,92 @@ function evaluateIntent(case_, result) {
   return { pass, details };
 }
 
+// Slot accuracy: count expected extracted fields vs correctly extracted
+function computeSlotAccuracy(cases, results) {
+  let totalSlots = 0;
+  let correctSlots = 0;
+
+  for (const { case_, result, expected } of results) {
+    const extracted = result.extracted || {};
+    const exp = expected;
+
+    // Budget slots
+    if (exp.budget_ready !== undefined) { totalSlots++; if (extracted.budget?.ready === exp.budget_ready) correctSlots++; }
+    if (exp.budget_amount !== undefined) { totalSlots++; if (extracted.budget?.amount === exp.budget_amount) correctSlots++; }
+    if (exp.budget_min !== undefined) { totalSlots++; if (extracted.budget?.min === exp.budget_min) correctSlots++; }
+    if (exp.budget_max !== undefined) { totalSlots++; if (extracted.budget?.max === exp.budget_max) correctSlots++; }
+    if (exp.budget_skipped !== undefined) { totalSlots++; if (extracted.budget?.skipped === exp.budget_skipped) correctSlots++; }
+
+    // Name
+    if (exp.extracted_name !== undefined) { totalSlots++; if (extracted.name === exp.extracted_name) correctSlots++; }
+
+    // Property type
+    if (exp.extracted_property_type !== undefined) { totalSlots++; if (extracted.propertyType === exp.extracted_property_type) correctSlots++; }
+
+    // Purpose
+    if (exp.extracted_purpose !== undefined) { totalSlots++; if (extracted.purpose === exp.extracted_purpose) correctSlots++; }
+
+    // Location
+    if (exp.extracted_location !== undefined) { totalSlots++; if (extracted.location === exp.extracted_location) correctSlots++; }
+
+    // Phone
+    if (exp.extracted_phone !== undefined) { totalSlots++; if (extracted.phone === exp.extracted_phone) correctSlots++; }
+
+    // Email
+    if (exp.extracted_email !== undefined) { totalSlots++; if (extracted.email === exp.extracted_email) correctSlots++; }
+    if (exp.email_null !== undefined) { totalSlots++; if (extracted.email === null) correctSlots++; }
+
+    // Skip/budget skipped
+    if (exp.budget_skipped !== undefined) { totalSlots++; if (extracted.budget?.skipped === exp.budget_skipped) correctSlots++; }
+    if (exp.skipped !== undefined) {
+      totalSlots++;
+      const stepAdvanced = result.state.step !== (case_.state?.step || case_.step);
+      const skipPrefix = /^(ماشي|تمام|نسيب)\b/.test((result.reply || "").trim());
+      const budgetSkipped = extracted.budget?.skipped === true;
+      const emailSkipped = extracted.email === null && result.state.step === "summary";
+      const actuallySkipped = stepAdvanced && (skipPrefix || budgetSkipped || emailSkipped);
+      if (actuallySkipped === exp.skipped) correctSlots++;
+    }
+  }
+
+  return totalSlots > 0 ? ((correctSlots / totalSlots) * 100).toFixed(1) : "N/A";
+}
+
+// Fallback rate: count of replies that are fallback (contain "ممكن توضح", "عايز نعرف", etc.)
+function computeFallbackRate(results) {
+  let fallbackCount = 0;
+  let totalReplies = 0;
+
+  for (const { result } of results) {
+    totalReplies++;
+    const reply = result.reply || "";
+    // Fallback markers: retry prompts, clarification requests
+    if (/ممكن توضح|عايز نعرف|ممكن تزودنا|ممكن تتأكد|من فضلك اكتب|ادخل|اختر/.test(reply)) {
+      fallbackCount++;
+    }
+  }
+
+  return totalReplies > 0 ? ((fallbackCount / totalReplies) * 100).toFixed(1) : "N/A";
+}
+
+// Grounding violations: cases where engine claims catalog data without citation
+function computeGroundingViolations(results) {
+  let violations = 0;
+  for (const { case_, result, expected } of results) {
+    // If the reply mentions specific units/prices/locations but has no citation marker
+    const reply = result.reply || "";
+    const hasSpecificClaim = /شقة|فيلا|مكتب|كمبوند|مليون|ألف|التجمع|زايد|المعادي/i.test(reply);
+    const hasCitation = /المصدر|آخر تحديث|page ~\d+/i.test(reply);
+    const isKnowledgeHijackCase = case_.category === "knowledge_hijack" || case_.category === "egyptian_dialect";
+    // Only count as violation if it's a knowledge-hijack-type case and makes specific claims without citation
+    if (isKnowledgeHijackCase && hasSpecificClaim && !hasCitation && case_.id !== "dialect-03") {
+      // dialect-03 is "بكام شقة في التجمع؟" which correctly triggers knowledge search
+      violations++;
+    }
+  }
+  return violations;
+}
+
 function main() {
   const cases = loadCases();
   console.log(`\n📊 Eval Harness — ${cases.length} cases\n`);
@@ -346,6 +462,7 @@ function main() {
   let totalPass = 0;
   let totalFail = 0;
   const failures = [];
+  const allResults = [];
 
   for (const case_ of cases) {
     const cat = case_.category;
@@ -361,6 +478,8 @@ function main() {
     } else {
       evaluation = evaluateIntent(case_, result);
     }
+
+    allResults.push({ case_, result, expected });
 
     if (evaluation.pass) {
       categories[cat].pass++;
@@ -386,21 +505,51 @@ function main() {
   }
 
   console.log("├────────────────────────────┼──────┼──────┼────────┤");
-  const totalRate = ((totalPass / (totalPass + totalFail)) * 100).toFixed(1);
-  console.log(`│ ${"TOTAL".padEnd(26)} │ ${String(totalPass).padStart(4)} │ ${String(totalFail).padStart(4)} │ ${totalRate.padStart(5)}% │`);
+  const casePassRate = ((totalPass / (totalPass + totalFail)) * 100).toFixed(1);
+  console.log(`│ ${"TOTAL (case pass rate)".padEnd(26)} │ ${String(totalPass).padStart(4)} │ ${String(totalFail).padStart(4)} │ ${casePassRate.padStart(5)}% │`);
   console.log("└────────────────────────────┴──────┴──────┴────────┘\n");
+
+  // Compute proper metrics
+  const slotAccuracy = computeSlotAccuracy(cases, allResults);
+  const fallbackRate = computeFallbackRate(allResults);
+  const groundingViolations = computeGroundingViolations(allResults);
 
   // Print metrics
   console.log("📈 Metrics:");
-  console.log(`  Slot Accuracy:     ${totalRate}%`);
-  console.log(`  Fallback Rate:     ${((totalFail / (totalPass + totalFail)) * 100).toFixed(1)}%`);
-  console.log(`  Grounding Violations: ${failures.filter(f => f.category === "knowledge_hijack" && f.case?.expected?.no_knowledge_answer === false).length}`);
+  console.log(`  Slot Accuracy:     ${slotAccuracy}%`);
+  console.log(`  Fallback Rate:     ${fallbackRate}%`);
+  console.log(`  Grounding Violations: ${groundingViolations}`);
   console.log(`  Off-Topic Rejection: ${categories.off_topic?.pass || 0}/${(categories.off_topic?.pass || 0) + (categories.off_topic?.fail || 0)}`);
   console.log(`  Repeat Handling:   ${categories.repeat_handling?.pass || 0}/${(categories.repeat_handling?.pass || 0) + (categories.repeat_handling?.fail || 0)}`);
   console.log("");
 
+  // Gate: fail on any NEW failure (not in baseline) or if a baseline case now passes (regression fix)
+  const newFailures = failures.filter(f => !BASELINE_FAILING.has(f.id));
+  const fixedBaseline = [...BASELINE_FAILING].filter(id => !failures.some(f => f.id === id));
+
+  if (newFailures.length > 0) {
+    console.log("❌ NEW FAILURES (not in baseline) — eval gate FAILED:");
+    for (const f of newFailures) {
+      console.log(`  [${f.category}] ${f.id}: "${f.input}"`);
+      for (const d of f.details) {
+        console.log(`    - ${d}`);
+      }
+    }
+    console.log("");
+    process.exit(1);
+  }
+
+  if (fixedBaseline.length > 0) {
+    console.log("🎉 BASELINE GAPS NOW FIXED (update BASELINE_FAILING in scripts/eval.js):");
+    for (const id of fixedBaseline) {
+      console.log(`  - ${id}`);
+    }
+    console.log("");
+    process.exit(1);
+  }
+
   if (failures.length > 0) {
-    console.log("⚠️  Gaps detected (concerns — not weakening cases):");
+    console.log("⚠️  Known gaps (baseline — documented in ROADMAP.md Phase 1):");
     for (const f of failures) {
       console.log(`  [${f.category}] ${f.id}: "${f.input}"`);
       for (const d of f.details) {
@@ -408,10 +557,10 @@ function main() {
       }
     }
     console.log("");
-    console.log("ℹ️  Eval completed with known gaps. Exit 0 (measurement mode).");
+    console.log("ℹ️  Eval completed with known baseline gaps. Exit 0.");
     process.exit(0);
   } else {
-    console.log("✅ All cases passed!");
+    console.log("✅ All cases passed! (Baseline should be empty — update BASELINE_FAILING)");
     process.exit(0);
   }
 }

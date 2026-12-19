@@ -347,8 +347,9 @@ POST   /api/knowledge/files/:id/reindex      # body { tenantId?, mapping? }
 
 **Search implementation:** knowledge search uses **PostgreSQL trigram similarity** (`pg_trgm`) on
 the precomputed `search_text` column — no `tsvector`/full-text search, no vector embeddings.
-Catalog search (structured unit filters) uses the `units` table with Postgres text operators and
-B-tree indexes on `external_id`, `project_id`, `availability`, `property_type`, `purpose`.
+Catalog search (structured unit filters) uses the `units` table with **Arabic tsvector full-text
+search** (`to_tsvector('arabic')` with GIN indexes) for `locationText`, and B-tree indexes on
+`external_id`, `project_id`, `availability`, `property_type`, `purpose` for exact filters.
 
 Key rules:
 
