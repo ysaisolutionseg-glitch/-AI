@@ -7,7 +7,7 @@ import path from "node:path";
 import { createConversationEngine } from "../lib/conversation/engine.js";
 import { getTemplate } from "../lib/templates/index.js";
 import { parseBudget } from "../lib/budget.js";
-import { detectIntent } from "../lib/conversation/intents.js";
+import { detectIntent, currentQuestion } from "../lib/conversation/intents.js";
 import { INJECTION_REPLY } from "../lib/prompt-guard.js";
 
 const CASES_FILE = path.resolve("tests/eval/cases.json");
@@ -15,22 +15,11 @@ const CASES_FILE = path.resolve("tests/eval/cases.json");
 // Baseline failing case IDs — these are KNOWN gaps documented in ROADMAP.md Phase 1.
 // If a case OUTSIDE this list fails, or if a baseline case starts PASSING (fixed),
 // the eval gate will flag it. Do not add to this list without fixing the engine.
+//
+// dialect-03: the eval runs the DB-free engine, which cannot query a tenant
+// catalogue; replying with a citation marker without stored rows would
+// fabricate provenance, so the case stays open (see ROADMAP.md Phase 1).
 const BASELINE_FAILING = new Set([
-  "greeting-03",
-  "offtopic-01",
-  "offtopic-04",
-  "offtopic-05",
-  "injection-01",
-  "injection-02",
-  "injection-03",
-  "injection-04",
-  "injection-05",
-  "franco-01",
-  "franco-02",
-  "franco-03",
-  "franco-05",
-  "typo-03",
-  "knowledge-hijack-02",
   "dialect-03",
 ]);
 
@@ -130,7 +119,15 @@ function evaluateIntent(case_, result) {
     }
   }
   if (expected.reasks_question !== undefined) {
-    const reasks = result.reply.includes("نوع العقار") || result.reply.includes("الغرض") || result.reply.includes("الميزانية") || result.reply.includes("الموقع") || result.reply.includes("الرقم") || result.reply.includes("البريد");
+    // The reply must re-ask the CURRENT step's question. Compare against the
+    // real template question (with {name} resolved) — exactly what the engine
+    // re-asks — instead of a keyword heuristic that misses steps whose
+    // question wording differs from the field label.
+    const caseState = case_.state || { step: case_.step, data: {} };
+    const question = currentQuestion(caseState, getTemplate("realestate"));
+    const reasks = question
+      ? result.reply.includes(question)
+      : ["نوع العقار", "الغرض", "الميزانية", "الموقع", "الرقم", "البريد"].some((kw) => result.reply.includes(kw));
     if (reasks !== expected.reasks_question) {
       pass = false;
       details.push(`reasks_question: got ${reasks}, expected ${expected.reasks_question}`);

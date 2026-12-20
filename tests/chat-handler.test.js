@@ -415,4 +415,42 @@ describe("POST /api/chat — paused sessions (human takeover)", () => {
     expect(memoryStoreState.channel_sessions).toHaveLength(0);
     expect(memoryStoreState.conversations).toHaveLength(0);
   });
+
+  it("echoes the stored session state when a paused client sends a divergent body state", async () => {
+    const tenant = await createTenant({ name: "Divergent Agency", slug: "divergent-agency" });
+    expect(tenant).not.toBeNull();
+    const session = await pauseWebSession(tenant.id);
+
+    // A stale or tampered widget echoes a state that differs from the server's.
+    const divergentState = {
+      step: "phone",
+      data: { name: "Someone Else", phone: "01000000000" },
+      extractedData: { name: "Someone Else", phone: "01000000000" },
+    };
+    const { response, json } = await postChat({
+      message: "01000000000",
+      clientId: tenant.id,
+      state: divergentState,
+    });
+
+    expect(response.status).toBe(200);
+    expect(json.paused).toBe(true);
+    expect(json.reply).toBe("");
+    expect(json.quickReplies).toBeNull();
+    expect(json.isComplete).toBe(false);
+    expect(json.leadId).toBeNull();
+
+    // The response echoes the STORED session state, not the divergent body.
+    const stored = await getChannelSession(tenant.id, "web", tenant.id);
+    expect(json.state).toEqual(stored.state);
+    expect(json.state.step).toBe("name");
+    expect(json.extracted).toEqual(stored.state.extractedData || {});
+    expect(json.extracted.name).toBeUndefined();
+
+    // Storage kept the same state and the session stays paused.
+    expect(stored.state.step).toBe("name");
+    expect(stored.state.data.name).toBeUndefined();
+    expect(stored.botPaused).toBe(true);
+    expect(session.state.step).toBe("name");
+  });
 });

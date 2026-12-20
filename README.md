@@ -232,8 +232,9 @@ Arabic answers, LLM tool calling, and the admin knowledge section. Phase 7
 (client onboarding, white-label branding, landing pages, client-scoped
 leads/analytics, admin Clients panel) adds the tenant onboarding, landing,
 scope, branding and admin-client suites. The suite currently reports
-**1119 passed | 8 skipped (1127 total) across 98 passed test files and 1 skipped
-test file**; the skipped file is the opt-in Neon integration suite
+**1508 passed | 8 skipped (1516 total) across 118 passed test files and 1 skipped
+test file** (observed 2026-12-20 on `fix/pilot-eval-gaps`); the skipped file is
+the opt-in Neon integration suite
 (`tests/integration`), skipped unless `YSP_TEST_DATABASE_URL` is set.
 
 ---
@@ -325,6 +326,9 @@ them, and send a test message.
 `telegramWebhookSecret`, or `webhookSecret`. They must be set per tenant via the admin API or dashboard.
 The env vars above (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, etc.) are used only by the
 admin "test send" feature and do not substitute for per-tenant webhook verification.
+The one exception is `WHATSAPP_VERIFY_TOKEN`: when a tenant's channel config omits `verifyToken`,
+the runtime env value is used for Meta's GET callback handshake only — message verification still
+requires the per-tenant secrets above.
 
 ---
 

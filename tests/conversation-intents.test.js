@@ -6,6 +6,17 @@ describe("lib/conversation/intents — detection", () => {
     expect(detectIntent(message, { step: "name" }).type).toBe("GREETING");
   });
 
+  it.each(["أهلاً", "مرحبًا", "أهلاً!", "صباح الخير"])(
+    "detects %s as a greeting despite diacritics and punctuation",
+    (message) => {
+      expect(detectIntent(message, { step: "name" }).type).toBe("GREETING");
+    },
+  );
+
+  it("does not treat greeting-like substrings of other words as greetings", () => {
+    expect(detectIntent("اسلامي كان اسمي", { step: "name" }).type).toBe("NONE");
+  });
+
   it.each(["خطأ", "عدلت"])("detects %s as a correction", (message) => {
     expect(detectIntent(message, { step: "summary" }).type).toBe("CORRECTION");
   });

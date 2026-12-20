@@ -2,7 +2,7 @@
 
 **Generated:** 2026-12-18  
 **Branch:** pilot-readiness (Tasks 1–5 complete)  
-**Test Suite:** 110 files, 1255+ tests (1247 passed, 8 skipped)
+**Test Suite:** 118 test files, 1508 passed / 8 skipped (1516 total) on `fix/pilot-eval-gaps` (base main `8f3e6e2` measured 117 files / 1466 passed / 8 skipped)
 
 | Capability | Status | Evidence | Pilot-Ready? |
 |---|---|---|---|
