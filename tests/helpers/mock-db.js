@@ -194,6 +194,16 @@ export const markUnitsNotInListAsReserved = vi.fn(async (tenantId, externalIds) 
 export const updateKnowledgeFileSyncInfo = vi.fn(async (tenantId, fileId, params) => memory.updateKnowledgeFileSyncInfo(tenantId, fileId, params));
 export const resolveTenantId = vi.fn(async (tenantId) => memory.resolveTenantId(tenantId));
 
+// Tenant users (client portal, migration v5)
+export const createTenantUser = vi.fn(async (input) => memory.createTenantUser(input));
+export const getTenantUserByEmail = vi.fn(async (email) => memory.getTenantUserByEmail(email));
+export const getTenantUserById = vi.fn(async (id) => memory.getTenantUserById(id));
+export const setTenantUserStatus = vi.fn(async (userId, status) => memory.setTenantUserStatus(userId, status));
+export const updateTenantUserPassword = vi.fn(async (userId, passwordHash) =>
+  memory.updateTenantUserPassword(userId, passwordHash),
+);
+export const touchTenantUserLogin = vi.fn(async (userId) => memory.touchTenantUserLogin(userId));
+
 export function resetMockDb() {
   memory.resetMemoryStore();
   vi.clearAllMocks();

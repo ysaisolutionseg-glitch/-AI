@@ -11,6 +11,14 @@ import { leadHandler } from "../api/lead.js";
 import { widgetConfigHandler, widgetLeadHandler } from "../api/widget.js";
 import { templatesHandler } from "../api/templates.js";
 import { requireAdmin, createSessionToken, setSessionCookie, clearSessionCookie, verifyAdminPassword } from "../lib/admin.js";
+import {
+  requireTenantUser,
+  createSessionToken as createPortalSessionToken,
+  setSessionCookie as setPortalSessionCookie,
+  clearSessionCookie as clearPortalSessionCookie,
+  verifyPassword as verifyPortalPassword,
+  hashPassword as hashPortalPassword,
+} from "../lib/portal-auth.js";
 import { auditAdmin } from "../lib/audit.js";
 import { securityMiddleware, isOriginAllowedAsync, clearOriginCache } from "../lib/security.js";
 import { isWebhookUrlSafe } from "../lib/webhook.js";
@@ -21,7 +29,7 @@ import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backu
 import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
 import { verifySchemaVersion } from "../lib/migrate.js";
 import { safeEqual } from "../lib/secure-compare.js";
-import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant } from "../lib/db-service.js";
+import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant, getTenantUserByEmail, getTenantUserById, updateTenantUserPassword, touchTenantUserLogin } from "../lib/db-service.js";
 import { getLandingCopy } from "../lib/landing/copy.js";
 import { renderLandingPage } from "../lib/landing/render.js";
 import { getTemplate, TEMPLATES } from "../lib/templates/index.js";
@@ -113,6 +121,7 @@ async function ensureBootstrap() {
       await leadStore.assertReady();
       await leadsStore.assertReady();
       await adminLoginStore.assertReady();
+      await portalLoginStore.assertReady();
       await landingStore.assertReady();
       // Verify provider rate limit store
       const { getProviderRateLimitStore } = await import("../api/chat.js");
@@ -172,6 +181,7 @@ const chatStore = createRateLimitStore("chat", config.rateLimit.chat.windowMs);
 const leadStore = createRateLimitStore("lead", config.rateLimit.lead.windowMs);
 const leadsStore = createRateLimitStore("leads", config.rateLimit.leads.windowMs);
 export const adminLoginStore = createRateLimitStore("admin-login", config.rateLimit.adminLogin.windowMs);
+export const portalLoginStore = createRateLimitStore("portal-login", config.rateLimit.portalLogin.windowMs);
 const landingStore = createRateLimitStore("landing", config.rateLimit.landing.windowMs);
 
 const chatRateLimit = rateLimit({
@@ -217,6 +227,26 @@ const adminLoginRateLimit = rateLimit({
   store: adminLoginStore,
   handler: (req, res) => {
     return res.status(429).json({ error: { code: "RATE_LIMITED", message: RATE_LIMITED_MESSAGE }, message: RATE_LIMITED_MESSAGE });
+  },
+});
+
+const PORTAL_LOCKED_MESSAGE = "تم تجاوز عدد محاولات الدخول — حاول مرة أخرى بعد قليل";
+
+const portalLoginRateLimit = rateLimit({
+  windowMs: config.rateLimit.portalLogin.windowMs,
+  limit: config.rateLimit.portalLogin.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  store: portalLoginStore,
+  handler: (req, res) => {
+    const resetTime = req.rateLimit?.resetTime;
+    const retryAfterSeconds = resetTime
+      ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+      : Math.ceil(config.rateLimit.portalLogin.windowMs / 1000);
+    return res
+      .status(429)
+      .json({ error: { code: "PORTAL_LOCKED", message: PORTAL_LOCKED_MESSAGE, retryAfterSeconds } });
   },
 });
 
@@ -892,6 +922,78 @@ app.post("/api/admin/login", adminLoginRateLimit, async (req, res) => {
 
 app.post("/api/admin/logout", (req, res) => {
   clearSessionCookie(res);
+  return res.json({ ok: true });
+});
+
+// ---- Client portal (tenant users) ------------------------------------------
+// The portal session namespace (lib/portal-auth.js) is independent from the
+// admin one: logging into the portal never grants admin, and each logout
+// clears only its own cookie. tenantId always comes from the session, never
+// from the request body or query.
+
+const INVALID_CREDENTIALS_MESSAGE = "بيانات الدخول غير صحيحة";
+
+// Anti-enumeration: an unknown email must not answer faster than a wrong
+// password, so every failure runs one scrypt verification — against a
+// throwaway hash (never stored) when the account does not exist.
+let unknownEmailHashPromise = null;
+function unknownEmailPasswordHash() {
+  if (!unknownEmailHashPromise) {
+    unknownEmailHashPromise = hashPortalPassword("ys-portal-unknown-account-placeholder");
+  }
+  return unknownEmailHashPromise;
+}
+
+app.post("/api/portal/login", portalLoginRateLimit, async (req, res) => {
+  const { email, password } = req.body || {};
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const user = normalizedEmail ? await getTenantUserByEmail(normalizedEmail) : null;
+  const passwordOk =
+    typeof password === "string" &&
+    (await verifyPortalPassword(password, user ? user.passwordHash : await unknownEmailPasswordHash()));
+  // One generic failure for unknown email, wrong password and disabled
+  // accounts alike — no user enumeration.
+  if (!user || user.status !== "active" || !passwordOk) {
+    return res
+      .status(401)
+      .json({ error: { code: "INVALID_CREDENTIALS", message: INVALID_CREDENTIALS_MESSAGE } });
+  }
+  // Clear the login failure counter on successful login (mirrors admin).
+  const clientIp = ipKeyGenerator(req.ip || req.headers?.["x-forwarded-for"] || "unknown");
+  try {
+    await portalLoginStore.resetKey(clientIp);
+  } catch {
+    // Ignore errors - don't block login if reset fails
+  }
+  await touchTenantUserLogin(user.id);
+  const token = createPortalSessionToken({ id: user.id, tenantId: user.tenantId });
+  setPortalSessionCookie(res, token);
+  return res.json({ ok: true, user: { email: user.email, tenantId: user.tenantId } });
+});
+
+app.post("/api/portal/logout", requireTenantUser, (req, res) => {
+  clearPortalSessionCookie(res);
+  return res.json({ ok: true });
+});
+
+app.post("/api/portal/change-password", requireTenantUser, async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof newPassword !== "string" || newPassword.trim().length < 8) {
+    return res.status(400).json({
+      error: { code: "WEAK_PASSWORD", message: "كلمة السر الجديدة لازم تكون 8 حروف على الأقل" },
+    });
+  }
+  const user = await getTenantUserById(req.portalUser.id);
+  const currentOk =
+    typeof currentPassword === "string" &&
+    Boolean(user) &&
+    (await verifyPortalPassword(currentPassword, user.passwordHash));
+  if (!user || !currentOk) {
+    return res
+      .status(400)
+      .json({ error: { code: "INVALID_CREDENTIALS", message: INVALID_CREDENTIALS_MESSAGE } });
+  }
+  await updateTenantUserPassword(user.id, await hashPortalPassword(newPassword));
   return res.json({ ok: true });
 });
 
