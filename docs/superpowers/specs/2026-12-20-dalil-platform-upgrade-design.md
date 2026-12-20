@@ -80,8 +80,9 @@ rules", not a model with a prompt.
 ## 3. Constraints
 
 - Zero-budget AI to start: NVIDIA (owner has keys) as the first provider; free/cheap providers as
-  fallback; paid later. Cost controls that already exist (`LLM_MAX_TOKENS_PER_TENANT_PER_DAY`,
-  `LLM_MAX_MESSAGES_PER_TENANT_PER_DAY`) stay enforced.
+  fallback; paid later. The cost-control **limits** exist in config (`LLM_MAX_TOKENS_PER_TENANT_PER_DAY`,
+  `LLM_MAX_MESSAGES_PER_TENANT_PER_DAY`, lib/config.js:65-66) but are not enforced on any call path
+  today; wiring that enforcement is part of Phase 4 (§5.5).
 - Existing stack unchanged: Express server (`src/server.js`), Neon PostgreSQL, Vercel functions,
   classic-script frontend, Vitest. No new paid services, no bundler, no frontend framework.
 - Migrations are append-only versions in `lib/migrate.js` + mirrored `lib/schema.sql`
@@ -95,12 +96,16 @@ rules", not a model with a prompt.
 - Tenant branding fields already exist in `tenants.config` jsonb: `primaryColor`, `accentColor`,
   `logo`, `phone`, `email` (lib/schema.sql:291) — the portal reuses them, nothing new to store for
   v1 identity.
-- LLM usage is already recorded per tenant per day with `by_provider` breakdown in the `llm_usage`
-  table (`lib/llm/cost-tracking.js`) and exposed via `GET /api/llm/usage` (admin). The upgrade adds
-  aggregation and UI, not new collection.
+- LLM usage **infrastructure** exists — the `llm_usage` table (migration, lib/migrate.js:211-221),
+  `recordLLMUsage()` with a `by_provider` breakdown (`lib/llm/cost-tracking.js`) and the admin
+  endpoint `GET /api/llm/usage` — but nothing in the live call path records usage (the provider
+  call never reads the response's `usage` field, lib/ai/provider-registry.js:468-550), so a fresh
+  deployment's table is empty. **This upgrade wires collection and enforcement into the call
+  paths (Phase 4)**; Phase 3's UI reads what is collected.
 - Multi-industry templates already exist in `lib/templates/index.js` (real-estate, clinic,
-  restaurant, beauty, education, gym) with per-industry LLM scope in
-  `buildLLMSystemPrompt()` — vertical-neutrality continues from here.
+  restaurant, beauty, education, gym); the per-industry LLM scope lives in
+  `buildLLMSystemPrompt()` (`lib/llm/hybrid-engine.js:101-130`) — vertical-neutrality continues
+  from here.
 
 ## 4. Approaches Considered
 
@@ -145,11 +150,12 @@ rules", not a model with a prompt.
 ### 5.1 Auth split (Phase 1 — foundation)
 
 - New migration v5: `tenant_users` table — `id UUID PK`, `tenant_id TEXT NOT NULL REFERENCES
-  tenants(id) ON DELETE CASCADE`, `email TEXT NOT NULL` (lowercased, unique **per tenant** via
-  `UNIQUE (tenant_id, email)`), `password_hash TEXT NOT NULL`, `role TEXT NOT NULL DEFAULT
-  'owner'`, `status TEXT NOT NULL DEFAULT 'active'`, `created_at`, `last_login_at`. Password
-  hashing with Node's built-in `crypto.scrypt` (same dependency-free approach the repo favours;
-  verify what exists first — if a bcrypt family package is already a dependency, use it instead).
+  tenants(id) ON DELETE CASCADE`, `email TEXT NOT NULL` (lowercased, **globally unique** —
+  `UNIQUE (email)`: one email owns one portal account; the owner creates accounts and can use
+  email aliases for multi-company users; this keeps the login form a simple email + password),
+  `password_hash TEXT NOT NULL`, `role TEXT NOT NULL DEFAULT 'owner'`, `status TEXT NOT NULL
+  DEFAULT 'active'`, `created_at`, `last_login_at`. Password hashing with Node's built-in
+  `crypto.scrypt` (no bcrypt-family dependency exists in the repo — verified).
 - Separate cookie namespace for portal sessions: `__Host-ys_portal` (prod) / `ys_portal` (dev),
   HMAC-signed with a dedicated `PORTAL_SESSION_SECRET` env (falls back to a derived key from
   `ADMIN_SESSION_SECRET` only if unset — flagged in docs as a soft fallback). Session payload
@@ -160,8 +166,9 @@ rules", not a model with a prompt.
   Every portal API route uses this — no route accepts a tenantId from the client.
 - Admin gets the inverse power: `POST /api/admin/tenants/:id/accounts` (create/reset-password/
   deactivate) behind `requireAdmin` + `auditAdmin` (pattern exists at src/server.js:345).
-- Portal login route `POST /api/portal/login` with its own rate-limit store + lockout (mirroring
-  the admin login lockout at src/server.js:174). Logout, and change-password endpoints included.
+- Portal login route `POST /api/portal/login` (email + password; email is globally unique per §5.1)
+  with its own rate-limit store + lockout (mirroring the admin login lockout at src/server.js:174).
+  Logout, and change-password endpoints included.
 - Admin remains usable simultaneously — different cookie means logging into the portal never
   ends an admin session and vice versa.
 
@@ -184,6 +191,11 @@ rules", not a model with a prompt.
      src/server.js:405-448 behind requireAdmin; portal adds tenant-scoped variants).
   4. **Knowledge** — list knowledge files/rows for the tenant, upload CSV/Excel (the Task-4
      import pipeline with dry-run already exists), edit/add Q&A rows, see availability.
+     Manually added Q&A entries live in a **synthetic per-tenant "manual Q&A" file**
+     (controller ruling): `knowledge_rows.file_id` is NOT NULL with CASCADE delete
+     (lib/schema.sql:187-196), so manual entries attach to one lazily-created, clearly-labelled
+     file row that is protected from deletion in every UI and code path (deleting learned
+     answers accidentally is an anti-goal). The reindex/checksum flow must tolerate it.
   5. **Widget** — the embed snippet with the tenant's clientId prefilled, allowed origins editor
      (exists: `/api/tenants/:id/origins`), and a live preview link.
   6. **Notifications** — bell with unread badge + list (§5.4).
@@ -203,12 +215,14 @@ rules", not a model with a prompt.
      estimated cost (existing `DEFAULT_COST_PER_1K_TOKENS` map extended per provider), remaining
      daily budget, sortable and filterable by month.
   4. **AI Models** — the model pool screen (§5.5): cards per provider with health dot, add-model
-     flow, test button (endpoint exists), enable/disable, fallback order (drag or up/down),
-     purpose tags.
-  5. **System** — health (DB connected, schema version, Redis rate-limit store, cron auth),
-     recent runtime error summary (from a new lightweight admin endpoint reading recent errors —
-     source of truth stays Vercel logs; we surface only what we can query), audit log viewer
-     (audit_admin records already exist).
+     flow, test button (the existing test endpoint, fixed to the normalized base-URL convention),
+     enable/disable, fallback order (drag or up/down), purpose tags, recent model events list.
+  5. **System** — health (DB connected, schema version, Redis rate-limit store, cron auth) and
+     the audit log viewer (audit_admin records already exist). A "recent runtime errors" panel is
+     **dropped for v1** (controller ruling): `logError` writes to per-instance ephemeral `/tmp`
+     on Vercel (lib/monitoring.js:46-60, lib/config.js:27-31), so there is nothing durable to
+     query; error visibility stays in the Vercel dashboard until a log-drain integration is added
+     as a future item.
 - Remove from admin's default view: per-tenant leads/conversation browsing moves to a
   "support mode" behind an explicit click (owner still needs it for support, but it is no longer
   the home screen).
@@ -224,14 +238,33 @@ rules", not a model with a prompt.
   so future delivery channels are additive.
 - Portal: unread count + list + mark-read (`GET /api/portal/notifications`, `PATCH
   /api/portal/notifications/:id/read`, polling every 30s — no websockets this phase).
+- The table stays **tenant-scoped** (`tenant_id NOT NULL`): platform-side events (model flips)
+  surface in the admin AI Models screen via health status + recent model events (§5.5), not via
+  this table.
 
 ### 5.5 AI model layer — smart pool with health (Phase 4)
 
-- **Provider presets** (new `lib/ai/presets.js`): `nvidia` → base URL
-  `https://integrate.api.nvidia.com/v1` (OpenAI-compatible), `deepseek` →
-  `https://api.deepseek.com`, `google` → Gemini OpenAI-compatible endpoint, `openai` →
-  `https://api.openai.com/v1`, `custom` → owner-typed base URL (validated by the existing
-  `validateBaseUrl` + SSRF guard).
+- **One pool, both surfaces (controller ruling):** the DB provider registry is the single source
+  for every LLM call — web/widget chat AND WhatsApp/Telegram. Today the web path already uses the
+  registry (`api/chat.js` → `generateReplyWithProviders`) while the channel path's hybrid engine
+  uses a dormant env-based registry (`initializeLLMProviders()` is never called in production, so
+  `getFirstAvailableProvider()` returns null there). Phase 4 rewires the hybrid engine's provider
+  acquisition to the DB pool; the env keys (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`)
+  and `LLM_FALLBACK_CHAIN` remain only as bootstrap fallback when the registry has no enabled
+  providers. There is no wholesale consolidation of the web path onto `hybridProcess` — the two
+  call sites keep their contracts; what they share is the pool, the guardrail layer (§5.6) and
+  the usage wiring.
+- **Base-URL convention (fixes an existing inconsistency):** stored provider base URLs are
+  **without** the `/v1` suffix (e.g. `https://integrate.api.nvidia.com`); every call appends the
+  versioned path explicitly (`/v1/chat/completions`, `/v1/models`). The current code is
+  inconsistent — chat appends `/chat/completions` with no `/v1` (lib/ai/provider-registry.js:448)
+  while the test probe builds `${base_url}/v1/models` (lib/ai/provider-registry.js:351), which
+  404s for `/v1`-inclusive URLs. The registry normalizes on read and the test/discovery endpoints
+  are fixed to match; existing rows (if any) are normalized by migration or on first update.
+- **Provider presets** (new `lib/ai/presets.js`): `nvidia` → `https://integrate.api.nvidia.com`
+  (OpenAI-compatible), `deepseek` → `https://api.deepseek.com`, `google` → Gemini
+  OpenAI-compatible endpoint, `openai` → `https://api.openai.com`, `custom` → owner-typed base
+  URL (validated by the existing `validateBaseUrl` + SSRF guard).
 - **Add-model flow (owner enters name + key only):** owner picks a preset (default NVIDIA) and
   enters name + key → the server calls the preset's `GET /v1/models` with the key → returns the
   model list → owner ticks one or more models → the system creates one provider row per selected
@@ -246,8 +279,16 @@ rules", not a model with a prompt.
   priority healthy provider matching the purpose; on failure → mark, increment, and immediately
   fail over to the next; 2 consecutive failures → `down` with a cooldown (5 min), a background
   probe (existing cron pattern) retries with a cheap 1-token ping and restores to `healthy` on
-  success. All transitions auditable and visible as a health dot in admin; a model flip also
-  raises a `system` notification to the **admin** surface.
+  success. All transitions are auditable and visible as a health dot in admin plus a
+  **"recent model events"** list on the AI Models screen (fed by `status`/`last_error`/audit
+  records — no separate admin-notification mechanism; the `notifications` table stays
+  tenant-scoped per §5.4).
+- **Usage collection + budget enforcement (wired here, not assumed):** the provider call reads
+  the response's `usage` field and calls the existing `recordLLMUsage()` (per tenant, per day,
+  with `by_provider`); `checkRateLimit()` from `lib/llm/cost-tracking.js` is enforced **before**
+  each LLM call in both call paths (web and channels), so `LLM_MAX_TOKENS_PER_TENANT_PER_DAY` /
+  `LLM_MAX_MESSAGES_PER_TENANT_PER_DAY` become real limits: exceeded → deterministic-only replies
+  for the rest of the day, logged, visible in admin Usage & Cost.
 - **Purpose routing:** chat conversations prefer `chat-fast` first, `chat-strong` as fallback;
   document/data understanding tasks (Phase 5 ingestion, future PDF parsing) prefer
   `chat-strong`/embedding-capable models. The hybrid engine's `getFirstAvailableProvider()` is
@@ -258,10 +299,17 @@ rules", not a model with a prompt.
 
 ### 5.6 LLM layer with strict rules (Phase 5)
 
-- The hybrid engine (`lib/llm/hybrid-engine.js`) stays the architecture: deterministic rule
-  engine runs first and owns flow/extraction/scoring; the LLM is invoked only for (i) natural
-  language help when the rule engine would otherwise retry/fall back, and (ii) phrasing grounded
-  answers from retrieved knowledge/catalogue rows.
+- **Where it lives (controller ruling):** a **shared guardrail layer** (new module, e.g.
+  `lib/llm/guardrails.js`: prompt contract builder + context injection + post-checks) consumed by
+  **both** call paths — the web/widget path (`api/chat.js` → provider registry →
+  `lib/conversation/system-prompt.js`, which becomes the primary prompt to upgrade) and the
+  channel path (`lib/conversation/handler.js` → hybrid engine, whose dormant LLM fallback comes
+  alive on the shared pool). Each call site keeps its own response contract (web:
+  `{reply, extracted}`; hybrid: `{reply, extracted, isComplete}`); the rules, context injection,
+  post-checks and ask-and-learn are shared. In both paths the deterministic rule engine runs
+  first and owns flow/extraction/scoring; the LLM is invoked only for (i) natural-language help
+  when the rule engine would otherwise retry/fall back, and (ii) phrasing grounded answers from
+  retrieved knowledge/catalogue rows.
 - **System prompt contract (upgraded from the existing `buildLLMSystemPrompt`):** identity
   (assistant of the tenant's company, not "YS AI"), Egyptian dialect by default, mirror the
   client's dialect when detectable; answer only from the provided context (retrieved knowledge
@@ -272,12 +320,13 @@ rules", not a model with a prompt.
 - **Context injection:** only the top-k retrieved knowledge rows and catalogue matches for this
   tenant are placed in the prompt — the model sees nothing else, so it *cannot* leak other
   tenants or invent beyond the provided rows.
-- **Post-checks (deterministic, tested):** (1) grounding — every number/date/unit-id in the
-  model reply must exist in the provided context, else the reply is discarded and the
-  deterministic fallback answer is used (the eval harness's grounding-violation detector becomes
-  a runtime check); (2) off-topic — reply must pass the intent layer's scope check; (3) dialect —
-  Arabic output required. Any violation logs a `llm_guardrail_violation` (metric + admin
-  visibility) and never reaches the customer.
+- **Post-checks (deterministic, tested):** (1) grounding — a **new runtime checker** (extracted
+  from and stricter than the eval harness's citation heuristic, which only covers specific
+  case categories): every number, date and unit-id appearing in the model reply must exist in the
+  injected context, else the reply is discarded and the deterministic fallback answer is used;
+  (2) off-topic — reply must pass the intent layer's scope check; (3) dialect — Arabic output
+  required. Any violation logs a `llm_guardrail_violation` (metric + admin visibility) and never
+  reaches the customer.
 - **Ask-and-learn:** when the rule engine has no grounded answer, the LLM is given the context
   and if it cannot answer honestly, the flow: polite "هسأل الفريق وأرجعلك" + a `knowledge_gaps`
   record (migration v6 bundles: tenant, question, conversation ref, status open/answered) shown
@@ -287,8 +336,17 @@ rules", not a model with a prompt.
 ### 5.7 Learning loop (Phase 6)
 
 - Knowledge gaps dashboard (admin + portal): open/closed per tenant, time-to-answer.
-- Every closed gap adds a sanitized case to `tests/eval/cases.json` when generic, or to the
-  tenant's knowledge rows when tenant-specific — the eval suite grows from real questions.
+- Every closed gap adds the answer to the tenant's knowledge rows (§5.2 synthetic manual-Q&A
+  file) — and when the question is generic (not tenant-specific), a sanitized case joins the
+  **LLM guardrail test suite** (below), so the suite grows from real questions.
+- **LLM behaviour testing (controller ruling):** `npm run eval` / `tests/eval/cases.json` stay
+  deterministic-only (rule engine, no LLM, no DB, no network) — an LLM-flavoured case there would
+  either fail or pass vacuously. Instead, a separate **LLM guardrail suite** (Vitest) tests the
+  §5.6 layer with an adversarial stub provider (scripted replies that invent prices, go
+  off-topic, answer in the wrong language, or cite absent context) asserting each violating reply
+  is discarded and the deterministic fallback is served; plus recorded-fixture tests for the
+  prompt contract and context injection. The eval gate stays honest because the LLM layer has its
+  own honest gate.
 - Monthly per-tenant quality snapshot (portal Overview): answered-instantly %, gaps opened,
   gaps closed, hot leads produced — the "value story".
 
@@ -299,9 +357,9 @@ rules", not a model with a prompt.
 | 1 | Auth split | tenant_users, portal auth, admin account management | — |
 | 2 | Client portal | portal shell + identity, overview/leads/analytics/knowledge/widget, notifications v1 | 1 |
 | 3 | Admin re-engineering | 5-section IA, brand refresh, usage & cost screens | 1 (2 for cross-links) |
-| 4 | AI model layer | presets, add-model flow, health/failover, purpose routing | — (can parallel 2/3 after 1) |
-| 5 | LLM strict layer | upgraded prompt contract, grounding post-checks, ask-and-learn | 4 |
-| 6 | Learning loop | gaps dashboard, eval growth, value snapshot | 5 |
+| 4 | AI model layer | presets + normalized base-URL convention, add-model flow, health/failover, purpose routing, **usage recording + budget enforcement wired into both call paths**, hybrid engine rewired to the DB pool | — (can parallel 2/3 after 1) |
+| 5 | LLM strict layer | shared guardrail layer (prompt contract, context injection, grounding/off-topic/dialect post-checks) on both call paths, ask-and-learn, LLM guardrail suite | 4 |
+| 6 | Learning loop | gaps dashboard, guardrail-suite growth, value snapshot | 5 |
 
 Phases 1–3 are sequential; 4 can start once 1 lands (models are admin-surface work); 5 needs 4;
 6 needs 5. Each phase: tests first, one conventional commit per task, independent review per task,
@@ -326,11 +384,17 @@ reviewer/manager).
 3. Adding a model end-to-end requires exactly: preset choice + name + key (+ tick models from the
    discovered list). No other field is mandatory.
 4. With the primary model forced to fail, a chat turn still completes via the next healthy model
-   without user-visible error; the flip is visible in admin.
+   without user-visible error — on **both** the web and the channel paths; the flip is visible in
+   admin.
 5. For every LLM-assisted reply containing a number/date/unit-id, that value exists in the
-   injected context (verified by runtime check + eval cases); violations never reach the customer.
+   injected context (verified by the runtime grounding check + the LLM guardrail suite);
+   violations never reach the customer.
 6. Off-topic requests ("اعملي موقع") get the polite refusal reply and never trigger tool or
    catalogue calls.
 7. Hot lead → notification row → unread badge on the client's portal within one poll interval.
-8. Full existing suite stays green; every new feature has Vitest coverage; `npm run eval` gate
-   remains honest.
+8. Full existing suite stays green; every new feature has Vitest coverage; `npm run eval` stays
+   deterministic-only and its gate remains honest; the LLM guardrail suite provides the LLM
+   layer's own honest gate.
+9. Per-tenant token/message usage is recorded on every real LLM call and the daily caps are
+   enforced before the call (exceeded → deterministic-only for the rest of the day), visible in
+   admin Usage & Cost.
