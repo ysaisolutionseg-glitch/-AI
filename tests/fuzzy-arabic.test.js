@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { normalizeArabic, levenshtein, fuzzyMatch, propertyTypes, purposes } from "../lib/fuzzy-arabic.js";
+import {
+  normalizeArabic,
+  levenshtein,
+  fuzzyMatch,
+  fuzzyMatchWords,
+  propertyTypes,
+  purposes,
+} from "../lib/fuzzy-arabic.js";
 
 describe("lib/fuzzy-arabic — normalization", () => {
   it("normalizes alef variants to bare alef", () => {
@@ -56,5 +63,52 @@ describe("lib/fuzzy-arabic — fuzzyMatch", () => {
   it("returns null when nothing is close enough", () => {
     expect(fuzzyMatch("كلام عشوائي جدا", propertyTypes, 2)).toBeNull();
     expect(fuzzyMatch("", propertyTypes)).toBeNull();
+  });
+});
+
+describe("lib/fuzzy-arabic — fuzzyMatchWords (word-level location matching)", () => {
+  const locations = [
+    "التجمع الخامس",
+    "الشيخ زايد",
+    "العاصمة الإدارية",
+    "مدينة نصر",
+    "المعادي",
+    "المهندسين",
+    "أكتوبر",
+    "حدائق أكتوبر",
+    "غير ذلك",
+  ];
+
+  it("canonicalizes a misspelled word inside a multi-word location", () => {
+    expect(fuzzyMatchWords("التجمع الخمسه", locations)).toBe("التجمع الخامس");
+  });
+
+  it("canonicalizes hamza and ta-marbuta spelling variants", () => {
+    expect(fuzzyMatchWords("اكتوبر", locations)).toBe("أكتوبر");
+  });
+
+  it("does not fuzzy-match words shorter than 4 characters", () => {
+    // "شيخ" (3 chars) is below the fuzzy floor, so the article-less writing
+    // stays unmatched rather than guessed.
+    expect(fuzzyMatchWords("شيخ زايد", locations)).toBeNull();
+  });
+
+  it("prefers the longest fully matched option", () => {
+    expect(fuzzyMatchWords("حدائق اكتوبر", locations)).toBe("حدائق أكتوبر");
+  });
+
+  it("never canonicalizes a partial mention of an option", () => {
+    expect(fuzzyMatchWords("الخمسه", locations)).toBeNull();
+    expect(fuzzyMatchWords("مدينة", ["مدينة نصر", "غير ذلك"])).toBeNull();
+  });
+
+  it("keeps loose short-word typos unmatched", () => {
+    expect(fuzzyMatchWords("غير ده", locations)).toBeNull();
+  });
+
+  it("returns null for empty input or no options", () => {
+    expect(fuzzyMatchWords("", locations)).toBeNull();
+    expect(fuzzyMatchWords("التجمع الخمسه", [])).toBeNull();
+    expect(fuzzyMatchWords("التجمع الخمسه", null)).toBeNull();
   });
 });

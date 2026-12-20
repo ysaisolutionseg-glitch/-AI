@@ -445,11 +445,14 @@ export async function chatHandler(req, res) {
       state: session.state,
       nowIso,
     });
+    // Echo the STORED session state (not the client-supplied body state
+    // resolved into engineState) so the response agrees with what the server
+    // keeps while the human takeover is active.
     return res.json({
       reply: "",
       quickReplies: null,
-      state: engineState,
-      extracted: engineState?.extractedData || {},
+      state: session.state,
+      extracted: session.state?.extractedData || {},
       isComplete: false,
       leadId: null,
       paused: true,

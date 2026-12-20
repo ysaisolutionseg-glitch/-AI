@@ -325,6 +325,9 @@ them, and send a test message.
 `telegramWebhookSecret`, or `webhookSecret`. They must be set per tenant via the admin API or dashboard.
 The env vars above (`TELEGRAM_BOT_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, etc.) are used only by the
 admin "test send" feature and do not substitute for per-tenant webhook verification.
+The one exception is `WHATSAPP_VERIFY_TOKEN`: when a tenant's channel config omits `verifyToken`,
+the runtime env value is used for Meta's GET callback handshake only — message verification still
+requires the per-tenant secrets above.
 
 ---
 

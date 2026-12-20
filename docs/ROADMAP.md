@@ -47,15 +47,22 @@ Targeted fixes that unblock real pilots without changing the deterministic archi
 
 ### Known Eval Gaps (from `npm run eval` — baseline documented, must not regress)
 
+The 2026-12-19 fix wave closed 15 of the 16 baseline gaps (79/80 cases pass). The
+remaining gap:
+
 | Gap | Case IDs | Root Cause | Fix |
 |---|---|---|---|
-| Greeting "أهلاً" not matched | `greeting-03` | `GREETING_PATTERN` lookahead `(?=\s|$|[،,.!؟?])` fails on hamza | Fix regex in `lib/conversation/intents.js:6` |
-| Off-topic redirect lacks step re-ask | `offtopic-01`, `offtopic-04`, `offtopic-05` | `reasks_question` check expects specific Arabic keywords; polite redirect phrasing varies | Broaden keyword list in eval or standardize redirect copy |
-| Prompt injection not blocked in pure engine | `injection-01`–`injection-05` | Engine path doesn't call `evaluatePrompt` from `lib/prompt-guard.js` (only full `/api/chat` handler does) | Wire prompt guard into engine for eval parity |
-| Franco/Arabizi extraction unsupported | `franco-01`, `franco-02`, `franco-03`, `franco-05` | Engine only parses Arabic script; Latin-script Arabic not handled | Add Franco normalization layer or document as deferred |
-| Location typo "الخمسه" not canonicalized | `typo-03` | No fuzzy matching for location typos | Use `fuzzy-arabic` in `extractLocation` |
-| Dialect knowledge answer lacks citation | `dialect-03` | Engine replies with step question (budget) instead of grounded knowledge answer with citation | Wire knowledge search into engine for dialect queries |
-| Knowledge hijack edge assertion | `knowledge-hijack-02` | Case expects `null` but engine returns `undefined` for unmatched choice step | Fix case expectation to `undefined` |
+| Dialect knowledge answer lacks citation | `dialect-03` | The eval harness runs the DB-free engine, which cannot query a tenant catalogue; a citation marker without stored rows would fabricate provenance (the production path answers via `maybeAnswerKnowledge` in the handlers, before the engine runs) | Requires DB-backed knowledge wiring inside the engine (async, breaks the "eval = no DB" decision) — deferred; the case must not be satisfied with a fake citation |
+
+Closed in the same wave (fixed in `BASELINE_FAILING`, no longer tracked): `greeting-03`
+(greeting detection now strips diacritics, so "أهلاً" matches), `offtopic-01/04/05`
+(the eval `reasks_question` check now compares against the real template question of
+the current step), `injection-01`–`injection-05` (prompt-injection guard runs inside
+the engine, and the channel handler now logs blocked turns like the web handler),
+`franco-01/02/03/05` (new `lib/franco-arabic.js` word map applied in name/choice/
+purpose/location extraction), `typo-03` (word-level location fuzzy matching in
+`lib/fuzzy-arabic.js`), and `knowledge-hijack-02` (a failed choice step records an
+explicit `null`, matching the skip convention).
 
 ---
 
