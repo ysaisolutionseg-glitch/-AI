@@ -78,6 +78,7 @@ import {
   deleteProvider,
   testConnection as testProviderConnection,
 } from "../api/ai-providers.js";
+import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -1034,6 +1035,12 @@ app.post("/api/portal/change-password", requireTenantUser, async (req, res) => {
   await updateTenantUserPassword(user.id, await hashPortalPassword(newPassword));
   return res.json({ ok: true });
 });
+
+// Portal leads + conversation transcripts (client portal). Both routes run
+// under requireTenantUser and resolve tenantId from the portal session only —
+// a tenantId in the query string is ignored by design.
+app.get("/api/portal/leads", requireTenantUser, portalLeadsListHandler);
+app.get("/api/portal/leads/:id", requireTenantUser, portalLeadDetailHandler);
 
 app.get("/api/admin/audit", requireAdmin, async (req, res) => {
   const { limit = 100, offset = 0, actor, action, tenantId } = req.query;
