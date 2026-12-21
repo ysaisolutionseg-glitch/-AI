@@ -64,6 +64,12 @@ import {
 } from "../api/channels.js";
 import { knowledgeRouter } from "../api/knowledge.js";
 import { pauseTenantSessionHandler, resumeTenantSessionHandler } from "../api/admin/sessions.js";
+import {
+  createTenantAccountHandler,
+  listTenantAccountsHandler,
+  resetTenantAccountPasswordHandler,
+  setTenantAccountStatusHandler,
+} from "../api/admin/accounts.js";
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   listProviders,
@@ -898,6 +904,38 @@ app.patch(
   requireAdmin,
   auditAdmin("session.resume"),
   resumeTenantSessionHandler,
+);
+
+// Tenant account management (client portal accounts, migration v5): create
+// portal logins for a tenant, reset their password and enable/disable them.
+// The tenant path param is the canonical tenant id, used as-is; the :userId
+// routes address an account by its id alone.
+app.get(
+  "/api/admin/tenants/:tenantId/accounts",
+  leadsRateLimit,
+  requireAdmin,
+  listTenantAccountsHandler,
+);
+app.post(
+  "/api/admin/tenants/:tenantId/accounts",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("account.create"),
+  createTenantAccountHandler,
+);
+app.post(
+  "/api/admin/accounts/:userId/reset-password",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("account.reset-password"),
+  resetTenantAccountPasswordHandler,
+);
+app.post(
+  "/api/admin/accounts/:userId/set-status",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("account.set-status"),
+  setTenantAccountStatusHandler,
 );
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);

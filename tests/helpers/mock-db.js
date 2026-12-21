@@ -203,6 +203,9 @@ export const updateTenantUserPassword = vi.fn(async (userId, passwordHash) =>
   memory.updateTenantUserPassword(userId, passwordHash),
 );
 export const touchTenantUserLogin = vi.fn(async (userId) => memory.touchTenantUserLogin(userId));
+export const listTenantUsersByTenant = vi.fn(async (tenantId) =>
+  memory.listTenantUsersByTenant(tenantId),
+);
 
 export function resetMockDb() {
   memory.resetMemoryStore();
