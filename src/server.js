@@ -79,6 +79,8 @@ import {
   testConnection as testProviderConnection,
 } from "../api/ai-providers.js";
 import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
+import { portalKnowledgeRouter } from "../api/portal/knowledge.js";
+import { portalWidgetHandler, portalOriginsUpdateHandler } from "../api/portal/widget.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -1041,6 +1043,14 @@ app.post("/api/portal/change-password", requireTenantUser, async (req, res) => {
 // a tenantId in the query string is ignored by design.
 app.get("/api/portal/leads", requireTenantUser, portalLeadsListHandler);
 app.get("/api/portal/leads/:id", requireTenantUser, portalLeadDetailHandler);
+
+// Portal knowledge manager + widget/origins (client portal). The knowledge
+// router mounts under requireTenantUser so every route resolves the tenant
+// from the session only; the manual Q&A file it manages is protected from
+// deletion in every path (this router and the admin delete handler).
+app.use("/api/portal/knowledge", requireTenantUser, portalKnowledgeRouter);
+app.get("/api/portal/widget", requireTenantUser, portalWidgetHandler);
+app.put("/api/portal/origins", requireTenantUser, portalOriginsUpdateHandler);
 
 app.get("/api/admin/audit", requireAdmin, async (req, res) => {
   const { limit = 100, offset = 0, actor, action, tenantId } = req.query;

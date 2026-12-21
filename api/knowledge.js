@@ -13,12 +13,16 @@ import {
   deleteKnowledgeFileForTenant,
   getKnowledgeFileForTenant,
   importKnowledgeFile,
+  isManualKnowledgeFile,
   listKnowledgeFilesForTenant,
   previewKnowledgeFile,
   reindexKnowledgeFile,
 } from "../lib/knowledge/service.js";
 
-const STATUS_BY_CODE = {
+// STATUS_BY_CODE and sendError are shared with the portal knowledge router
+// (api/portal/knowledge.js) so both surfaces answer knowledge errors with the
+// same codes and statuses.
+export const STATUS_BY_CODE = {
   empty_file: 400,
   file_required: 400,
   invalid_mapping: 400,
@@ -36,7 +40,7 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 },
 });
 
-function sendError(res, error) {
+export function sendError(res, error) {
   const status = STATUS_BY_CODE[error?.code];
   if (!status) return false;
   const body = {
@@ -49,7 +53,7 @@ function sendError(res, error) {
   return true;
 }
 
-function parseMapping(value) {
+export function parseMapping(value) {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value === "object" && !Array.isArray(value)) return value;
   try {
@@ -80,7 +84,7 @@ function fileIdFrom(req) {
   return String(req.params?.id ?? "").trim();
 }
 
-function parseUpload(req, res, next) {
+export function parseUpload(req, res, next) {
   upload.single("file")(req, res, (error) => {
     if (!error) return next();
     if (error instanceof multer.MulterError) {
@@ -200,7 +204,21 @@ knowledgeRouter.delete("/files/:id", async (req, res, next) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return undefined;
-    const result = await deleteKnowledgeFileForTenant(tenantId, fileIdFrom(req));
+    const fileId = fileIdFrom(req);
+    // The synthetic manual Q&A file is protected from deletion in every path
+    // (milestone-1 plan ruling): the admin surface refuses it just like the
+    // portal route does. Reading through the tenant-scoped getter first keeps
+    // a missing/foreign file answering 404 exactly as before.
+    const file = await getKnowledgeFileForTenant(tenantId, fileId);
+    if (isManualKnowledgeFile(file)) {
+      return res.status(409).json({
+        error: {
+          code: "MANUAL_FILE_PROTECTED",
+          message: "ملف الأسئلة اليدوية محمي ومينفعش يتحذف.",
+        },
+      });
+    }
+    const result = await deleteKnowledgeFileForTenant(tenantId, fileId);
     return res.json(result);
   } catch (error) {
     if (sendError(res, error)) return undefined;
