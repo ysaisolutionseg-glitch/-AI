@@ -82,6 +82,8 @@ import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/l
 import { portalKnowledgeRouter } from "../api/portal/knowledge.js";
 import { portalNotificationsRouter } from "../api/portal/notifications.js";
 import { portalWidgetHandler, portalOriginsUpdateHandler } from "../api/portal/widget.js";
+import { portalBrandingHandler } from "../api/portal/branding.js";
+import { portalAnalyticsHandler } from "../api/portal/analytics.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -1056,6 +1058,22 @@ app.use("/api/portal/knowledge", requireTenantUser, portalKnowledgeRouter);
 app.use("/api/portal/notifications", requireTenantUser, portalNotificationsRouter);
 app.get("/api/portal/widget", requireTenantUser, portalWidgetHandler);
 app.put("/api/portal/origins", requireTenantUser, portalOriginsUpdateHandler);
+
+// Portal branding + analytics (client portal). Branding validates the
+// tenant's config colors/logo server-side (invalid values fall back to the
+// platform palette); analytics re-scopes the admin overview to the session
+// tenant — a tenantId in the query string is ignored by design.
+app.get("/api/portal/branding", requireTenantUser, portalBrandingHandler);
+app.get("/api/portal/analytics", requireTenantUser, portalAnalyticsHandler);
+
+// The portal page itself: the static SPA shell. It ships platform-branded
+// and login-first; tenant identity is applied client-side from
+// /api/portal/branding after the session probe (never baked into the HTML).
+// Served as root + relative path: send's dotfile guard false-positives on
+// every "." segment of an absolute path (e.g. a checkout under ~/.local).
+app.get("/portal", (req, res) => {
+  res.sendFile("index.html", { root: path.join(publicDir, "portal") });
+});
 
 app.get("/api/admin/audit", requireAdmin, async (req, res) => {
   const { limit = 100, offset = 0, actor, action, tenantId } = req.query;

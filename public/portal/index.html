@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-page="portal">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="بوابة العملاء على منصة YS Dalil: بيانات شركتك وإشعاراتها في مكان واحد." />
+    <title>YS Dalil — بوابة العملاء</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/css/brand-tokens.css" />
+    <link rel="stylesheet" href="/portal/portal.css" />
+  </head>
+  <body>
+    <!-- Login view: platform-branded only. No tenant data exists before the
+         session probe succeeds, so nothing tenant-specific is rendered here. -->
+    <div id="portal-login-view" class="portal-login">
+      <div class="portal-login-card">
+        <div class="portal-login-brand">YS Dalil</div>
+        <h1 class="portal-login-title" data-i18n="portal.login.title">بوابة العملاء</h1>
+        <p class="portal-login-subtitle" data-i18n="portal.login.subtitle">سجّل دخولك عشان تشوف بيانات شركتك</p>
+        <form id="portal-login-form" class="portal-login-form" novalidate>
+          <label class="portal-field" for="portal-login-email">
+            <span class="portal-field-label" data-i18n="portal.login.email">البريد الإلكتروني</span>
+            <input id="portal-login-email" name="email" type="email" autocomplete="email" required />
+          </label>
+          <label class="portal-field" for="portal-login-password">
+            <span class="portal-field-label" data-i18n="portal.login.password">كلمة المرور</span>
+            <input id="portal-login-password" name="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button id="portal-login-submit" type="submit" class="portal-btn portal-btn-primary" data-i18n="portal.login.submit">دخول</button>
+          <p id="portal-login-error" class="portal-form-error" role="alert" aria-live="polite"></p>
+        </form>
+        <p class="portal-login-note" data-i18n="portal.login.platformNote">منصة YS Dalil</p>
+      </div>
+    </div>
+
+    <!-- App view: tenant-branded. Hidden until /api/portal/branding confirms
+         a live portal session; identity is applied client-side, never baked
+         into this HTML. -->
+    <div id="portal-app-view" class="portal-app" hidden>
+      <header class="portal-header">
+        <div class="portal-header-brand">
+          <img id="portal-brand-logo" class="portal-brand-logo" alt="" hidden />
+          <div class="portal-brand-text">
+            <span id="portal-brand-name" class="portal-brand-name"></span>
+            <span class="portal-brand-sub" data-i18n="portal.brand.portal">بوابة العملاء</span>
+          </div>
+        </div>
+        <div class="portal-header-actions">
+          <button id="portal-language-toggle" type="button" class="portal-btn portal-btn-ghost" data-i18n="portal.language.toggle">English</button>
+          <button id="portal-logout" type="button" class="portal-btn portal-btn-ghost" data-i18n="portal.logout">تسجيل الخروج</button>
+        </div>
+      </header>
+
+      <div class="portal-layout">
+        <nav id="portal-nav" class="portal-nav" aria-label="portal navigation"></nav>
+
+        <main class="portal-main">
+          <section id="portal-section-overview" class="portal-section">
+            <h2 id="portal-section-overview-title" class="portal-section-title"></h2>
+            <div id="portal-overview-strip" class="portal-stat-strip"></div>
+            <p id="portal-overview-note" class="portal-note"></p>
+          </section>
+
+          <section id="portal-section-leads" class="portal-section" hidden>
+            <h2 id="portal-section-leads-title" class="portal-section-title"></h2>
+            <div class="portal-table-wrap">
+              <table class="portal-table">
+                <thead id="portal-leads-thead"></thead>
+                <tbody id="portal-leads-tbody"></tbody>
+              </table>
+            </div>
+            <div id="portal-lead-detail" class="portal-panel" hidden>
+              <div class="portal-panel-head">
+                <h3 id="portal-lead-detail-title" class="portal-panel-title"></h3>
+                <button id="portal-lead-detail-close" type="button" class="portal-btn portal-btn-ghost" data-i18n="portal.leads.close">إغلاق</button>
+              </div>
+              <h4 id="portal-lead-detail-attributes-title" class="portal-subtitle"></h4>
+              <div id="portal-lead-detail-attributes" class="portal-attr-grid"></div>
+              <h4 id="portal-lead-detail-transcript-title" class="portal-subtitle"></h4>
+              <div id="portal-lead-detail-messages" class="portal-messages"></div>
+            </div>
+          </section>
+
+          <section id="portal-section-analytics" class="portal-section" hidden>
+            <h2 id="portal-section-analytics-title" class="portal-section-title"></h2>
+            <div class="portal-analytics-grid">
+              <div class="portal-panel">
+                <h3 id="portal-analytics-daily-title" class="portal-panel-title"></h3>
+                <div id="portal-analytics-daily" class="portal-list"></div>
+              </div>
+              <div class="portal-panel">
+                <h3 id="portal-analytics-sources-title" class="portal-panel-title"></h3>
+                <div id="portal-analytics-sources" class="portal-list"></div>
+              </div>
+              <div class="portal-panel">
+                <h3 id="portal-analytics-funnel-title" class="portal-panel-title"></h3>
+                <div id="portal-analytics-funnel" class="portal-list"></div>
+              </div>
+              <div class="portal-panel">
+                <h3 id="portal-analytics-locations-title" class="portal-panel-title"></h3>
+                <div id="portal-analytics-locations" class="portal-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="portal-section-knowledge" class="portal-section" hidden>
+            <h2 id="portal-section-knowledge-title" class="portal-section-title"></h2>
+            <div class="portal-panel">
+              <h3 id="portal-knowledge-upload-title" class="portal-panel-title"></h3>
+              <form id="portal-knowledge-upload-form" class="portal-upload-form">
+                <label class="portal-field" for="portal-knowledge-file">
+                  <span class="portal-field-label" data-i18n="portal.knowledge.upload">رفع ملف</span>
+                  <input id="portal-knowledge-file" type="file" accept=".csv,.xlsx,.xls" />
+                </label>
+                <div class="portal-upload-actions">
+                  <button id="portal-knowledge-dryrun" type="button" class="portal-btn" data-i18n="portal.knowledge.dryRun">معاينة</button>
+                  <button id="portal-knowledge-confirm" type="button" class="portal-btn portal-btn-primary" data-i18n="portal.knowledge.confirm">تأكيد الرفع</button>
+                </div>
+                <div id="portal-knowledge-preview" class="portal-upload-preview"></div>
+              </form>
+            </div>
+            <div class="portal-panel">
+              <h3 id="portal-knowledge-files-title" class="portal-panel-title"></h3>
+              <div id="portal-knowledge-files" class="portal-list"></div>
+            </div>
+            <div class="portal-panel">
+              <h3 id="portal-knowledge-qa-title" class="portal-panel-title"></h3>
+              <form id="portal-knowledge-qa-form" class="portal-qa-form">
+                <label class="portal-field" for="portal-knowledge-question">
+                  <span class="portal-field-label" data-i18n="portal.knowledge.question">السؤال</span>
+                  <input id="portal-knowledge-question" type="text" />
+                </label>
+                <label class="portal-field" for="portal-knowledge-answer">
+                  <span class="portal-field-label" data-i18n="portal.knowledge.answer">الإجابة</span>
+                  <textarea id="portal-knowledge-answer" rows="3"></textarea>
+                </label>
+                <div class="portal-upload-actions">
+                  <button id="portal-knowledge-qa-submit" type="submit" class="portal-btn portal-btn-primary" data-i18n="portal.knowledge.addQa">إضافة سؤال وإجابة</button>
+                </div>
+                <p id="portal-knowledge-qa-status" class="portal-form-status" role="status" aria-live="polite"></p>
+              </form>
+            </div>
+            <div class="portal-panel">
+              <h3 id="portal-knowledge-rows-title" class="portal-panel-title"></h3>
+              <div id="portal-knowledge-rows" class="portal-list"></div>
+            </div>
+          </section>
+
+          <section id="portal-section-widget" class="portal-section" hidden>
+            <h2 id="portal-section-widget-title" class="portal-section-title"></h2>
+            <div class="portal-panel">
+              <h3 id="portal-widget-snippet-title" class="portal-panel-title"></h3>
+              <pre id="portal-widget-snippet" class="portal-snippet" dir="ltr"></pre>
+              <div class="portal-upload-actions">
+                <button id="portal-widget-copy" type="button" class="portal-btn portal-btn-primary" data-i18n="portal.widget.copy">نسخ</button>
+                <span id="portal-widget-copy-status" class="portal-form-status" role="status" aria-live="polite"></span>
+              </div>
+            </div>
+            <div class="portal-panel">
+              <h3 id="portal-widget-origins-title" class="portal-panel-title"></h3>
+              <p class="portal-note" data-i18n="portal.widget.originsHint">سطر لكل موقع https</p>
+              <textarea id="portal-widget-origins" class="portal-textarea" rows="4" dir="ltr"></textarea>
+              <div class="portal-upload-actions">
+                <button id="portal-widget-save" type="button" class="portal-btn portal-btn-primary" data-i18n="portal.widget.saveOrigins">حفظ</button>
+                <span id="portal-widget-save-status" class="portal-form-status" role="status" aria-live="polite"></span>
+              </div>
+            </div>
+          </section>
+
+          <section id="portal-section-notifications" class="portal-section" hidden>
+            <h2 id="portal-section-notifications-title" class="portal-section-title"></h2>
+            <div id="portal-notifications-list" class="portal-list"></div>
+          </section>
+
+          <section id="portal-section-settings" class="portal-section" hidden>
+            <h2 id="portal-section-settings-title" class="portal-section-title"></h2>
+            <div class="portal-panel">
+              <h3 id="portal-settings-branding-title" class="portal-panel-title"></h3>
+              <dl class="portal-branding-preview">
+                <div class="portal-branding-row">
+                  <dt id="portal-settings-company-label"></dt>
+                  <dd id="portal-settings-company"></dd>
+                </div>
+                <div class="portal-branding-row">
+                  <dt id="portal-settings-primary-label"></dt>
+                  <dd><span id="portal-settings-primary-swatch" class="portal-swatch"></span><span id="portal-settings-primary-value" class="portal-mono" dir="ltr"></span></dd>
+                </div>
+                <div class="portal-branding-row">
+                  <dt id="portal-settings-accent-label"></dt>
+                  <dd><span id="portal-settings-accent-swatch" class="portal-swatch"></span><span id="portal-settings-accent-value" class="portal-mono" dir="ltr"></span></dd>
+                </div>
+                <div class="portal-branding-row">
+                  <dt id="portal-settings-logo-label"></dt>
+                  <dd><img id="portal-settings-logo" class="portal-brand-logo" alt="" hidden /><span id="portal-settings-no-logo" class="portal-note"></span></dd>
+                </div>
+              </dl>
+            </div>
+            <div class="portal-panel">
+              <h3 id="portal-settings-password-title" class="portal-panel-title"></h3>
+              <form id="portal-settings-password-form" class="portal-qa-form">
+                <label class="portal-field" for="portal-settings-current">
+                  <span id="portal-settings-current-label" class="portal-field-label"></span>
+                  <input id="portal-settings-current" type="password" autocomplete="current-password" />
+                </label>
+                <label class="portal-field" for="portal-settings-new">
+                  <span id="portal-settings-new-label" class="portal-field-label"></span>
+                  <input id="portal-settings-new" type="password" autocomplete="new-password" />
+                </label>
+                <div class="portal-upload-actions">
+                  <button id="portal-settings-password-submit" type="submit" class="portal-btn portal-btn-primary" data-i18n="portal.settings.submit">حفظ كلمة المرور</button>
+                </div>
+                <p id="portal-settings-password-status" class="portal-form-status" role="status" aria-live="polite"></p>
+              </form>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <script src="/platform-i18n.js"></script>
+    <script src="/portal/portal.js"></script>
+  </body>
+</html>
