@@ -389,3 +389,19 @@ CREATE TABLE IF NOT EXISTS tenant_users (
 );
 
 CREATE INDEX IF NOT EXISTS idx_tenant_users_tenant_id ON tenant_users (tenant_id);
+
+-- Client portal notifications: hot-lead alerts, handoff notices and system
+-- messages. Mirrors migration version 6 in lib/migrate.js.
+CREATE TABLE IF NOT EXISTS notifications (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id  TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  type       TEXT NOT NULL CHECK (type IN ('hot_lead','handoff','knowledge_gap','system')),
+  title      TEXT NOT NULL,
+  body       TEXT,
+  lead_id    UUID REFERENCES leads(id) ON DELETE SET NULL,
+  channel    TEXT NOT NULL DEFAULT 'portal',
+  read_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_tenant_created ON notifications (tenant_id, created_at DESC);

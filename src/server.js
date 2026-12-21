@@ -80,6 +80,7 @@ import {
 } from "../api/ai-providers.js";
 import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
 import { portalKnowledgeRouter } from "../api/portal/knowledge.js";
+import { portalNotificationsRouter } from "../api/portal/notifications.js";
 import { portalWidgetHandler, portalOriginsUpdateHandler } from "../api/portal/widget.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
@@ -1049,6 +1050,10 @@ app.get("/api/portal/leads/:id", requireTenantUser, portalLeadDetailHandler);
 // from the session only; the manual Q&A file it manages is protected from
 // deletion in every path (this router and the admin delete handler).
 app.use("/api/portal/knowledge", requireTenantUser, portalKnowledgeRouter);
+// Portal notifications (client portal). Mounted under requireTenantUser so
+// every route resolves the tenant from the session only; marking another
+// tenant's notification read answers 404 like a missing one.
+app.use("/api/portal/notifications", requireTenantUser, portalNotificationsRouter);
 app.get("/api/portal/widget", requireTenantUser, portalWidgetHandler);
 app.put("/api/portal/origins", requireTenantUser, portalOriginsUpdateHandler);
 

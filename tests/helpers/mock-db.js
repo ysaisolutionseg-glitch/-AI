@@ -207,6 +207,18 @@ export const listTenantUsersByTenant = vi.fn(async (tenantId) =>
   memory.listTenantUsersByTenant(tenantId),
 );
 
+// Notifications (client portal, migration v6)
+export const createNotification = vi.fn(async (input) => memory.createNotification(input));
+export const listNotifications = vi.fn(async (tenantId, options) =>
+  memory.listNotifications(tenantId, options),
+);
+export const markNotificationRead = vi.fn(async (tenantId, notificationId) =>
+  memory.markNotificationRead(tenantId, notificationId),
+);
+export const countUnreadNotifications = vi.fn(async (tenantId) =>
+  memory.countUnreadNotifications(tenantId),
+);
+
 export function resetMockDb() {
   memory.resetMemoryStore();
   vi.clearAllMocks();
