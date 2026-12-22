@@ -492,3 +492,80 @@ npm test
 ```
 
 Observed on 2026-12-15: focused **7 files / 106 tests passed**; full suite **98 files passed, 1 skipped; 1119 tests passed, 8 skipped**.
+
+---
+
+## 24. Admin Re-engineering, Usage/Overview APIs & Client Portal (Milestone 1)
+
+### Admin dashboard — five-section information architecture
+
+The admin dashboard (`/admin` deployed, `/admin.html` local) is rebuilt into exactly
+five sections, switched from a top nav (`#ysa-admin-nav`) with no page reload. The
+per-tenant leads browsing moved off the home screen into an explicit **support mode**
+behind a click (design §5.3 / anti-goal A1 hygiene); it is no longer the default view.
+
+| Section | Contents |
+|---|---|
+| **Overview** | Platform stat cards from `GET /api/admin/overview` (active tenants, leads today, hot leads today, providers enabled/total, DB connected dot, schema version) + the existing daily/weekly stats and performance analytics + quick links to the other sections. No leads table here. |
+| **Clients** | Client onboarding + list, the **Accounts** panel (create / reset password / enable-disable portal accounts via the Task 3 admin endpoints), session pause/resume (human takeover by explicit session id), bot settings, channels, knowledge base, and **support mode** (leads filters/table/pagination/modal revealed on demand). |
+| **Usage & Cost** | Monthly per-tenant `llm_usage` aggregation from `GET /api/admin/usage/monthly?month=YYYY-MM` (tenant, tokens, messages, estimated cost, by-provider split, and the configured daily caps shown honestly as limits) + the existing same-day AI usage panel. |
+| **AI Models** | The existing provider registry list with test/enable/disable. The create/edit form is collapsed under "متقدم — إضافة مزود" (advanced) by default. |
+| **System** | Health panel from `GET /api/admin/health` (DB, schema version, Redis, uptime, version) + an audit-log viewer from `GET /api/admin/audit?limit=50`. |
+
+New admin endpoints (both behind `requireAdmin` + the leads rate limit):
+
+```
+GET /api/admin/usage/monthly?month=YYYY-MM   # { month, tenants: [{ tenantId, tenantName, tokens, messages, cost, byProvider, dailyCap }] }
+GET /api/admin/overview                      # { activeTenants, leadsToday, hotLeadsToday, providers: { total, enabled }, dbConnected, schemaVersion }
+```
+
+Monthly aggregation groups rows by the stored `YYYY-MM-DD` UTC date string (inclusive
+of the 1st and last day of the month, excluding adjacent months) — computed from the
+month string, never from local `Date` parsing. A tenant with usage rows but no tenants
+row still renders with the name "—"; a tenant whose in-month sums are zero is not dropped.
+The daily caps (`tokensLimit` / `messagesLimit`) come from `lib/config.js` and are shown
+as the configured platform limits — the API does not fabricate a "remaining" number.
+
+The admin page is bilingual: `<html data-page="admin">` loads `/platform-i18n.js` before
+the module script, and every new admin string has an `admin.*` key in both the `ar` and
+`en` dictionaries of `public/platform-i18n.js`.
+
+### Client portal
+
+Clients sign in at `/portal` with their own portal account — a separate session
+namespace from the platform admin (a portal session never grants admin access and
+vice versa). The portal shows the tenant's own data under the tenant's company identity
+(logo/colors from `tenants.config`), with in-portal notifications (bell + unread badge).
+
+```
+POST /api/portal/login                        # portal login (rate-limited, generic failure — no enumeration)
+POST /api/portal/logout
+POST /api/portal/change-password
+GET  /api/portal/branding                     # company identity for the shell
+GET  /api/portal/leads[?...]                  # tenant-scoped leads (tenantId from the session only)
+GET  /api/portal/leads/:id                    # lead detail + conversation transcript
+GET  /api/portal/analytics                    # tenant-scoped analytics
+GET  /api/portal/notifications                # in-portal notifications (+ mark-read / unread count)
+GET  /api/portal/widget                       # embed snippet + allowed origins
+/api/portal/knowledge/*                       # tenant knowledge files + protected manual Q&A
+```
+
+Portal accounts are managed by the platform admin from the admin dashboard's Clients →
+Accounts panel (Task 3 endpoints):
+
+```
+GET  /api/admin/tenants/:tenantId/accounts            # list portal accounts
+POST /api/admin/tenants/:tenantId/accounts            # create { email, password } → 201; 409 EMAIL_TAKEN; 400 WEAK_PASSWORD
+POST /api/admin/accounts/:userId/reset-password       # { password }
+POST /api/admin/accounts/:userId/set-status           # { status: "active" | "disabled" }
+```
+
+Verification:
+
+```bash
+npx vitest run tests/admin-usage.test.js tests/admin-dashboard.test.js tests/admin-accounts.test.js tests/portal-frontend.test.js tests/portal-notifications.test.js
+npm test
+```
+
+Observed on 2026-12-22 on `feat/dalil-platform-upgrade`: focused **5 files / 89 tests
+passed**; full suite **126 files passed + 1 skipped; 1662 tests passed, 8 skipped**.

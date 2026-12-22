@@ -292,10 +292,118 @@ describe("lib/migrate — versioned migrations", () => {
     expect(indexStmt).toContain("WHERE external_message_id IS NOT NULL");
   });
 
-  it("increments SCHEMA_VERSION to 4", async () => {
-    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3] });
+  it("increments SCHEMA_VERSION to 6", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5] });
     const migrate = await loadMigrate(fake);
 
-    expect(migrate.SCHEMA_VERSION).toBe(4);
+    expect(migrate.SCHEMA_VERSION).toBe(6);
+  });
+
+  // --- Version 5 (portal auth) tests ---
+
+  it("applies all migrations and reports the applied schema version as at least 5", async () => {
+    const fake = createFakeDatabase();
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+    const version = await migrate.getAppliedSchemaVersion();
+
+    expect(version).toBeGreaterThanOrEqual(5);
+  });
+
+  it("adds tenant_users table with required columns and unique email", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const createTable = normalized.find((sql) =>
+      sql.includes("CREATE TABLE IF NOT EXISTS tenant_users"),
+    );
+    expect(createTable).toBeTruthy();
+    for (const column of [
+      "id",
+      "tenant_id",
+      "email",
+      "password_hash",
+      "role",
+      "status",
+      "created_at",
+      "last_login_at",
+    ]) {
+      expect(createTable).toContain(column);
+    }
+    // Login is by email only, so the address is globally unique.
+    expect(createTable).toContain("UNIQUE (email)");
+    expect(createTable).toContain("role TEXT NOT NULL DEFAULT 'owner'");
+    expect(createTable).toContain("status TEXT NOT NULL DEFAULT 'active'");
+    // Tenant-scoped index for per-tenant user listings.
+    const idxTenant = normalized.find((sql) => sql.includes("idx_tenant_users_tenant_id"));
+    expect(idxTenant).toBeTruthy();
+    expect(idxTenant).toContain("ON tenant_users (tenant_id)");
+  });
+
+  // --- Version 6 (notifications) tests ---
+
+  it("applies all migrations and reports the applied schema version as at least 6", async () => {
+    const fake = createFakeDatabase();
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+    const version = await migrate.getAppliedSchemaVersion();
+
+    expect(version).toBeGreaterThanOrEqual(6);
+  });
+
+  it("adds notifications table with required columns and references", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const createTable = normalized.find((sql) =>
+      sql.includes("CREATE TABLE IF NOT EXISTS notifications"),
+    );
+    expect(createTable).toBeTruthy();
+    for (const column of [
+      "id",
+      "tenant_id",
+      "type",
+      "title",
+      "body",
+      "lead_id",
+      "channel",
+      "read_at",
+      "created_at",
+    ]) {
+      expect(createTable).toContain(column);
+    }
+    // Tenant scoping cascades; the lead link survives lead deletion.
+    expect(createTable).toContain("REFERENCES tenants(id) ON DELETE CASCADE");
+    expect(createTable).toContain("REFERENCES leads(id) ON DELETE SET NULL");
+    // The notification type domain is enforced at the database level.
+    expect(createTable).toContain("CHECK (type IN ('hot_lead','handoff','knowledge_gap','system'))");
+    expect(createTable).toContain("channel TEXT NOT NULL DEFAULT 'portal'");
+    expect(createTable).toContain("read_at TIMESTAMPTZ");
+    expect(createTable).toContain("created_at TIMESTAMPTZ NOT NULL DEFAULT now()");
+  });
+
+  it("adds the composite (tenant_id, created_at DESC) index on notifications", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const indexStatements = normalized.filter((sql) =>
+      sql.includes("idx_notifications_tenant_created"),
+    );
+    expect(indexStatements).toHaveLength(1);
+    const ddl = indexStatements[0];
+    // Idempotent DDL: re-running the migration must not fail.
+    expect(ddl).toContain("CREATE INDEX IF NOT EXISTS");
+    expect(ddl).toContain("ON notifications (tenant_id, created_at DESC)");
   });
 });

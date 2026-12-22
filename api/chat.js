@@ -25,6 +25,7 @@ import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
 import { createProviderRateLimitStore } from "../lib/rate-limit-store.js";
 import {
+  createNotification,
   getChannelSession,
   linkConversationsToLead,
   saveConversation,
@@ -32,7 +33,7 @@ import {
   upsertChannelSession,
 } from "../lib/db-service.js";
 import { validatePhone } from "../lib/phones.js";
-import { computeLeadScore } from "../lib/scoring.js";
+import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
 import { sendLeadWebhook } from "../lib/webhook.js";
@@ -309,6 +310,27 @@ async function runCompletedLeadSideEffects({ lead, tenantId, tenantConfig }) {
     }
   } catch (error) {
     logError(error);
+  }
+  // Hot-lead portal notification: a Hot completed lead gets one notification
+  // for its tenant. Its own try/catch — neither a failing side effect above
+  // nor a failing notification write may break the lead flow. The mapped
+  // lead carries the score as `Score` (legacy `score` accepted too).
+  const score = lead?.score ?? lead?.Score;
+  if (classifyScore(score) === "Hot") {
+    try {
+      const leadName = String(lead?.Name ?? lead?.name ?? "").trim();
+      await createNotification({
+        tenantId,
+        type: "hot_lead",
+        title: "عميل ساخن جاهز للمتابعة",
+        body: leadName
+          ? `العميل ${leadName} أكمل بياناته وجاهز للمتابعة.`
+          : "عميل جديد أكمل بياناته وجاهز للمتابعة.",
+        leadId: lead?.id ?? null,
+      });
+    } catch (error) {
+      logError(error);
+    }
   }
 }
 

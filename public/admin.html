@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-page="admin">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>YS AI Solutions — لوحة تحكم المبيعات</title>
+    <meta name="description" content="لوحة تحكم YS AI Solutions: العملاء، الاستخدام والتكلفة، نماذج الذكاء الاصطناعي، وحالة النظام." />
     <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/css/brand-tokens.css" />
     <link rel="stylesheet" href="/chat-widget.css" />
@@ -33,11 +34,17 @@
       }
       .ysa-admin-logout { background: transparent; border: 1px solid var(--line); color: var(--ys-mist); border-radius: var(--ys-radius-button); padding: 8px 14px; font-size: 13px; font-family: inherit; cursor: pointer; transition: border-color 200ms ease, color 200ms ease; }
       .ysa-admin-logout:hover { border-color: var(--ys-teal); color: var(--ys-teal); }
+      .ysa-admin-nav { display: flex; flex-wrap: wrap; gap: 8px; max-width: var(--ys-content-max); margin: 0 auto; padding: 12px 16px 0; }
+      .ysa-admin-nav-btn { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; transition: border-color 160ms ease, color 160ms ease, background 160ms ease; }
+      .ysa-admin-nav-btn:hover { border-color: var(--ys-teal); color: var(--ys-teal); }
+      .ysa-admin-nav-btn.is-active { background: var(--ys-teal); border-color: var(--ys-teal); color: var(--ys-midnight); }
       .ysa-admin-main { max-width: var(--ys-content-max); margin: 0 auto; padding: 16px; }
       .ysa-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
       .ysa-stat-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--ys-radius-card); padding: 16px; }
       .ysa-stat-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
       .ysa-stat-value { font-size: 26px; font-weight: 700; color: var(--ys-mist); }
+      .ysa-stat-value[data-tone="ok"] { color: var(--ys-success); }
+      .ysa-stat-value[data-tone="error"] { color: var(--ys-danger-fg-on-dark); }
       .ysa-stat-icon { font-size: 18px; margin-bottom: 6px; }
       .ysa-panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--ys-radius-card); padding: 14px; margin-bottom: 16px; }
       .ysa-filters { display: grid; gap: 10px; grid-template-columns: 1fr; }
@@ -45,6 +52,7 @@
       .ysa-input, .ysa-select { flex: 1; min-width: 140px; border: 1px solid var(--line); background: var(--ys-midnight); border-radius: var(--ys-radius-button); padding: 10px 12px; font-size: 14px; font-family: inherit; color: var(--ys-mist); outline: none; }
       .ysa-input::placeholder { color: #6b7a90; }
       .ysa-input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.85); cursor: pointer; opacity: 0.75; }
+      .ysa-input[type="month"]::-webkit-calendar-picker-indicator { filter: invert(0.85); cursor: pointer; opacity: 0.75; }
       .ysa-select option { background: var(--ys-surface); color: var(--ys-mist); }
       .ysa-input:focus, .ysa-select:focus { border-color: var(--ys-teal); box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2); }
       .ysa-input:disabled, .ysa-select:disabled { opacity: 0.7; cursor: not-allowed; }
@@ -73,7 +81,7 @@
       .ysa-action-btn-danger { color: var(--ys-danger-fg-on-dark); border-color: rgba(220, 38, 38, 0.45); }
       .ysa-action-btn-danger:hover { background: rgba(220, 38, 38, 0.16); }
       .ysa-skeleton { border-radius: var(--ys-radius-button); background: linear-gradient(90deg, #17223a 25%, #1e2a44 50%, #17223a 75%); background-size: 200% 100%; animation: ysa-skeleton 1.4s infinite; }
-      @keyframes ysa-skeleton { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+      @keyframes ysa-skeleton { 0% { background-position: 0 0; } 100% { background-position: -200% 0; } }
       .ysa-error-banner { background: var(--ys-danger-soft); color: var(--ys-danger-fg-on-dark); border: 1px solid rgba(220, 38, 38, 0.4); border-radius: var(--ys-radius-button); padding: 12px 14px; margin-bottom: 14px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
       .ysa-empty { background: var(--card); border: 1px dashed var(--ys-border-inverse-strong); border-radius: var(--ys-radius-card); padding: 40px 16px; text-align: center; color: var(--muted); font-size: 14px; }
       .ysa-modal-backdrop { position: fixed; inset: 0; background: rgba(7, 13, 24, 0.7); z-index: 100; display: flex; align-items: flex-end; justify-content: center; }
@@ -92,6 +100,7 @@
       .ysa-panel-head h2 { margin: 0; font-size: 16px; color: var(--ys-mist); }
       .ysa-settings-status { font-size: 13px; color: var(--ys-teal); }
       .ysa-settings-status[data-tone="error"] { color: var(--ys-danger-fg-on-dark); }
+      .ysa-settings-status[data-tone="ok"] { color: var(--ys-success); }
       .ysa-settings-grid { display: grid; gap: 12px; grid-template-columns: 1fr; margin-bottom: 12px; }
       .ysa-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
       .ysa-textarea { min-height: 84px; resize: vertical; font-family: inherit; }
@@ -142,6 +151,10 @@
       .ysa-client-embed { display: block; min-height: 42px; margin-bottom: 8px; padding: 10px 12px; overflow-wrap: anywhere; white-space: pre-wrap; direction: ltr; text-align: left; background: var(--ys-midnight); border: 1px solid var(--line); border-radius: var(--ys-radius-button); color: var(--ys-mist); font-size: 12px; }
       .ysa-client-contact { display: grid; gap: 4px; }
       .ysa-clients-table tbody tr { cursor: default; }
+      .ysa-accounts-table tbody tr, .ysa-usage-table tbody tr, .ysa-audit-table tbody tr { cursor: default; }
+      .ysa-accounts-table tbody tr:hover, .ysa-usage-table tbody tr:hover, .ysa-audit-table tbody tr:hover { background: transparent; }
+      .ysa-advanced-details > summary { cursor: pointer; color: var(--ys-teal); font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+      .ysa-support-head { margin: 4px 0 12px; }
       @media (min-width: 720px) {
         .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
         .ysa-filters-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr auto; align-items: end; }
@@ -161,382 +174,559 @@
       </div>
       <button type="button" id="ysa-admin-logout" class="ysa-admin-logout">خروج</button>
     </header>
+
+    <nav id="ysa-admin-nav" class="ysa-admin-nav" aria-label="أقسام لوحة التحكم">
+      <button type="button" class="ysa-admin-nav-btn is-active" data-admin-section="overview" data-i18n="admin.nav.overview" aria-current="page">نظرة عامة</button>
+      <button type="button" class="ysa-admin-nav-btn" data-admin-section="clients" data-i18n="admin.nav.clients">العملاء</button>
+      <button type="button" class="ysa-admin-nav-btn" data-admin-section="usage" data-i18n="admin.nav.usage">الاستخدام والتكلفة</button>
+      <button type="button" class="ysa-admin-nav-btn" data-admin-section="models" data-i18n="admin.nav.models">نماذج الذكاء الاصطناعي</button>
+      <button type="button" class="ysa-admin-nav-btn" data-admin-section="system" data-i18n="admin.nav.system">النظام</button>
+    </nav>
+
     <main class="ysa-admin-main">
-      <section id="ysa-stats-section">
-        <div class="ysa-stats-grid">
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">📅</div><div class="ysa-stat-label">إجمالي Leads اليوم</div><div class="ysa-stat-value" id="ysa-stat-today">—</div></div>
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">إجمالي Leads الأسبوع</div><div class="ysa-stat-value" id="ysa-stat-week">—</div></div>
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">🔥</div><div class="ysa-stat-label">Hot Leads</div><div class="ysa-stat-value" id="ysa-stat-hot">—</div></div>
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">📈</div><div class="ysa-stat-label">معدل التحويل</div><div class="ysa-stat-value" id="ysa-stat-conversion">—</div></div>
-        </div>
-      </section>
-
-      <section class="ysa-panel" id="ysa-analytics-section">
-        <div class="ysa-panel-head">
-          <h2>تحليلات الأداء</h2>
-          <div class="ysa-actions">
-            <select id="ysa-analytics-scope" class="ysa-select" aria-label="عميل التحليلات">
-              <option value="">كل العملاء</option>
-            </select>
-            <select id="ysa-analytics-days" class="ysa-select" aria-label="مدة التحليل">
-              <option value="7">آخر 7 أيام</option>
-              <option value="30" selected>آخر 30 يوم</option>
-              <option value="90">آخر 90 يوم</option>
-            </select>
-            <button type="button" id="ysa-analytics-refresh" class="ysa-action-btn">تحديث</button>
-          </div>
-        </div>
-        <div class="ysa-analytics-grid">
-          <div class="ysa-analytics-card">
-            <div class="ysa-analytics-label">إجمالي Leads</div>
-            <div class="ysa-analytics-value" id="ysa-analytics-total">—</div>
-          </div>
-          <div class="ysa-analytics-card">
-            <div class="ysa-analytics-label">معدل التحويل</div>
-            <div class="ysa-analytics-value" id="ysa-analytics-conversion">—</div>
-          </div>
-          <div class="ysa-analytics-card">
-            <div class="ysa-analytics-label">نسبة Hot</div>
-            <div class="ysa-analytics-value" id="ysa-analytics-hotrate">—</div>
-          </div>
-          <div class="ysa-analytics-card">
-            <div class="ysa-analytics-label">Won</div>
-            <div class="ysa-analytics-value" id="ysa-analytics-won">—</div>
-          </div>
-        </div>
-        <div class="ysa-panel-head" style="margin-top: 6px;">
-          <h2 style="font-size: 14px;">Leads يوميًا</h2>
-          <span id="ysa-analytics-status" class="ysa-analytics-status" role="status"></span>
-        </div>
-        <div class="ysa-chart" id="ysa-analytics-chart" role="img" aria-label="عدد الـ Leads لكل يوم"></div>
-        <div class="ysa-analytics-columns">
-          <div>
-            <div class="ysa-analytics-label">مسار التحويل</div>
-            <ul class="ysa-funnel-list" id="ysa-analytics-funnel"></ul>
-          </div>
-          <div>
-            <div class="ysa-analytics-label">المصادر</div>
-            <table class="ysa-source-table">
-              <thead>
-                <tr><th>المصدر</th><th>العدد</th><th>النسبة</th></tr>
-              </thead>
-              <tbody id="ysa-analytics-sources"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <section class="ysa-panel" id="ysa-clients-section">
-        <div class="ysa-panel-head">
-          <h2>العملاء</h2>
-          <span id="ysa-clients-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
-        </div>
-        <form id="ysa-client-form">
-          <h3 class="ysa-client-form-title">بيانات العميل</h3>
-          <div class="ysa-settings-grid">
-            <label class="ysa-field">
-              <span>اسم العميل</span>
-              <input id="ysa-client-name" class="ysa-input" type="text" maxlength="120" autocomplete="organization" required />
-            </label>
-            <label class="ysa-field">
-              <span>المعرف (اختياري — يُنشأ تلقائيًا عند تركه فارغًا)</span>
-              <input id="ysa-client-slug" class="ysa-input" type="text" maxlength="60" pattern="\s*|[a-z0-9]+(?:-[a-z0-9]+)*" dir="ltr" autocapitalize="none" spellcheck="false" />
-            </label>
-            <label class="ysa-field">
-              <span>القالب / المجال</span>
-              <select id="ysa-client-template" class="ysa-select">
-                <option value="realestate">عقارات</option>
-              </select>
-            </label>
-            <label class="ysa-field">
-              <span>اللون الأساسي</span>
-              <input id="ysa-client-primary-color" class="ysa-input ysa-color-input" type="color" value="#14b8a6" dir="ltr" />
-            </label>
-            <label class="ysa-field">
-              <span>اللون المميز</span>
-              <input id="ysa-client-accent-color" class="ysa-input ysa-color-input" type="color" value="#f59e0b" dir="ltr" />
-            </label>
-            <label class="ysa-field">
-              <span>رابط الشعار</span>
-              <input id="ysa-client-logo" class="ysa-input" type="url" dir="ltr" inputmode="url" />
-            </label>
-            <label class="ysa-field">
-              <span>رقم الهاتف</span>
-              <input id="ysa-client-phone" class="ysa-input" type="tel" maxlength="40" dir="ltr" autocomplete="tel" />
-            </label>
-            <label class="ysa-field">
-              <span>البريد الإلكتروني</span>
-              <input id="ysa-client-email" class="ysa-input" type="email" maxlength="120" dir="ltr" autocomplete="email" />
-            </label>
-            <label class="ysa-field ysa-field-wide">
-              <span>رسالة الترحيب</span>
-              <textarea id="ysa-client-greeting" class="ysa-input ysa-textarea" rows="3" maxlength="300"></textarea>
-            </label>
-            <label class="ysa-field ysa-field-wide">
-              <span>النطاقات المسموحة للـ Widget (سطر لكل نطاق)</span>
-              <textarea id="ysa-client-origins" class="ysa-input ysa-textarea" rows="3" dir="ltr" placeholder="https://example.com"></textarea>
-            </label>
-          </div>
-          <div class="ysa-client-form-actions">
-            <button type="submit" id="ysa-client-submit" class="ysa-btn">إنشاء عميل</button>
-            <button type="button" id="ysa-client-reset" class="ysa-action-btn">عميل جديد</button>
-          </div>
-          <div class="ysa-client-embed-label">كود تضمين الـ Widget</div>
-          <code id="ysa-client-embed" class="ysa-client-embed"></code>
-          <button type="button" id="ysa-client-embed-copy" class="ysa-action-btn" disabled>نسخ الكود</button>
-        </form>
-        <h3 class="ysa-client-form-title" style="margin-top: 18px;">العملاء الحاليون</h3>
-        <div class="ysa-table-wrap">
-          <table class="ysa-table ysa-clients-table">
-            <thead>
-              <tr>
-                <th>العميل</th>
-                <th>المعرف</th>
-                <th>القالب</th>
-                <th>بيانات التواصل</th>
-                <th>الحالة</th>
-                <th>إجراءات</th>
-              </tr>
-            </thead>
-            <tbody id="ysa-clients-list"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="ysa-panel" id="ysa-settings-section">
-        <div class="ysa-panel-head">
-          <h2>إعدادات البوت</h2>
-          <span id="ysa-settings-status" class="ysa-settings-status" role="status"></span>
-        </div>
-        <div class="ysa-settings-grid">
-          <label class="ysa-field">
-            <span>العميل</span>
-            <select id="ysa-tenant-select" class="ysa-select"></select>
-          </label>
-          <label class="ysa-field">
-            <span>القالب / المجال</span>
-            <select id="ysa-template-select" class="ysa-select"></select>
-          </label>
-          <label class="ysa-field ysa-field-wide">
-            <span>النطاقات المسموحة للـ widget (سطر لكل نطاق)</span>
-            <textarea id="ysa-origins-input" class="ysa-input ysa-textarea" rows="3" placeholder="https://example.com"></textarea>
-          </label>
-        </div>
-        <button type="button" id="ysa-save-settings" class="ysa-btn">حفظ الإعدادات</button>
-      </section>
-
-      <section class="ysa-panel" id="ysa-channels-section">
-        <div class="ysa-panel-head">
-          <h2>قنوات التواصل</h2>
-          <span id="ysa-channels-status" class="ysa-settings-status" role="status"></span>
-        </div>
-        <p class="ysa-channels-hint">
-          اربط تيليجرام أو واتساب لكل عميل. الأسرار تُحفظ على السيرفر ولا تظهر كاملة بعد الحفظ.
-        </p>
-        <div id="ysa-channels-list" class="ysa-channels-list"></div>
-      </section>
-
-      <section class="ysa-panel" id="ysa-knowledge-section">
-        <div class="ysa-panel-head">
-          <h2>قاعدة المعرفة (Excel / CSV)</h2>
-          <span id="ysa-knowledge-status" class="ysa-settings-status" role="status"></span>
-        </div>
-        <p class="ysa-channels-hint">
-          ارفع كتالوج الوحدات مرة واحدة بصيغة .xlsx، .csv، أو .pdf (حد أقصى 10 ميجا). البوت هيجاوب من البيانات دي ويذكر اسم الملف المصدر. إعادة رفع نفس الملف بتحدّثه بدون تكرار.
-        </p>
-        <div class="ysa-knowledge-upload-row">
-          <input id="ysa-knowledge-file" class="ysa-input" type="file" accept=".xlsx,.csv,.pdf" aria-label="ملف قاعدة المعرفة" />
-          <button type="button" id="ysa-knowledge-upload" class="ysa-btn">رفع الملف</button>
-        </div>
-        <div id="ysa-knowledge-mapping" class="ysa-knowledge-mapping" hidden></div>
-        <div class="ysa-table-wrap">
-          <table class="ysa-table">
-            <thead>
-              <tr>
-                <th>الملف</th>
-                <th>النوع</th>
-                <th>الصفوف</th>
-                <th>الشظايا (PDF)</th>
-                <th>الأخطاء</th>
-                <th>تاريخ الرفع</th>
-                <th>الحالة</th>
-                <th>إجراءات</th>
-              </tr>
-            </thead>
-            <tbody id="ysa-knowledge-list"></tbody>
-          </table>
-        </div>
-        <div id="ysa-knowledge-preview" class="ysa-knowledge-preview"></div>
-      </section>
-
-      <section class="ysa-panel" id="ysa-ai-usage-section">
-        <div class="ysa-panel-head">
-          <h2>استخدام الذكاء الاصطناعي</h2>
-          <span id="ysa-ai-usage-status" class="ysa-settings-status" role="status"></span>
-        </div>
-        <div class="ysa-stats-grid">
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">🤖</div><div class="ysa-stat-label">إجمالي الرسائل اليوم</div><div class="ysa-stat-value" id="ysa-ai-messages-today">—</div></div>
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">🔢</div><div class="ysa-stat-label">إجمالي التوكنز اليوم</div><div class="ysa-stat-value" id="ysa-ai-tokens-today">—</div></div>
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">💰</div><div class="ysa-stat-label">التكلفة المقدرة اليوم</div><div class="ysa-stat-value" id="ysa-ai-cost-today">—</div></div>
-          <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">نسبة الاستخدام اليومي</div><div class="ysa-stat-value" id="ysa-ai-usage-pct">—</div></div>
-        </div>
-        <div class="ysa-ai-usage-chart">
-          <canvas id="ysa-ai-usage-chart" height="120" aria-label="استخدام الذكاء الاصطناعي خلال 7 أيام"></canvas>
-        </div>
-        <div class="ysa-ai-providers">
-          <h3>التوزيع حسب المزود</h3>
-          <table class="ysa-table">
-            <thead><tr><th>المزود</th><th>الرسائل</th><th>التوكنز</th><th>التكلفة</th></tr></thead>
-            <tbody id="ysa-ai-providers-body"></tbody>
-          </table>
-        </div>
-        <div class="ysa-ai-alerts" id="ysa-ai-alerts"></div>
-      </section>
-
-      <section class="ysa-panel" id="ysa-ai-providers-section">
-        <div class="ysa-panel-head">
-          <h2>إدارة مزودي الذكاء الاصطناعي</h2>
-          <span id="ysa-ai-providers-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
-        </div>
-        <form id="ysa-ai-provider-form">
-          <h3 class="ysa-client-form-title">بيانات المزود</h3>
-          <div class="ysa-settings-grid">
-            <label class="ysa-field">
-              <span>اسم المزود</span>
-              <select id="ysa-ai-provider-name" class="ysa-select" required>
-                <option value="">اختر المزود</option>
-                <option value="openai">OpenAI</option>
-                <option value="custom">OpenAI-compatible</option>
-              </select>
-            </label>
-            <label class="ysa-field">
-              <span>الرابط الأساسي (Base URL)</span>
-              <input id="ysa-ai-provider-base-url" class="ysa-input" type="url" dir="ltr" inputmode="url" placeholder="https://api.openai.com" required />
-            </label>
-            <label class="ysa-field">
-              <span>مفتاح API</span>
-              <input id="ysa-ai-provider-api-key" class="ysa-input" type="password" autocomplete="off" dir="ltr" placeholder="sk-••••••••" required />
-            </label>
-            <label class="ysa-field">
-              <span>النموذج (Model)</span>
-              <input id="ysa-ai-provider-model" class="ysa-input" type="text" maxlength="60" dir="ltr" placeholder="gpt-4o-mini" required />
-            </label>
-            <label class="ysa-field">
-              <span>مفعّل</span>
-              <select id="ysa-ai-provider-enabled" class="ysa-select">
-                <option value="true" selected>نعم</option>
-                <option value="false">لا</option>
-              </select>
-            </label>
-            <label class="ysa-field">
-              <span>الأولوية (الأقل = أعلى أولوية)</span>
-              <input id="ysa-ai-provider-priority" class="ysa-input" type="number" min="0" max="1000" value="100" required />
-            </label>
-            <label class="ysa-field">
-              <span>حد الطلبات/دقيقة (RPM)</span>
-              <input id="ysa-ai-provider-rate-limit-rpm" class="ysa-input" type="number" min="1" max="10000" value="60" required />
-            </label>
-            <label class="ysa-field">
-              <span>حد التوكنز/دقيقة (TPM)</span>
-              <input id="ysa-ai-provider-rate-limit-tpm" class="ysa-input" type="number" min="1" max="500000" value="100000" required />
-            </label>
-            <label class="ysa-field">
-              <span>الميزانية الشهرية (دولار)</span>
-              <input id="ysa-ai-provider-monthly-budget" class="ysa-input" type="number" min="0" step="0.01" value="0" required />
-            </label>
-          </div>
-          <div class="ysa-client-form-actions">
-            <button type="submit" id="ysa-ai-provider-submit" class="ysa-btn">إنشاء مزود</button>
-            <button type="button" id="ysa-ai-provider-reset" class="ysa-action-btn">مزود جديد</button>
-          </div>
-        </form>
-        <h3 class="ysa-client-form-title" style="margin-top: 18px;">المزودون الحاليون</h3>
-        <div class="ysa-table-wrap">
-          <table class="ysa-table">
-            <thead>
-              <tr>
-                <th>الاسم</th>
-                <th>الرابط الأساسي</th>
-                <th>النموذج</th>
-                <th>مفتاح API</th>
-                <th>الحالة</th>
-                <th>الأولوية</th>
-                <th>RPM</th>
-                <th>TPM</th>
-                <th>الميزانية</th>
-                <th>إجراءات</th>
-              </tr>
-            </thead>
-            <tbody id="ysa-ai-providers-list"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="ysa-panel">
-        <div class="ysa-filters">
-          <div class="ysa-filters-row">
-            <input id="ysa-search" class="ysa-input" type="search" placeholder="🔍 ابحث بالاسم / رقم الموبايل / المكان" />
-            <select id="ysa-leads-scope" class="ysa-select" aria-label="عميل الـ Leads">
-              <option value="">كل العملاء</option>
-            </select>
-            <select id="ysa-filter-classification" class="ysa-select">
-              <option value="">كل التصنيفات</option>
-              <option value="Hot">Hot 🔥</option>
-              <option value="Warm">Warm 🌤️</option>
-              <option value="Cold">Cold ❄️</option>
-              <option value="Unqualified">Unqualified ⚠️</option>
-            </select>
-            <select id="ysa-filter-status" class="ysa-select">
-              <option value="">كل الحالات</option>
-              <option value="new">جديد</option>
-              <option value="contacted">تم التواصل</option>
-              <option value="qualified">مؤهل</option>
-              <option value="won">تم البيع</option>
-              <option value="lost">خسارة</option>
-            </select>
-            <input id="ysa-filter-from" class="ysa-input" type="date" />
-            <input id="ysa-filter-to" class="ysa-input" type="date" />
-            <button type="button" id="ysa-export" class="ysa-btn ysa-btn-gold">📥 Export CSV</button>
-          </div>
-        </div>
-      </section>
-
       <section id="ysa-error-banner" class="ysa-error-banner" hidden>
         <span>⚠️ حدث خطأ في تحميل البيانات — حاول مرة أخرى</span>
         <button type="button" id="ysa-error-retry" class="ysa-action-btn">إعادة المحاولة</button>
       </section>
 
-      <section>
-        <div class="ysa-table-wrap">
-          <table class="ysa-table">
-            <thead>
-              <tr>
-                <th data-sort="date">التاريخ</th>
-                <th>الاسم</th>
-                <th>العميل</th>
-                <th>الموبايل</th>
-                <th>نوع العقار</th>
-                <th>المكان</th>
-                <th>الميزانية</th>
-                <th data-sort="score">Score</th>
-                <th data-sort="classification">التصنيف</th>
-                <th>الحالة</th>
-                <th>إجراءات</th>
-              </tr>
-            </thead>
-            <tbody id="ysa-leads-body"></tbody>
-          </table>
-        </div>
-        <div class="ysa-empty" id="ysa-empty" hidden>لا توجد Leads حتى الآن — ابدأ بمشاركة رابط البوت مع العملاء</div>
+      <section data-admin-panel="overview" id="ysa-panel-overview">
+        <section id="ysa-stats-section">
+          <div class="ysa-stats-grid">
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">📅</div><div class="ysa-stat-label">إجمالي Leads اليوم</div><div class="ysa-stat-value" id="ysa-stat-today">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">إجمالي Leads الأسبوع</div><div class="ysa-stat-value" id="ysa-stat-week">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">🔥</div><div class="ysa-stat-label">Hot Leads</div><div class="ysa-stat-value" id="ysa-stat-hot">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">📈</div><div class="ysa-stat-label">معدل التحويل</div><div class="ysa-stat-value" id="ysa-stat-conversion">—</div></div>
+          </div>
+        </section>
+
+        <section class="ysa-panel" id="ysa-overview-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.overview.title">نظرة عامة على المنصة</h2>
+            <span id="ysa-overview-status" class="ysa-settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="ysa-stats-grid">
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.overview.activeTenants">عملاء نشطون</div><div class="ysa-stat-value" id="ysa-ov-active-tenants">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.overview.leadsToday">Leads اليوم</div><div class="ysa-stat-value" id="ysa-ov-leads-today">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.overview.hotToday">Hot Leads اليوم</div><div class="ysa-stat-value" id="ysa-ov-hot-today">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.overview.providers">مزودون مفعّلون (الإجمالي)</div><div class="ysa-stat-value" id="ysa-ov-providers">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.overview.database">قاعدة البيانات</div><div class="ysa-stat-value" id="ysa-ov-db">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.overview.schema">إصدار المخطط</div><div class="ysa-stat-value" id="ysa-ov-schema">—</div></div>
+          </div>
+          <div class="ysa-actions">
+            <button type="button" class="ysa-action-btn" data-admin-goto="clients" data-i18n="admin.overview.gotoClients">إدارة العملاء</button>
+            <button type="button" class="ysa-action-btn" data-admin-goto="usage" data-i18n="admin.overview.gotoUsage">الاستخدام والتكلفة</button>
+            <button type="button" class="ysa-action-btn" data-admin-goto="models" data-i18n="admin.overview.gotoModels">نماذج الذكاء الاصطناعي</button>
+            <button type="button" class="ysa-action-btn" data-admin-goto="system" data-i18n="admin.overview.gotoSystem">النظام</button>
+          </div>
+        </section>
+
+        <section class="ysa-panel" id="ysa-analytics-section">
+          <div class="ysa-panel-head">
+            <h2>تحليلات الأداء</h2>
+            <div class="ysa-actions">
+              <select id="ysa-analytics-scope" class="ysa-select" aria-label="عميل التحليلات">
+                <option value="">كل العملاء</option>
+              </select>
+              <select id="ysa-analytics-days" class="ysa-select" aria-label="مدة التحليل">
+                <option value="7">آخر 7 أيام</option>
+                <option value="30" selected>آخر 30 يوم</option>
+                <option value="90">آخر 90 يوم</option>
+              </select>
+              <button type="button" id="ysa-analytics-refresh" class="ysa-action-btn">تحديث</button>
+            </div>
+          </div>
+          <div class="ysa-analytics-grid">
+            <div class="ysa-analytics-card">
+              <div class="ysa-analytics-label">إجمالي Leads</div>
+              <div class="ysa-analytics-value" id="ysa-analytics-total">—</div>
+            </div>
+            <div class="ysa-analytics-card">
+              <div class="ysa-analytics-label">معدل التحويل</div>
+              <div class="ysa-analytics-value" id="ysa-analytics-conversion">—</div>
+            </div>
+            <div class="ysa-analytics-card">
+              <div class="ysa-analytics-label">نسبة Hot</div>
+              <div class="ysa-analytics-value" id="ysa-analytics-hotrate">—</div>
+            </div>
+            <div class="ysa-analytics-card">
+              <div class="ysa-analytics-label">Won</div>
+              <div class="ysa-analytics-value" id="ysa-analytics-won">—</div>
+            </div>
+          </div>
+          <div class="ysa-panel-head" style="margin-top: 6px;">
+            <h2 style="font-size: 14px;">Leads يوميًا</h2>
+            <span id="ysa-analytics-status" class="ysa-analytics-status" role="status"></span>
+          </div>
+          <div class="ysa-chart" id="ysa-analytics-chart" role="img" aria-label="عدد الـ Leads لكل يوم"></div>
+          <div class="ysa-analytics-columns">
+            <div>
+              <div class="ysa-analytics-label">مسار التحويل</div>
+              <ul class="ysa-funnel-list" id="ysa-analytics-funnel"></ul>
+            </div>
+            <div>
+              <div class="ysa-analytics-label">المصادر</div>
+              <table class="ysa-source-table">
+                <thead>
+                  <tr><th>المصدر</th><th>العدد</th><th>النسبة</th></tr>
+                </thead>
+                <tbody id="ysa-analytics-sources"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </section>
 
-      <div class="ysa-pagination">
-        <span id="ysa-page-info">0 / 0</span>
-        <div class="ysa-actions">
-          <button type="button" id="ysa-page-prev" class="ysa-action-btn">السابق</button>
-          <button type="button" id="ysa-page-next" class="ysa-action-btn">التالي</button>
+      <section data-admin-panel="clients" id="ysa-panel-clients" hidden>
+        <section class="ysa-panel" id="ysa-clients-section">
+          <div class="ysa-panel-head">
+            <h2>العملاء</h2>
+            <span id="ysa-clients-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          </div>
+          <form id="ysa-client-form">
+            <h3 class="ysa-client-form-title">بيانات العميل</h3>
+            <div class="ysa-settings-grid">
+              <label class="ysa-field">
+                <span>اسم العميل</span>
+                <input id="ysa-client-name" class="ysa-input" type="text" maxlength="120" autocomplete="organization" required />
+              </label>
+              <label class="ysa-field">
+                <span>المعرف (اختياري — يُنشأ تلقائيًا عند تركه فارغًا)</span>
+                <input id="ysa-client-slug" class="ysa-input" type="text" maxlength="60" pattern="\s*|[a-z0-9]+(?:-[a-z0-9]+)*" dir="ltr" autocapitalize="none" spellcheck="false" />
+              </label>
+              <label class="ysa-field">
+                <span>القالب / المجال</span>
+                <select id="ysa-client-template" class="ysa-select">
+                  <option value="realestate">عقارات</option>
+                </select>
+              </label>
+              <label class="ysa-field">
+                <span>اللون الأساسي</span>
+                <input id="ysa-client-primary-color" class="ysa-input ysa-color-input" type="color" value="#14b8a6" dir="ltr" />
+              </label>
+              <label class="ysa-field">
+                <span>اللون المميز</span>
+                <input id="ysa-client-accent-color" class="ysa-input ysa-color-input" type="color" value="#f59e0b" dir="ltr" />
+              </label>
+              <label class="ysa-field">
+                <span>رابط الشعار</span>
+                <input id="ysa-client-logo" class="ysa-input" type="url" dir="ltr" inputmode="url" />
+              </label>
+              <label class="ysa-field">
+                <span>رقم الهاتف</span>
+                <input id="ysa-client-phone" class="ysa-input" type="tel" maxlength="40" dir="ltr" autocomplete="tel" />
+              </label>
+              <label class="ysa-field">
+                <span>البريد الإلكتروني</span>
+                <input id="ysa-client-email" class="ysa-input" type="email" maxlength="120" dir="ltr" autocomplete="email" />
+              </label>
+              <label class="ysa-field ysa-field-wide">
+                <span>رسالة الترحيب</span>
+                <textarea id="ysa-client-greeting" class="ysa-input ysa-textarea" rows="3" maxlength="300"></textarea>
+              </label>
+              <label class="ysa-field ysa-field-wide">
+                <span>النطاقات المسموحة للـ Widget (سطر لكل نطاق)</span>
+                <textarea id="ysa-client-origins" class="ysa-input ysa-textarea" rows="3" dir="ltr" placeholder="https://example.com"></textarea>
+              </label>
+            </div>
+            <div class="ysa-client-form-actions">
+              <button type="submit" id="ysa-client-submit" class="ysa-btn">إنشاء عميل</button>
+              <button type="button" id="ysa-client-reset" class="ysa-action-btn">عميل جديد</button>
+            </div>
+            <div class="ysa-client-embed-label">كود تضمين الـ Widget</div>
+            <code id="ysa-client-embed" class="ysa-client-embed"></code>
+            <button type="button" id="ysa-client-embed-copy" class="ysa-action-btn" disabled>نسخ الكود</button>
+          </form>
+          <h3 class="ysa-client-form-title" style="margin-top: 18px;">العملاء الحاليون</h3>
+          <div class="ysa-table-wrap">
+            <table class="ysa-table ysa-clients-table">
+              <thead>
+                <tr>
+                  <th>العميل</th>
+                  <th>المعرف</th>
+                  <th>القالب</th>
+                  <th>بيانات التواصل</th>
+                  <th>الحالة</th>
+                  <th>إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-clients-list"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="ysa-panel" id="ysa-accounts-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.accounts.title">حسابات بوابة العميل</h2>
+            <span id="ysa-accounts-status" class="ysa-settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="ysa-channels-hint" data-i18n="admin.accounts.hint">أنشئ وأدر حسابات دخول بوابة العملاء لهذا العميل.</p>
+          <label class="ysa-field" style="margin-bottom: 12px;">
+            <span data-i18n="admin.accounts.tenant">العميل</span>
+            <select id="ysa-accounts-tenant" class="ysa-select"></select>
+          </label>
+          <div class="ysa-table-wrap">
+            <table class="ysa-table ysa-accounts-table">
+              <thead>
+                <tr>
+                  <th data-i18n="admin.accounts.email">البريد الإلكتروني</th>
+                  <th data-i18n="admin.accounts.status">الحالة</th>
+                  <th data-i18n="admin.accounts.lastLogin">آخر تسجيل دخول</th>
+                  <th data-i18n="admin.accounts.actions">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-accounts-list"></tbody>
+            </table>
+          </div>
+          <form id="ysa-account-create-form" style="margin-top: 14px;">
+            <h3 class="ysa-client-form-title" data-i18n="admin.accounts.createTitle">إنشاء حساب جديد</h3>
+            <div class="ysa-settings-grid">
+              <label class="ysa-field">
+                <span data-i18n="admin.accounts.email">البريد الإلكتروني</span>
+                <input id="ysa-account-email" class="ysa-input" type="email" maxlength="254" dir="ltr" autocomplete="email" required />
+              </label>
+              <label class="ysa-field">
+                <span data-i18n="admin.accounts.password">كلمة السر</span>
+                <input id="ysa-account-password" class="ysa-input" type="password" dir="ltr" autocomplete="off" minlength="8" required />
+              </label>
+            </div>
+            <button type="submit" id="ysa-account-create" class="ysa-btn" data-i18n="admin.accounts.create">إنشاء حساب</button>
+          </form>
+          <div id="ysa-account-reset-box" hidden style="margin-top: 14px;">
+            <h3 class="ysa-client-form-title"><span data-i18n="admin.accounts.resetTitle">إعادة تعيين كلمة السر</span> — <span id="ysa-account-reset-target" dir="ltr"></span></h3>
+            <label class="ysa-field" style="margin-bottom: 10px;">
+              <span data-i18n="admin.accounts.newPassword">كلمة السر الجديدة</span>
+              <input id="ysa-account-reset-password" class="ysa-input" type="password" dir="ltr" autocomplete="off" minlength="8" required />
+            </label>
+            <div class="ysa-client-form-actions">
+              <button type="button" id="ysa-account-reset-submit" class="ysa-btn" data-i18n="admin.accounts.resetSubmit">حفظ كلمة السر</button>
+              <button type="button" id="ysa-account-reset-cancel" class="ysa-action-btn" data-i18n="admin.accounts.resetCancel">إلغاء</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="ysa-panel" id="ysa-sessions-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.sessions.title">التحكم في الجلسات</h2>
+            <span id="ysa-sessions-status" class="ysa-settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="ysa-channels-hint" data-i18n="admin.sessions.hint">أوقف البوت في جلسة محددة عشان ترد أنت شخصيًا، واستأنفه لتسليم التحكم تاني للبوت. الصق معرّف الجلسة (Session ID).</p>
+          <label class="ysa-field" style="margin-bottom: 12px;">
+            <span data-i18n="admin.sessions.sessionId">معرّف الجلسة (Session ID)</span>
+            <input id="ysa-session-id" class="ysa-input" type="text" dir="ltr" maxlength="100" autocomplete="off" />
+          </label>
+          <div class="ysa-client-form-actions">
+            <button type="button" id="ysa-session-pause" class="ysa-action-btn ysa-action-btn-danger" data-i18n="admin.sessions.pause">إيقاف البوت (تدخل بشري)</button>
+            <button type="button" id="ysa-session-resume" class="ysa-action-btn" data-i18n="admin.sessions.resume">استئناف البوت</button>
+          </div>
+        </section>
+
+        <section class="ysa-panel" id="ysa-settings-section">
+          <div class="ysa-panel-head">
+            <h2>إعدادات البوت</h2>
+            <span id="ysa-settings-status" class="ysa-settings-status" role="status"></span>
+          </div>
+          <div class="ysa-settings-grid">
+            <label class="ysa-field">
+              <span>العميل</span>
+              <select id="ysa-tenant-select" class="ysa-select"></select>
+            </label>
+            <label class="ysa-field">
+              <span>القالب / المجال</span>
+              <select id="ysa-template-select" class="ysa-select"></select>
+            </label>
+            <label class="ysa-field ysa-field-wide">
+              <span>النطاقات المسموحة للـ widget (سطر لكل نطاق)</span>
+              <textarea id="ysa-origins-input" class="ysa-input ysa-textarea" rows="3" placeholder="https://example.com"></textarea>
+            </label>
+          </div>
+          <button type="button" id="ysa-save-settings" class="ysa-btn">حفظ الإعدادات</button>
+        </section>
+
+        <section class="ysa-panel" id="ysa-channels-section">
+          <div class="ysa-panel-head">
+            <h2>قنوات التواصل</h2>
+            <span id="ysa-channels-status" class="ysa-settings-status" role="status"></span>
+          </div>
+          <p class="ysa-channels-hint">
+            اربط تيليجرام أو واتساب لكل عميل. الأسرار تُحفظ على السيرفر ولا تظهر كاملة بعد الحفظ.
+          </p>
+          <div id="ysa-channels-list" class="ysa-channels-list"></div>
+        </section>
+
+        <section class="ysa-panel" id="ysa-knowledge-section">
+          <div class="ysa-panel-head">
+            <h2>قاعدة المعرفة (Excel / CSV)</h2>
+            <span id="ysa-knowledge-status" class="ysa-settings-status" role="status"></span>
+          </div>
+          <p class="ysa-channels-hint">
+            ارفع كتالوج الوحدات مرة واحدة بصيغة .xlsx، .csv، أو .pdf (حد أقصى 10 ميجا). البوت هيجاوب من البيانات دي ويذكر اسم الملف المصدر. إعادة رفع نفس الملف بتحدّثه بدون تكرار.
+          </p>
+          <div class="ysa-knowledge-upload-row">
+            <input id="ysa-knowledge-file" class="ysa-input" type="file" accept=".xlsx,.csv,.pdf" aria-label="ملف قاعدة المعرفة" />
+            <button type="button" id="ysa-knowledge-upload" class="ysa-btn">رفع الملف</button>
+          </div>
+          <div id="ysa-knowledge-mapping" class="ysa-knowledge-mapping" hidden></div>
+          <div class="ysa-table-wrap">
+            <table class="ysa-table">
+              <thead>
+                <tr>
+                  <th>الملف</th>
+                  <th>النوع</th>
+                  <th>الصفوف</th>
+                  <th>الشظايا (PDF)</th>
+                  <th>الأخطاء</th>
+                  <th>تاريخ الرفع</th>
+                  <th>الحالة</th>
+                  <th>إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-knowledge-list"></tbody>
+            </table>
+          </div>
+          <div id="ysa-knowledge-preview" class="ysa-knowledge-preview"></div>
+        </section>
+
+        <div class="ysa-support-head">
+          <button type="button" id="ysa-support-toggle" class="ysa-btn" data-i18n="admin.support.open">وضع الدعم — عرض الـ Leads</button>
         </div>
-      </div>
+        <div id="ysa-support-leads" hidden>
+          <section class="ysa-panel">
+            <div class="ysa-filters">
+              <div class="ysa-filters-row">
+                <input id="ysa-search" class="ysa-input" type="search" placeholder="🔍 ابحث بالاسم / رقم الموبايل / المكان" />
+                <select id="ysa-leads-scope" class="ysa-select" aria-label="عميل الـ Leads">
+                  <option value="">كل العملاء</option>
+                </select>
+                <select id="ysa-filter-classification" class="ysa-select">
+                  <option value="">كل التصنيفات</option>
+                  <option value="Hot">Hot 🔥</option>
+                  <option value="Warm">Warm 🌤️</option>
+                  <option value="Cold">Cold ❄️</option>
+                  <option value="Unqualified">Unqualified ⚠️</option>
+                </select>
+                <select id="ysa-filter-status" class="ysa-select">
+                  <option value="">كل الحالات</option>
+                  <option value="new">جديد</option>
+                  <option value="contacted">تم التواصل</option>
+                  <option value="qualified">مؤهل</option>
+                  <option value="won">تم البيع</option>
+                  <option value="lost">خسارة</option>
+                </select>
+                <input id="ysa-filter-from" class="ysa-input" type="date" />
+                <input id="ysa-filter-to" class="ysa-input" type="date" />
+                <button type="button" id="ysa-export" class="ysa-btn ysa-btn-gold">📥 Export CSV</button>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <div class="ysa-table-wrap">
+              <table class="ysa-table">
+                <thead>
+                  <tr>
+                    <th data-sort="date">التاريخ</th>
+                    <th>الاسم</th>
+                    <th>العميل</th>
+                    <th>الموبايل</th>
+                    <th>نوع العقار</th>
+                    <th>المكان</th>
+                    <th>الميزانية</th>
+                    <th data-sort="score">Score</th>
+                    <th data-sort="classification">التصنيف</th>
+                    <th>الحالة</th>
+                    <th>إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody id="ysa-leads-body"></tbody>
+              </table>
+            </div>
+            <div class="ysa-empty" id="ysa-empty" hidden>لا توجد Leads حتى الآن — ابدأ بمشاركة رابط البوت مع العملاء</div>
+          </section>
+
+          <div class="ysa-pagination">
+            <span id="ysa-page-info">0 / 0</span>
+            <div class="ysa-actions">
+              <button type="button" id="ysa-page-prev" class="ysa-action-btn">السابق</button>
+              <button type="button" id="ysa-page-next" class="ysa-action-btn">التالي</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section data-admin-panel="usage" id="ysa-panel-usage" hidden>
+        <section class="ysa-panel" id="ysa-usage-monthly-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.usage.title">الاستخدام والتكلفة الشهرية</h2>
+            <div class="ysa-actions">
+              <input id="ysa-usage-month" class="ysa-input" type="month" dir="ltr" data-i18n-attr="aria-label:admin.usage.monthLabel" aria-label="الشهر" />
+              <button type="button" id="ysa-usage-refresh" class="ysa-action-btn" data-i18n="admin.usage.refresh">تحديث</button>
+            </div>
+          </div>
+          <span id="ysa-usage-status" class="ysa-settings-status" role="status" aria-live="polite"></span>
+          <div class="ysa-table-wrap" style="margin-top: 10px;">
+            <table class="ysa-table ysa-usage-table">
+              <thead>
+                <tr>
+                  <th data-i18n="admin.usage.tenant">العميل</th>
+                  <th data-i18n="admin.usage.tokens">التوكنز</th>
+                  <th data-i18n="admin.usage.messages">الرسائل</th>
+                  <th data-i18n="admin.usage.cost">التكلفة المقدرة</th>
+                  <th data-i18n="admin.usage.byProvider">حسب المزود</th>
+                  <th data-i18n="admin.usage.dailyCap">الحد اليومي (توكنز / رسائل)</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-usage-body"></tbody>
+            </table>
+          </div>
+          <p class="ysa-channels-hint" style="margin-top: 10px;" data-i18n="admin.usage.capNote">الحدود المعروضة هي حدود الاستخدام اليومية المفعّلة على المنصة — مش رصيد متبقي.</p>
+        </section>
+
+        <section class="ysa-panel" id="ysa-ai-usage-section">
+          <div class="ysa-panel-head">
+            <h2>استخدام الذكاء الاصطناعي</h2>
+            <span id="ysa-ai-usage-status" class="ysa-settings-status" role="status"></span>
+          </div>
+          <div class="ysa-stats-grid">
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">🤖</div><div class="ysa-stat-label">إجمالي الرسائل اليوم</div><div class="ysa-stat-value" id="ysa-ai-messages-today">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">🔢</div><div class="ysa-stat-label">إجمالي التوكنز اليوم</div><div class="ysa-stat-value" id="ysa-ai-tokens-today">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">💰</div><div class="ysa-stat-label">التكلفة المقدرة اليوم</div><div class="ysa-stat-value" id="ysa-ai-cost-today">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-icon">📊</div><div class="ysa-stat-label">نسبة الاستخدام اليومي</div><div class="ysa-stat-value" id="ysa-ai-usage-pct">—</div></div>
+          </div>
+          <div class="ysa-ai-usage-chart">
+            <canvas id="ysa-ai-usage-chart" height="120" aria-label="استخدام الذكاء الاصطناعي خلال 7 أيام"></canvas>
+          </div>
+          <div class="ysa-ai-providers">
+            <h3>التوزيع حسب المزود</h3>
+            <table class="ysa-table">
+              <thead><tr><th>المزود</th><th>الرسائل</th><th>التوكنز</th><th>التكلفة</th></tr></thead>
+              <tbody id="ysa-ai-providers-body"></tbody>
+            </table>
+          </div>
+          <div class="ysa-ai-alerts" id="ysa-ai-alerts"></div>
+        </section>
+      </section>
+
+      <section data-admin-panel="models" id="ysa-panel-models" hidden>
+        <section class="ysa-panel" id="ysa-ai-providers-section">
+          <div class="ysa-panel-head">
+            <h2>إدارة مزودي الذكاء الاصطناعي</h2>
+            <span id="ysa-ai-providers-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          </div>
+          <details class="ysa-advanced-details" id="ysa-ai-provider-advanced">
+            <summary data-i18n="admin.models.advanced">متقدم — إضافة مزود</summary>
+            <form id="ysa-ai-provider-form">
+              <h3 class="ysa-client-form-title">بيانات المزود</h3>
+              <div class="ysa-settings-grid">
+                <label class="ysa-field">
+                  <span>اسم المزود</span>
+                  <select id="ysa-ai-provider-name" class="ysa-select" required>
+                    <option value="">اختر المزود</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="custom">OpenAI-compatible</option>
+                  </select>
+                </label>
+                <label class="ysa-field">
+                  <span>الرابط الأساسي (Base URL)</span>
+                  <input id="ysa-ai-provider-base-url" class="ysa-input" type="url" dir="ltr" inputmode="url" placeholder="https://api.openai.com" required />
+                </label>
+                <label class="ysa-field">
+                  <span>مفتاح API</span>
+                  <input id="ysa-ai-provider-api-key" class="ysa-input" type="password" autocomplete="off" dir="ltr" placeholder="sk-••••••••" required />
+                </label>
+                <label class="ysa-field">
+                  <span>النموذج (Model)</span>
+                  <input id="ysa-ai-provider-model" class="ysa-input" type="text" maxlength="60" dir="ltr" placeholder="gpt-4o-mini" required />
+                </label>
+                <label class="ysa-field">
+                  <span>مفعّل</span>
+                  <select id="ysa-ai-provider-enabled" class="ysa-select">
+                    <option value="true" selected>نعم</option>
+                    <option value="false">لا</option>
+                  </select>
+                </label>
+                <label class="ysa-field">
+                  <span>الأولوية (الأقل = أعلى أولوية)</span>
+                  <input id="ysa-ai-provider-priority" class="ysa-input" type="number" min="0" max="1000" value="100" required />
+                </label>
+                <label class="ysa-field">
+                  <span>حد الطلبات/دقيقة (RPM)</span>
+                  <input id="ysa-ai-provider-rate-limit-rpm" class="ysa-input" type="number" min="1" max="10000" value="60" required />
+                </label>
+                <label class="ysa-field">
+                  <span>حد التوكنز/دقيقة (TPM)</span>
+                  <input id="ysa-ai-provider-rate-limit-tpm" class="ysa-input" type="number" min="1" max="500000" value="100000" required />
+                </label>
+                <label class="ysa-field">
+                  <span>الميزانية الشهرية (دولار)</span>
+                  <input id="ysa-ai-provider-monthly-budget" class="ysa-input" type="number" min="0" step="0.01" value="0" required />
+                </label>
+              </div>
+              <div class="ysa-client-form-actions">
+                <button type="submit" id="ysa-ai-provider-submit" class="ysa-btn">إنشاء مزود</button>
+                <button type="button" id="ysa-ai-provider-reset" class="ysa-action-btn">مزود جديد</button>
+              </div>
+            </form>
+          </details>
+          <h3 class="ysa-client-form-title" style="margin-top: 18px;">المزودون الحاليون</h3>
+          <div class="ysa-table-wrap">
+            <table class="ysa-table">
+              <thead>
+                <tr>
+                  <th>الاسم</th>
+                  <th>الرابط الأساسي</th>
+                  <th>النموذج</th>
+                  <th>مفتاح API</th>
+                  <th>الحالة</th>
+                  <th>الأولوية</th>
+                  <th>RPM</th>
+                  <th>TPM</th>
+                  <th>الميزانية</th>
+                  <th>إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-ai-providers-list"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section data-admin-panel="system" id="ysa-panel-system" hidden>
+        <section class="ysa-panel" id="ysa-system-health-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.system.health">حالة النظام</h2>
+            <button type="button" id="ysa-health-refresh" class="ysa-action-btn" data-i18n="admin.system.refresh">تحديث</button>
+          </div>
+          <div class="ysa-stats-grid">
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.system.database">قاعدة البيانات</div><div class="ysa-stat-value" id="ysa-health-db">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.system.schema">إصدار المخطط</div><div class="ysa-stat-value" id="ysa-health-schema">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.system.redis">Redis</div><div class="ysa-stat-value" id="ysa-health-redis">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.system.uptime">زمن التشغيل</div><div class="ysa-stat-value" id="ysa-health-uptime">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.system.version">الإصدار</div><div class="ysa-stat-value" id="ysa-health-version">—</div></div>
+          </div>
+          <span id="ysa-health-status" class="ysa-settings-status" role="status"></span>
+        </section>
+
+        <section class="ysa-panel" id="ysa-audit-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.audit.title">سجل التدقيق</h2>
+            <button type="button" id="ysa-audit-refresh" class="ysa-action-btn" data-i18n="admin.audit.refresh">تحديث</button>
+          </div>
+          <div class="ysa-table-wrap">
+            <table class="ysa-table ysa-audit-table">
+              <thead>
+                <tr>
+                  <th data-i18n="admin.audit.time">الوقت</th>
+                  <th data-i18n="admin.audit.actor">المستخدم</th>
+                  <th data-i18n="admin.audit.action">الإجراء</th>
+                  <th data-i18n="admin.audit.tenant">العميل</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-audit-list"></tbody>
+            </table>
+          </div>
+          <span id="ysa-audit-status" class="ysa-settings-status" role="status"></span>
+        </section>
+      </section>
     </main>
 
     <div id="ysa-modal-backdrop" class="ysa-modal-backdrop" hidden>
@@ -549,6 +739,7 @@
       </div>
     </div>
 
+    <script src="/platform-i18n.js"></script>
     <script type="module" src="/admin.js"></script>
   </body>
 </html>
