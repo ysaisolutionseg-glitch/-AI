@@ -567,5 +567,5 @@ npx vitest run tests/admin-usage.test.js tests/admin-dashboard.test.js tests/adm
 npm test
 ```
 
-Observed on 2026-12-22 on `feat/dalil-platform-upgrade`: focused **5 files / 86 tests
-passed**; full suite **126 files passed + 1 skipped; 1651 tests passed, 8 skipped**.
+Observed on 2026-12-22 on `feat/dalil-platform-upgrade`: focused **5 files / 89 tests
+passed**; full suite **126 files passed + 1 skipped; 1662 tests passed, 8 skipped**.

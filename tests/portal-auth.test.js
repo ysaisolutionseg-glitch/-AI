@@ -303,5 +303,40 @@ describe("lib/portal-auth — portal session primitives", () => {
       expect(res.calls.clearCookie).toHaveLength(1);
       expect(res.calls.clearCookie[0].name).toBe(getPortalCookieName());
     });
+
+    it("clears the session cookie with HttpOnly, SameSite=Lax, Path=/ and Secure in production", async () => {
+      // The delete Set-Cookie must mirror setSessionCookie: browsers reject a
+      // Set-Cookie without Secure for __Host- prefixed names, which would
+      // make the deletion (logout/expiry clearing) silently fail.
+      const { clearSessionCookie, getPortalCookieName } = await setEnvAndReload({
+        NODE_ENV: "production",
+      });
+      const res = createStubRes();
+
+      clearSessionCookie(res);
+
+      expect(res.calls.clearCookie).toHaveLength(1);
+      const { name, options } = res.calls.clearCookie[0];
+      expect(name).toBe(getPortalCookieName());
+      expect(name).toBe("__Host-ys_portal");
+      expect(options.httpOnly).toBe(true);
+      expect(options.sameSite).toBe("lax");
+      expect(options.secure).toBe(true);
+      expect(options.path).toBe("/");
+    });
+
+    it("clears the session cookie without Secure outside production", async () => {
+      const { clearSessionCookie } = await setEnvAndReload({ NODE_ENV: "development" });
+      const res = createStubRes();
+
+      clearSessionCookie(res);
+
+      const { name, options } = res.calls.clearCookie[0];
+      expect(name).toBe("ys_portal");
+      expect(options.httpOnly).toBe(true);
+      expect(options.sameSite).toBe("lax");
+      expect(options.secure).toBe(false);
+      expect(options.path).toBe("/");
+    });
   });
 });

@@ -2,7 +2,7 @@
 
 **Generated:** 2026-12-22  
 **Branch:** feat/dalil-platform-upgrade (Milestone 1 — Tasks 1–8 complete)  
-**Test Suite:** 127 test files (126 passed + 1 skipped), 1651 passed / 8 skipped (1659 total), observed 2026-12-22 on `feat/dalil-platform-upgrade`
+**Test Suite:** 127 test files (126 passed + 1 skipped), 1662 passed / 8 skipped (1670 total), observed 2026-12-22 on `feat/dalil-platform-upgrade`
 
 | Capability | Status | Evidence | Pilot-Ready? |
 |---|---|---|---|

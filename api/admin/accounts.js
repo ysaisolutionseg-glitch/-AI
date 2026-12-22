@@ -120,16 +120,19 @@ export async function createTenantAccountHandler(req, res) {
  * immediately; the account keeps its status.
  */
 export async function resetTenantAccountPasswordHandler(req, res) {
+  // Existence is checked before password strength: a non-existent user can
+  // never answer 400 WEAK_PASSWORD.
+  const user = await getTenantUserById(String(req.params.userId ?? ""));
+  if (!user) {
+    return res.status(404).json(ACCOUNT_NOT_FOUND);
+  }
+
   const body = parseBody(req);
   const password = typeof body.password === "string" ? body.password : "";
   if (password.length < MIN_PASSWORD_LENGTH) {
     return res.status(400).json(WEAK_PASSWORD);
   }
 
-  const user = await getTenantUserById(String(req.params.userId ?? ""));
-  if (!user) {
-    return res.status(404).json(ACCOUNT_NOT_FOUND);
-  }
   const updated = await updateTenantUserPassword(user.id, await hashPassword(password));
   if (!updated) {
     return res.status(404).json(ACCOUNT_NOT_FOUND);

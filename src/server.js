@@ -1028,7 +1028,10 @@ app.post("/api/portal/logout", requireTenantUser, (req, res) => {
 
 app.post("/api/portal/change-password", requireTenantUser, async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (typeof newPassword !== "string" || newPassword.trim().length < 8) {
+  // Passwords are opaque exact strings: validate the RAW length and hash the
+  // raw string (never trimmed) — consistent with admin create/reset and
+  // portal login, which also verify the raw input.
+  if (typeof newPassword !== "string" || newPassword.length < 8) {
     return res.status(400).json({
       error: { code: "WEAK_PASSWORD", message: "كلمة السر الجديدة لازم تكون 8 حروف على الأقل" },
     });

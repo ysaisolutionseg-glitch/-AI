@@ -5,6 +5,7 @@ vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 import { app, portalLoginStore } from "../src/server.js";
 import { createTenant, createTenantUser, listAdminAudit, resetMockDb } from "./helpers/mock-db.js";
 import { hashPassword } from "../lib/portal-auth.js";
+import { listTenantUsersByTenant, memoryStoreState } from "../lib/memory-store.js";
 
 const PASSWORD = "Secret123!";
 
@@ -217,6 +218,26 @@ describe("admin tenant accounts — reset-password", () => {
     const body = await res.json();
     expect(body.error.code).toBe("ACCOUNT_NOT_FOUND");
   });
+
+  it("answers 404 ACCOUNT_NOT_FOUND (not 400) for an unknown user with a short password", async () => {
+    // Existence is checked before password strength: a non-existent user can
+    // never answer 400 WEAK_PASSWORD.
+    const res = await resetPassword("00000000-0000-4000-8000-000000000000", { password: "short" });
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body.error.code).toBe("ACCOUNT_NOT_FOUND");
+  });
+
+  it("answers 400 WEAK_PASSWORD for an existing user with a short password", async () => {
+    const createRes = await createAccount({ email: "weak@x.com", password: PASSWORD });
+    expect(createRes.status).toBe(201);
+    const { account } = await createRes.json();
+
+    const res = await resetPassword(account.id, { password: "short" });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error.code).toBe("WEAK_PASSWORD");
+  });
 });
 
 describe("admin tenant accounts — set-status", () => {
@@ -283,5 +304,46 @@ describe("admin tenant accounts — audit", () => {
 
     const actions = await auditActions();
     expect(actions.filter((action) => action.startsWith("account."))).toHaveLength(0);
+  });
+});
+
+describe("memory store — listTenantUsersByTenant ordering", () => {
+  // Focused on the memory backend: the result must be oldest-first by
+  // created_at (mirroring the PostgreSQL ORDER BY created_at ASC) even when
+  // insertion order is reversed.
+  afterEach(() => {
+    memoryStoreState.tenant_users.length = 0;
+  });
+
+  it("returns users oldest-first even when insertion order is reversed", () => {
+    memoryStoreState.tenant_users.push(
+      {
+        id: "newer-user",
+        tenant_id: "demo",
+        email: "newer@x.com",
+        password_hash: "hash-newer",
+        role: "owner",
+        status: "active",
+        created_at: new Date("2026-01-02T00:00:00.000Z"),
+        last_login_at: null,
+      },
+      {
+        id: "older-user",
+        tenant_id: "demo",
+        email: "older@x.com",
+        password_hash: "hash-older",
+        role: "owner",
+        status: "active",
+        created_at: new Date("2026-01-01T00:00:00.000Z"),
+        last_login_at: null,
+      },
+    );
+
+    const rows = listTenantUsersByTenant("demo");
+    expect(rows.map((row) => row.id)).toEqual(["older-user", "newer-user"]);
+    expect(rows.map((row) => row.createdAt)).toEqual([
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-02T00:00:00.000Z",
+    ]);
   });
 });

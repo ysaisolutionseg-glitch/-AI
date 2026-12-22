@@ -230,6 +230,86 @@ describe("portal change-password", () => {
     );
     expect(res.status).toBe(400);
   });
+
+  it("treats passwords as opaque strings — a trailing space is part of the password", async () => {
+    await seedTenantUser("ws@x.com", "OldSecret1!");
+    const loginRes = await portalLogin({ email: "ws@x.com", password: "OldSecret1!" });
+    expect(loginRes.status).toBe(200);
+    const portalCookie = firstCookie(loginRes);
+
+    // Raw length 11 >= 8: accepted, and the trailing space is stored as-is.
+    const changeRes = await portalChangePassword(
+      { currentPassword: "OldSecret1!", newPassword: "NewSecret1! " },
+      portalCookie,
+    );
+    expect(changeRes.status).toBe(200);
+
+    // The exact string (with the trailing space) logs in...
+    const exactLogin = await portalLogin({ email: "ws@x.com", password: "NewSecret1! " });
+    expect(exactLogin.status).toBe(200);
+
+    // ...the same string without the space does not — nothing is trimmed.
+    const trimmedLogin = await portalLogin({ email: "ws@x.com", password: "NewSecret1!" });
+    expect(trimmedLogin.status).toBe(401);
+    expect((await trimmedLogin.json()).error.code).toBe("INVALID_CREDENTIALS");
+  });
+
+  it("validates the RAW password length — a trailing space counts toward 8", async () => {
+    await seedTenantUser("raw@x.com", "OldSecret1!");
+    const loginRes = await portalLogin({ email: "raw@x.com", password: "OldSecret1!" });
+    expect(loginRes.status).toBe(200);
+    const portalCookie = firstCookie(loginRes);
+
+    // Raw 7 characters: rejected (WEAK_PASSWORD).
+    const shortRes = await portalChangePassword(
+      { currentPassword: "OldSecret1!", newPassword: "1234567" },
+      portalCookie,
+    );
+    expect(shortRes.status).toBe(400);
+    expect((await shortRes.json()).error.code).toBe("WEAK_PASSWORD");
+
+    // Raw 8 characters (trailing space): accepted — the space is part of the
+    // password, consistent with admin create/reset and portal login.
+    const okRes = await portalChangePassword(
+      { currentPassword: "OldSecret1!", newPassword: "1234567 " },
+      portalCookie,
+    );
+    expect(okRes.status).toBe(200);
+  });
+});
+
+describe("portal session — invalid cookie handling", () => {
+  it("rejects a forged portal cookie with 401 and clears the dead cookie", async () => {
+    const res = await fetch(`${baseUrl}/api/portal/leads`, {
+      headers: { cookie: "ys_portal=bogus.token" },
+    });
+
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.error.code).toBe("PORTAL_AUTH_REQUIRED");
+
+    // The invalid cookie was present, so the response must clear it.
+    const setCookies = res.headers.getSetCookie();
+    const cleared = setCookies.find((cookie) =>
+      cookie.startsWith(`${getPortalCookieName()}=`),
+    );
+    expect(cleared).toBeTruthy();
+    expect(cleared).toContain("Expires=Thu, 01 Jan 1970");
+  });
+
+  it("a valid session cookie still reaches protected routes", async () => {
+    await seedTenantUser("ali@x.com");
+    const loginRes = await portalLogin({ email: "ali@x.com", password: PASSWORD });
+    expect(loginRes.status).toBe(200);
+    const portalCookie = firstCookie(loginRes);
+
+    const res = await fetch(`${baseUrl}/api/portal/leads`, {
+      headers: { cookie: portalCookie },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ leads: [], total: 0 });
+  });
 });
 
 describe("tenant user data layer", () => {
