@@ -207,6 +207,12 @@ export const listTenantUsersByTenant = vi.fn(async (tenantId) =>
   memory.listTenantUsersByTenant(tenantId),
 );
 
+// LLM usage + provider registry (admin usage/overview APIs)
+export const listLLMUsageInRange = vi.fn(async ({ from, to } = {}) =>
+  memory.listLLMUsageInRange({ from, to }),
+);
+export const getProviderCounts = vi.fn(async () => memory.getProviderCounts());
+
 // Notifications (client portal, migration v6)
 export const createNotification = vi.fn(async (input) => memory.createNotification(input));
 export const listNotifications = vi.fn(async (tenantId, options) =>

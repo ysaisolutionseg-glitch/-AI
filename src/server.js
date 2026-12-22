@@ -70,6 +70,7 @@ import {
   resetTenantAccountPasswordHandler,
   setTenantAccountStatusHandler,
 } from "../api/admin/accounts.js";
+import { adminMonthlyUsageHandler, adminOverviewHandler } from "../api/admin-usage.js";
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   listProviders,
@@ -943,6 +944,11 @@ app.post(
   auditAdmin("account.set-status"),
   setTenantAccountStatusHandler,
 );
+
+// Admin usage & overview (Task 8, design §5.3): monthly llm_usage aggregation
+// per tenant and the platform overview counts for the admin Overview panel.
+app.get("/api/admin/usage/monthly", leadsRateLimit, requireAdmin, adminMonthlyUsageHandler);
+app.get("/api/admin/overview", leadsRateLimit, requireAdmin, adminOverviewHandler);
 
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
 

@@ -21,6 +21,13 @@ const state = {
   aiUsage: null,
   aiProviders: [],
   editingAIProviderId: "",
+  overview: null,
+  usageMonthly: null,
+  accounts: [],
+  accountsTenantId: "",
+  resetAccountId: "",
+  systemHealth: null,
+  auditEntries: [],
 };
 
 const TEMPLATE_LABELS = {
@@ -166,6 +173,44 @@ const el = {
   aiProviderReset: document.getElementById("ysa-ai-provider-reset"),
   aiProvidersList: document.getElementById("ysa-ai-providers-list"),
   aiProvidersStatus: document.getElementById("ysa-ai-providers-status"),
+  overviewStatus: document.getElementById("ysa-overview-status"),
+  ovActiveTenants: document.getElementById("ysa-ov-active-tenants"),
+  ovLeadsToday: document.getElementById("ysa-ov-leads-today"),
+  ovHotToday: document.getElementById("ysa-ov-hot-today"),
+  ovProviders: document.getElementById("ysa-ov-providers"),
+  ovDb: document.getElementById("ysa-ov-db"),
+  ovSchema: document.getElementById("ysa-ov-schema"),
+  accountsTenant: document.getElementById("ysa-accounts-tenant"),
+  accountsStatus: document.getElementById("ysa-accounts-status"),
+  accountsList: document.getElementById("ysa-accounts-list"),
+  accountCreateForm: document.getElementById("ysa-account-create-form"),
+  accountEmail: document.getElementById("ysa-account-email"),
+  accountPassword: document.getElementById("ysa-account-password"),
+  accountResetBox: document.getElementById("ysa-account-reset-box"),
+  accountResetTarget: document.getElementById("ysa-account-reset-target"),
+  accountResetPassword: document.getElementById("ysa-account-reset-password"),
+  accountResetSubmit: document.getElementById("ysa-account-reset-submit"),
+  accountResetCancel: document.getElementById("ysa-account-reset-cancel"),
+  sessionInput: document.getElementById("ysa-session-id"),
+  sessionPause: document.getElementById("ysa-session-pause"),
+  sessionResume: document.getElementById("ysa-session-resume"),
+  sessionsStatus: document.getElementById("ysa-sessions-status"),
+  supportToggle: document.getElementById("ysa-support-toggle"),
+  supportLeads: document.getElementById("ysa-support-leads"),
+  usageMonth: document.getElementById("ysa-usage-month"),
+  usageRefresh: document.getElementById("ysa-usage-refresh"),
+  usageStatus: document.getElementById("ysa-usage-status"),
+  usageBody: document.getElementById("ysa-usage-body"),
+  healthDb: document.getElementById("ysa-health-db"),
+  healthSchema: document.getElementById("ysa-health-schema"),
+  healthRedis: document.getElementById("ysa-health-redis"),
+  healthUptime: document.getElementById("ysa-health-uptime"),
+  healthVersion: document.getElementById("ysa-health-version"),
+  healthRefresh: document.getElementById("ysa-health-refresh"),
+  healthStatus: document.getElementById("ysa-health-status"),
+  auditList: document.getElementById("ysa-audit-list"),
+  auditRefresh: document.getElementById("ysa-audit-refresh"),
+  auditStatus: document.getElementById("ysa-audit-status"),
 };
 
 const authHeaders = { "Content-Type": "application/json" };
@@ -624,6 +669,10 @@ el.tenantSelect.addEventListener("change", () => {
   loadKnowledge();
   loadAIUsage();
   loadAIProviders();
+  // Keep the Clients accounts panel synced with the settings tenant selector.
+  state.accountsTenantId = state.settingsTenantId;
+  if (el.accountsTenant) el.accountsTenant.value = state.settingsTenantId;
+  loadTenantAccounts(state.settingsTenantId);
 });
 el.saveSettings.addEventListener("click", saveSettings);
 
@@ -2075,6 +2124,539 @@ el.aiProviderReset?.addEventListener("click", () => {
   resetAIProviderForm();
 });
 
+// ---------- five-section navigation and support mode (Task 8) ----------
+const ADMIN_SECTION_KEYS = ["overview", "clients", "usage", "models", "system"];
+
+// Bilingual lookup against the shared platform dictionary (platform-i18n.js).
+// Falls back to the Arabic literal at each call site when a key is missing.
+function adminT(key) {
+  const translations = globalThis.ysSiteTranslations || null;
+  const lang = document.documentElement?.lang === "en" ? "en" : "ar";
+  const value = translations?.[lang]?.[key];
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function setSectionStatus(node, text, tone) {
+  if (!node) return;
+  node.textContent = text || "";
+  if (tone) node.dataset.tone = tone;
+  else delete node.dataset.tone;
+}
+
+function showAdminSection(sectionKey) {
+  const key = ADMIN_SECTION_KEYS.includes(sectionKey) ? sectionKey : "overview";
+  document.querySelectorAll("[data-admin-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.adminPanel !== key;
+  });
+  document.querySelectorAll("[data-admin-section]").forEach((button) => {
+    const active = button.dataset.adminSection === key;
+    button.classList?.toggle("is-active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
+}
+
+document.querySelectorAll("[data-admin-section]").forEach((button) => {
+  button.addEventListener("click", () => showAdminSection(button.dataset.adminSection));
+});
+document.querySelectorAll("[data-admin-goto]").forEach((button) => {
+  button.addEventListener("click", () => showAdminSection(button.dataset.adminGoto));
+});
+
+// Support mode: per-tenant leads/conversation browsing moved off the home
+// screen behind an explicit click (design §5.3 / anti-goal A1 hygiene). The
+// leads elements stay in the DOM, so the existing lead handlers keep working.
+function toggleSupportMode() {
+  if (!el.supportLeads) return;
+  const show = el.supportLeads.hidden;
+  el.supportLeads.hidden = !show;
+  if (el.supportToggle) {
+    el.supportToggle.textContent = show
+      ? adminT("admin.support.close") || "إخفاء الـ Leads"
+      : adminT("admin.support.open") || "وضع الدعم — عرض الـ Leads";
+  }
+}
+el.supportToggle?.addEventListener("click", toggleSupportMode);
+
+// ---------- platform overview (Task 8) ----------
+function renderOverview() {
+  const data = state.overview;
+  if (!data || !el.ovActiveTenants) return;
+  el.ovActiveTenants.textContent = String(data.activeTenants ?? 0);
+  el.ovLeadsToday.textContent = String(data.leadsToday ?? 0);
+  el.ovHotToday.textContent = String(data.hotLeadsToday ?? 0);
+  const providers = data.providers || {};
+  el.ovProviders.textContent = `${providers.enabled ?? 0} / ${providers.total ?? 0}`;
+  if (el.ovDb) {
+    el.ovDb.textContent = data.dbConnected ? "●" : "○";
+    el.ovDb.dataset.tone = data.dbConnected ? "ok" : "error";
+  }
+  if (el.ovSchema) el.ovSchema.textContent = String(data.schemaVersion ?? 0);
+  setSectionStatus(el.overviewStatus, "");
+}
+
+async function loadOverview() {
+  if (!el.ovActiveTenants) return;
+  setSectionStatus(el.overviewStatus, adminT("admin.common.loading") || "جارٍ التحميل…");
+  try {
+    const res = await fetch("/api/admin/overview", { credentials: "include", headers: authHeaders });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("overview");
+    state.overview = await res.json();
+    renderOverview();
+  } catch {
+    setSectionStatus(
+      el.overviewStatus,
+      adminT("admin.overview.error") || "تعذّر تحميل النظرة العامة — حاول مرة أخرى",
+      "error",
+    );
+  }
+}
+
+// ---------- monthly usage & cost (Task 8) ----------
+function renderUsageMonthly() {
+  if (!el.usageBody) return;
+  const rows = Array.isArray(state.usageMonthly?.tenants) ? state.usageMonthly.tenants : [];
+  if (!rows.length) {
+    el.usageBody.innerHTML = `<tr><td colspan="6" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.usage.empty") || "مفيش استخدام مسجل للشهر ده")}</td></tr>`;
+    return;
+  }
+  el.usageBody.innerHTML = rows
+    .map((row) => {
+      const cap = row.dailyCap || {};
+      const byProvider =
+        Object.entries(row.byProvider || {})
+          .map(([provider, tokens]) => `${escapeHtml(provider)}: ${escapeHtml(String(tokens))}`)
+          .join(" · ") || "—";
+      return `<tr>
+        <td>${escapeHtml(row.tenantName || "—")}</td>
+        <td>${escapeHtml(Number(row.tokens || 0).toLocaleString())}</td>
+        <td>${escapeHtml(Number(row.messages || 0).toLocaleString())}</td>
+        <td>${escapeHtml(Number(row.cost || 0).toFixed(4))} $</td>
+        <td>${byProvider}</td>
+        <td>${escapeHtml(String(cap.tokensLimit ?? "—"))} / ${escapeHtml(String(cap.messagesLimit ?? "—"))}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function loadUsageMonthly() {
+  if (!el.usageBody) return;
+  const month = el.usageMonth?.value || "";
+  const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+  setSectionStatus(el.usageStatus, adminT("admin.common.loading") || "جارٍ التحميل…");
+  try {
+    const res = await fetch(`/api/admin/usage/monthly${qs}`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("usage");
+    state.usageMonthly = await res.json();
+    renderUsageMonthly();
+    setSectionStatus(el.usageStatus, "");
+  } catch {
+    setSectionStatus(
+      el.usageStatus,
+      adminT("admin.usage.error") || "تعذّر تحميل الاستخدام الشهري — حاول مرة أخرى",
+      "error",
+    );
+  }
+}
+
+// ---------- client portal accounts (Task 3 endpoints, Task 8 UI) ----------
+const ACCOUNT_STATUS_LABELS = { active: "نشط", disabled: "موقوف" };
+
+function setAccountsStatus(text, tone) {
+  setSectionStatus(el.accountsStatus, text, tone);
+}
+
+function renderAccountsTenantOptions() {
+  if (!el.accountsTenant) return;
+  el.accountsTenant.innerHTML = state.tenants
+    .map(
+      (tenant) =>
+        `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)} (${escapeHtml(tenant.slug)})</option>`,
+    )
+    .join("");
+}
+
+function renderTenantAccounts() {
+  if (!el.accountsList) return;
+  if (!state.accounts.length) {
+    el.accountsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.accounts.empty") || "مفيش حسابات لبوابة العميل ده لسه")}</td></tr>`;
+    return;
+  }
+  el.accountsList.innerHTML = state.accounts
+    .map((account) => {
+      const statusLabel = ACCOUNT_STATUS_LABELS[account.status] || account.status || "—";
+      const isActive = account.status === "active";
+      const nextStatus = isActive ? "disabled" : "active";
+      const toggleLabel = isActive
+        ? adminT("admin.accounts.disable") || "تعطيل"
+        : adminT("admin.accounts.enable") || "تفعيل";
+      return `<tr>
+        <td dir="ltr">${escapeHtml(account.email || "—")}</td>
+        <td><span class="ysa-badge ${isActive ? "ysa-badge-cold" : "ysa-badge-unqualified"}">${escapeHtml(statusLabel)}</span></td>
+        <td>${escapeHtml(account.lastLoginAt ? String(account.lastLoginAt).slice(0, 10) : "—")}</td>
+        <td class="ysa-actions">
+          <button type="button" class="ysa-action-btn" data-account-reset="${escapeHtml(account.id)}">${escapeHtml(adminT("admin.accounts.reset") || "إعادة تعيين كلمة السر")}</button>
+          <button type="button" class="ysa-action-btn${isActive ? " ysa-action-btn-danger" : ""}" data-account-status="${escapeHtml(account.id)}" data-next-status="${nextStatus}">${escapeHtml(toggleLabel)}</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  el.accountsList.querySelectorAll("[data-account-reset]").forEach((button) => {
+    button.addEventListener("click", () => startAccountReset(button.dataset.accountReset));
+  });
+  el.accountsList.querySelectorAll("[data-account-status]").forEach((button) => {
+    button.addEventListener("click", () => setAccountStatus(button.dataset.accountStatus, button.dataset.nextStatus));
+  });
+}
+
+async function loadTenantAccounts(tenantId) {
+  if (!el.accountsList) return;
+  const id = String(tenantId || el.accountsTenant?.value || state.accountsTenantId || "");
+  if (!id) return;
+  state.accountsTenantId = id;
+  setAccountsStatus(adminT("admin.accounts.loading") || "جارٍ تحميل الحسابات…");
+  try {
+    const res = await fetch(`/api/admin/tenants/${encodeURIComponent(id)}/accounts`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("accounts");
+    const body = await res.json();
+    state.accounts = Array.isArray(body.accounts) ? body.accounts : [];
+    renderTenantAccounts();
+    setAccountsStatus("");
+  } catch {
+    setAccountsStatus(adminT("admin.accounts.error") || "تعذّر تحميل الحسابات — حاول مرة أخرى", "error");
+  }
+}
+
+async function createTenantAccount() {
+  const tenantId = state.accountsTenantId || el.accountsTenant?.value || "";
+  if (!tenantId) {
+    setAccountsStatus(adminT("admin.accounts.noTenant") || "اختار عميلًا الأول", "error");
+    return false;
+  }
+  const email = String(el.accountEmail?.value || "").trim();
+  const password = String(el.accountPassword?.value || "");
+  if (!email || !password) {
+    setAccountsStatus(adminT("admin.accounts.required") || "البريد الإلكتروني وكلمة السر مطلوبين", "error");
+    return false;
+  }
+  try {
+    const res = await fetch(`/api/admin/tenants/${encodeURIComponent(tenantId)}/accounts`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ email, password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      const code = body?.error?.code;
+      let message;
+      if (code === "EMAIL_TAKEN") {
+        message = adminT("admin.accounts.emailTaken") || "البريد الإلكتروني مستخدم بالفعل";
+      } else if (code === "WEAK_PASSWORD") {
+        message = adminT("admin.accounts.weakPassword") || "كلمة السر لازم تكون 8 حروف على الأقل";
+      } else {
+        message = adminT("admin.accounts.createError") || "تعذّر إنشاء الحساب — حاول مرة أخرى";
+      }
+      setAccountsStatus(message, "error");
+      return false;
+    }
+    if (el.accountEmail) el.accountEmail.value = "";
+    if (el.accountPassword) el.accountPassword.value = "";
+    await loadTenantAccounts(tenantId);
+    setAccountsStatus(adminT("admin.accounts.createDone") || "تم إنشاء الحساب ✅");
+    return true;
+  } catch {
+    setAccountsStatus(adminT("admin.accounts.createError") || "تعذّر إنشاء الحساب — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+function startAccountReset(accountId) {
+  state.resetAccountId = String(accountId || "");
+  const account = state.accounts.find((item) => item.id === state.resetAccountId);
+  if (el.accountResetTarget) el.accountResetTarget.textContent = account?.email || state.resetAccountId;
+  if (el.accountResetBox) el.accountResetBox.hidden = false;
+  el.accountResetPassword?.focus?.();
+}
+
+function cancelAccountReset() {
+  state.resetAccountId = "";
+  if (el.accountResetBox) el.accountResetBox.hidden = true;
+  if (el.accountResetPassword) el.accountResetPassword.value = "";
+  if (el.accountResetTarget) el.accountResetTarget.textContent = "";
+}
+
+async function submitAccountReset() {
+  const accountId = state.resetAccountId;
+  if (!accountId) return false;
+  const password = String(el.accountResetPassword?.value || "");
+  if (!password) {
+    setAccountsStatus(adminT("admin.accounts.resetRequired") || "كلمة السر الجديدة مطلوبة", "error");
+    return false;
+  }
+  try {
+    const res = await fetch(`/api/admin/accounts/${encodeURIComponent(accountId)}/reset-password`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      const message =
+        body?.error?.code === "WEAK_PASSWORD"
+          ? adminT("admin.accounts.weakPassword") || "كلمة السر لازم تكون 8 حروف على الأقل"
+          : adminT("admin.accounts.resetError") || "تعذّر تغيير كلمة السر — حاول مرة أخرى";
+      setAccountsStatus(message, "error");
+      return false;
+    }
+    cancelAccountReset();
+    await loadTenantAccounts(state.accountsTenantId);
+    setAccountsStatus(adminT("admin.accounts.resetDone") || "تم تغيير كلمة السر ✅");
+    return true;
+  } catch {
+    setAccountsStatus(adminT("admin.accounts.resetError") || "تعذّر تغيير كلمة السر — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+async function setAccountStatus(accountId, status) {
+  const id = String(accountId || "");
+  const next = status === "active" ? "active" : "disabled";
+  if (!id) return false;
+  try {
+    const res = await fetch(`/api/admin/accounts/${encodeURIComponent(id)}/set-status`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ status: next }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setAccountsStatus(
+        adminT("admin.accounts.statusError") || "تعذّر تحديث حالة الحساب — حاول مرة أخرى",
+        "error",
+      );
+      return false;
+    }
+    await loadTenantAccounts(state.accountsTenantId);
+    setAccountsStatus(
+      next === "active"
+        ? adminT("admin.accounts.enabledDone") || "الحساب اتفعل ✅"
+        : adminT("admin.accounts.disabledDone") || "الحساب اتعطل ✅",
+    );
+    return true;
+  } catch {
+    setAccountsStatus(
+      adminT("admin.accounts.statusError") || "تعذّر تحديث حالة الحساب — حاول مرة أخرى",
+      "error",
+    );
+    return false;
+  }
+}
+
+el.accountsTenant?.addEventListener("change", () => loadTenantAccounts(el.accountsTenant.value));
+el.accountCreateForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  createTenantAccount();
+});
+el.accountResetSubmit?.addEventListener("click", () => submitAccountReset());
+el.accountResetCancel?.addEventListener("click", () => cancelAccountReset());
+
+// ---------- session pause/resume (human takeover, Task 8 UI) ----------
+function currentSessionTenantId() {
+  return state.settingsTenantId || state.accountsTenantId || el.accountsTenant?.value || "";
+}
+
+function setSessionsStatus(text, tone) {
+  setSectionStatus(el.sessionsStatus, text, tone);
+}
+
+async function setSessionPaused(action) {
+  const tenantId = currentSessionTenantId();
+  const sessionId = String(el.sessionInput?.value || "").trim();
+  if (!tenantId || !sessionId) {
+    setSessionsStatus(adminT("admin.sessions.needBoth") || "لازم تختار عميلًا وتلصق معرّف الجلسة", "error");
+    return false;
+  }
+  setSessionsStatus(adminT("admin.sessions.working") || "جارٍ التنفيذ…");
+  try {
+    const res = await fetch(
+      `/api/admin/tenants/${encodeURIComponent(tenantId)}/sessions/${encodeURIComponent(sessionId)}/${action}`,
+      {
+        method: "PATCH",
+        credentials: "include",
+        headers: authHeaders,
+        body: JSON.stringify(action === "pause" ? { paused: true, by: "admin" } : { by: "admin" }),
+      },
+    );
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      const code = body?.error?.code;
+      let message;
+      if (code === "SESSION_NOT_FOUND") {
+        message = adminT("admin.sessions.notFound") || "جلسة غير موجودة";
+      } else if (code === "TENANT_NOT_FOUND") {
+        message = adminT("admin.sessions.tenantNotFound") || "عميل غير موجود";
+      } else {
+        message = adminT("admin.sessions.error") || "تعذّر تنفيذ العملية — حاول مرة أخرى";
+      }
+      setSessionsStatus(message, "error");
+      return false;
+    }
+    if (el.sessionInput) el.sessionInput.value = "";
+    setSessionsStatus(
+      action === "pause"
+        ? adminT("admin.sessions.paused") || "البوت متوقف في الجلسة دي ✅"
+        : adminT("admin.sessions.resumed") || "البوت رجع شغال في الجلسة دي ✅",
+    );
+    return true;
+  } catch {
+    setSessionsStatus(adminT("admin.sessions.error") || "تعذّر تنفيذ العملية — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+el.sessionPause?.addEventListener("click", () => setSessionPaused("pause"));
+el.sessionResume?.addEventListener("click", () => setSessionPaused("resume"));
+
+// ---------- system health + audit viewer (Task 8) ----------
+function setHealthStatus(text, tone) {
+  setSectionStatus(el.healthStatus, text, tone);
+}
+
+function formatUptime(seconds) {
+  const total = Math.max(Number(seconds) || 0, 0);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+function renderSystemHealth() {
+  const data = state.systemHealth;
+  if (!data || !el.healthDb) return;
+  const dbConnected = data.database === "connected";
+  el.healthDb.textContent = dbConnected
+    ? adminT("admin.system.connected") || "متصل"
+    : adminT("admin.system.disconnected") || "غير متصل";
+  el.healthDb.dataset.tone = dbConnected ? "ok" : "error";
+  if (el.healthSchema) el.healthSchema.textContent = String(data.schemaVersion ?? 0);
+  if (el.healthRedis) el.healthRedis.textContent = String(data.redis || "—");
+  if (el.healthUptime) el.healthUptime.textContent = formatUptime(data.uptime);
+  if (el.healthVersion) el.healthVersion.textContent = String(data.version || "—");
+  setHealthStatus("");
+}
+
+async function loadSystemHealth() {
+  if (!el.healthDb) return;
+  setHealthStatus(adminT("admin.common.loading") || "جارٍ التحميل…");
+  try {
+    const res = await fetch("/api/admin/health", { credentials: "include", headers: authHeaders });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("health");
+    state.systemHealth = await res.json();
+    renderSystemHealth();
+  } catch {
+    setHealthStatus(
+      el.healthStatus,
+      adminT("admin.system.error") || "تعذّر تحميل حالة النظام — حاول مرة أخرى",
+      "error",
+    );
+  }
+}
+
+el.healthRefresh?.addEventListener("click", () => loadSystemHealth());
+
+function setAuditStatus(text, tone) {
+  setSectionStatus(el.auditStatus, text, tone);
+}
+
+function renderAuditLog() {
+  if (!el.auditList) return;
+  if (!state.auditEntries.length) {
+    el.auditList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.audit.empty") || "مفيش أحداث مسجلة لسه")}</td></tr>`;
+    return;
+  }
+  el.auditList.innerHTML = state.auditEntries
+    .map((entry) => {
+      const when = entry.createdAt ? String(entry.createdAt).slice(0, 19).replace("T", " ") : "—";
+      return `<tr>
+        <td dir="ltr">${escapeHtml(when)}</td>
+        <td>${escapeHtml(entry.actor || "—")}</td>
+        <td dir="ltr">${escapeHtml(entry.action || "—")}</td>
+        <td dir="ltr">${escapeHtml(entry.tenantId || "—")}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function loadAuditLog() {
+  if (!el.auditList) return;
+  setAuditStatus(adminT("admin.audit.loading") || "جارٍ التحميل…");
+  try {
+    const res = await fetch("/api/admin/audit?limit=50", { credentials: "include", headers: authHeaders });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("audit");
+    const body = await res.json();
+    state.auditEntries = Array.isArray(body.entries) ? body.entries : [];
+    renderAuditLog();
+    setAuditStatus("");
+  } catch {
+    setAuditStatus(
+      el.auditStatus,
+      adminT("admin.audit.error") || "تعذّر تحميل سجل التدقيق — حاول مرة أخرى",
+      "error",
+    );
+  }
+}
+
+el.auditRefresh?.addEventListener("click", () => loadAuditLog());
+el.usageRefresh?.addEventListener("click", () => loadUsageMonthly());
+el.usageMonth?.addEventListener("change", () => loadUsageMonthly());
+
 // ---------- init ----------
 el.logout.addEventListener("click", async () => {
   await fetch("/api/admin/logout", { method: "POST", credentials: "include", headers: authHeaders });
@@ -2085,4 +2667,15 @@ const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
   await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders()]);
+  // Task 8 five-section loaders. Every loader is guarded by element presence,
+  // so a partially rendered page can never throw here.
+  if (el.usageMonth && !el.usageMonth.value) el.usageMonth.value = new Date().toISOString().slice(0, 7);
+  state.accountsTenantId = state.settingsTenantId || state.tenants[0]?.id || "";
+  renderAccountsTenantOptions();
+  if (el.accountsTenant && state.accountsTenantId) el.accountsTenant.value = state.accountsTenantId;
+  await loadTenantAccounts(state.accountsTenantId);
+  loadOverview();
+  loadUsageMonthly();
+  loadSystemHealth();
+  loadAuditLog();
 }
