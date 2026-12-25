@@ -405,3 +405,55 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 CREATE INDEX IF NOT EXISTS idx_notifications_tenant_created ON notifications (tenant_id, created_at DESC);
+
+-- AI model layer: provider health/purpose/preset columns for the multi-model
+-- pool. Mirrors migration version 7 in lib/migrate.js.
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS preset TEXT NOT NULL DEFAULT 'custom';
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'chat-fast';
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'healthy';
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS last_error TEXT;
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS consecutive_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMPTZ;
+ALTER TABLE ai_providers ADD COLUMN IF NOT EXISTS cooldown_until TIMESTAMPTZ;
+
+-- One-time URL normalization: base_url values are stored without a trailing
+-- /v1 (all call sites append the versioned prefix themselves). Strips /v1,
+-- /v1/ and //v1 suffixes from rows stored before the convention; Google's
+-- /v1beta/openai prefix is normalized on read/create/update in
+-- lib/ai/presets.js instead of here. Mirrors migration version 7 in lib/migrate.js.
+UPDATE ai_providers SET base_url = regexp_replace(base_url, '/+v1/*$', '') WHERE base_url ~ '/+v1/*$';
+
+-- Ask-and-learn loop: questions the bot could not answer. Mirrors migration
+-- version 7 in lib/migrate.js.
+CREATE TABLE IF NOT EXISTS knowledge_gaps (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  question        TEXT NOT NULL,
+  answer          TEXT,
+  status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  channel         TEXT NOT NULL DEFAULT 'web',
+  lead_id         UUID REFERENCES leads(id) ON DELETE SET NULL,
+  conversation_id UUID REFERENCES conversations(id) ON DELETE SET NULL,
+  answered_by     TEXT,
+  closed_at       TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_gaps_tenant_status ON knowledge_gaps (tenant_id, status, created_at DESC);
+
+-- LLM event audit log: provider failures/recoveries, guardrail violations and
+-- rate-limit events. Deliberately has no foreign keys so events survive
+-- provider/tenant row deletion. Mirrors migration version 7 in lib/migrate.js.
+CREATE TABLE IF NOT EXISTS llm_events (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     TEXT,
+  provider_id   UUID,
+  provider_name TEXT,
+  model         TEXT,
+  event_type    TEXT NOT NULL,
+  detail        TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_events_created ON llm_events (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_llm_events_tenant_type ON llm_events (tenant_id, event_type, created_at DESC);

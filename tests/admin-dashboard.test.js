@@ -617,7 +617,7 @@ describe("Task 8 accounts panel behavior", () => {
           hotLeadsToday: 3,
           providers: { total: 3, enabled: 2 },
           dbConnected: true,
-          schemaVersion: 6,
+          schemaVersion: 7,
         });
       }
       throw new Error(`Unexpected request: ${url}`);
@@ -628,6 +628,6 @@ describe("Task 8 accounts panel behavior", () => {
     expect(api.el.ovLeadsToday.textContent).toBe("12");
     expect(api.el.ovHotToday.textContent).toBe("3");
     expect(api.el.ovProviders.textContent).toBe("2 / 3");
-    expect(api.el.ovSchema.textContent).toBe("6");
+    expect(api.el.ovSchema.textContent).toBe("7");
   });
 });
