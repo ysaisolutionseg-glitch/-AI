@@ -18,6 +18,8 @@ const executableAdminSource = adminSource.replace(
     resetAIProviderForm: typeof resetAIProviderForm === "function" ? resetAIProviderForm : undefined,
     testAIProvider: typeof testAIProvider === "function" ? testAIProvider : undefined,
     setAIProviderStatus: typeof setAIProviderStatus === "function" ? setAIProviderStatus : undefined,
+    loadAIEvents: typeof loadAIEvents === "function" ? loadAIEvents : undefined,
+    renderAIEvents: typeof renderAIEvents === "function" ? renderAIEvents : undefined,
   };`,
 );
 
@@ -180,6 +182,23 @@ describe("Phase 2B admin AI provider management — markup", () => {
     expect(html).toContain('id="ysa-ai-provider-reset"');
     // Section order after ai-usage-section
     expect(html.indexOf('id="ysa-ai-usage-section"')).toBeLessThan(html.indexOf('id="ysa-ai-providers-section"'));
+  });
+
+  it("serves the health column and the recent model events list", async () => {
+    const response = await fetch(`${baseUrl}/admin.html`);
+    const html = await response.text();
+    // Health column header + per-row health dot styling hooks
+    expect(html).toContain('data-i18n="admin.models.health"');
+    expect(html).toContain("ysa-health-dot");
+    // Recent model events section
+    expect(html).toContain('id="ysa-ai-events-list"');
+    expect(html).toContain('data-i18n="admin.models.events.title"');
+    expect(html).toContain('data-i18n="admin.models.events.time"');
+    expect(html).toContain('data-i18n="admin.models.events.provider"');
+    expect(html).toContain('data-i18n="admin.models.events.type"');
+    expect(html).toContain('data-i18n="admin.models.events.detail"');
+    // The events list lives inside the AI models section
+    expect(html.indexOf('id="ysa-ai-providers-section"')).toBeLessThan(html.indexOf('id="ysa-ai-events-list"'));
   });
 
   it("uses password type for API key input and includes autocomplete=off", async () => {
@@ -643,5 +662,99 @@ describe("Phase 2B admin AI provider behavior", () => {
     expect(api.el.aiProviderName.value).toBe("");
     expect(api.el.aiProviderApiKey.value).toBe("");
     expect(api.el.aiProviderSubmit.textContent).toBe("إنشاء مزود");
+  });
+
+  it("renders a health dot per provider with lastError as the title text", async () => {
+    const healthProviders = [
+      { ...sampleProviders[0], status: "healthy", lastError: null },
+      { ...sampleProviders[1], status: "suspect", lastError: "HTTP 500" },
+      { id: "prov-3", tenantId: "tenant-1", name: "groq", baseUrl: "https://api.groq.com", model: "llama", enabled: true, priority: 30, rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0, status: "down", lastError: "Connection failed" },
+      { id: "prov-4", tenantId: "tenant-1", name: "off", baseUrl: "https://api.off.com", model: "m", enabled: false, priority: 40, rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0, status: "disabled", lastError: null },
+    ];
+    const { api, fetchMock } = createAdminHarness(async (url) => {
+      if (url.startsWith("/api/ai-providers")) return jsonResponse({ providers: healthProviders });
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }] });
+      if (url.startsWith("/api/templates")) return jsonResponse([{ id: "realestate", name: "Real Estate" }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+    api.state.tenants = [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }];
+
+    await api.loadAIProviders();
+
+    const html = api.el.aiProvidersList.innerHTML;
+    expect(html).toContain("ysa-health-healthy");
+    expect(html).toContain("ysa-health-suspect");
+    expect(html).toContain("ysa-health-down");
+    expect(html).toContain("ysa-health-disabled");
+    // lastError surfaces as the dot's title text
+    expect(html).toContain('title="HTTP 500"');
+    expect(html).toContain('title="Connection failed"');
+    // No provider lost its key masking
+    expect(html).toContain("********");
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-providers?tenantId=tenant-1", expect.any(Object));
+  });
+
+  it("loads the last 20 model events and renders time, provider, type and detail", async () => {
+    const events = [
+      { id: "evt-1", tenantId: "tenant-1", providerId: "prov-1", providerName: "openai", model: "gpt-4o-mini", eventType: "provider_down", detail: "HTTP 503", createdAt: "2026-12-25T10:30:00.000Z" },
+      { id: "evt-2", tenantId: "tenant-1", providerId: "prov-2", providerName: "anthropic", model: "claude-3-haiku", eventType: "provider_restored", detail: "Recovered via health probe", createdAt: "2026-12-25T09:00:00.000Z" },
+    ];
+    const { api, fetchMock } = createAdminHarness(async (url) => {
+      if (url.startsWith("/api/ai-providers/events")) return jsonResponse({ events });
+      if (url.startsWith("/api/ai-providers")) return jsonResponse({ providers: sampleProviders });
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }] });
+      if (url.startsWith("/api/templates")) return jsonResponse([{ id: "realestate", name: "Real Estate" }]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+    api.state.tenants = [{ id: "tenant-1", name: "Test", slug: "test", templateId: "realestate", status: "active", config: {}, allowedOrigins: [] }];
+
+    expect(api.loadAIEvents).toBeTypeOf("function");
+    await api.loadAIEvents();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/ai-providers/events?limit=20&tenantId=tenant-1",
+      expect.any(Object),
+    );
+    const html = api.el.aiEventsList.innerHTML;
+    expect(html).toContain("openai");
+    expect(html).toContain("provider_down");
+    expect(html).toContain("HTTP 503");
+    expect(html).toContain("anthropic");
+    expect(html).toContain("provider_restored");
+    // Time rendered in the audit-log format (ISO sliced, no milliseconds)
+    expect(html).toContain("2026-12-25 10:30:00");
+    expect(api.state.aiEvents).toHaveLength(2);
+  });
+
+  it("renders an empty state for the model events list", async () => {
+    const { api } = createAdminHarness(async (url) => {
+      if (url.startsWith("/api/ai-providers/events")) return jsonResponse({ events: [] });
+      if (url.startsWith("/api/ai-providers")) return jsonResponse({ providers: [] });
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [] });
+      if (url.startsWith("/api/templates")) return jsonResponse([]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+
+    await api.loadAIEvents();
+
+    expect(api.el.aiEventsList.innerHTML).toContain("مفيش أحداث مسجلة لسه");
+  });
+
+  it("renders a sanitized error state when the events endpoint fails", async () => {
+    const { api } = createAdminHarness(async (url) => {
+      if (url.startsWith("/api/ai-providers/events")) return jsonResponse({ error: { code: "BAD_REQUEST" } }, 500);
+      if (url.startsWith("/api/ai-providers")) return jsonResponse({ providers: [] });
+      if (url.startsWith("/api/tenants")) return jsonResponse({ tenants: [] });
+      if (url.startsWith("/api/templates")) return jsonResponse([]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = "tenant-1";
+
+    await api.loadAIEvents();
+
+    expect(api.el.aiEventsList.innerHTML).toContain("تعذّر تحميل أحداث النماذج");
   });
 });

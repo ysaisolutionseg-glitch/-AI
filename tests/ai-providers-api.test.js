@@ -47,12 +47,28 @@ const ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef01234567
 const API_KEY_MASK = "********";
 
 let stored = [];
+let seededEvents = [];
 
 function resetStore() {
   stored = [];
+  seededEvents = [];
   query.mockImplementation(async (sql, params) => {
     const s = String(sql || "");
     const lower = s.toLowerCase().trim();
+
+    // SELECT ... FROM llm_events (admin events endpoint via listLLMEvents)
+    if (lower.includes("from llm_events")) {
+      let rows = [...seededEvents];
+      if (lower.includes("tenant_id = $1")) {
+        rows = rows.filter((r) => r.tenant_id === params[0]);
+      }
+      if (lower.includes("event_type = $")) {
+        const typeParam = lower.includes("tenant_id = $1") ? params[1] : params[0];
+        rows = rows.filter((r) => r.event_type === typeParam);
+      }
+      const limitParam = Number(params[params.length - 1]) || 50;
+      return { rows: rows.slice(0, limitParam) };
+    }
 
     // INSERT ... RETURNING
     if (lower.startsWith("insert into ai_providers")) {
@@ -178,6 +194,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function seedEvent(overrides = {}) {
+  const row = {
+    id: "evt-1",
+    tenant_id: "tenant-1",
+    provider_id: "prov-seed-1",
+    provider_name: "openai",
+    model: "gpt-4o-mini",
+    event_type: "provider_failure",
+    detail: "HTTP 500",
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+  seededEvents.push(row);
+  return row;
+}
+
 function seedProvider(overrides = {}) {
   const row = {
     id: "prov-seed-1",
@@ -240,6 +272,11 @@ describe("401 unauthenticated", () => {
     const { response } = await request("/api/ai-providers/prov-1/test", { method: "POST", auth: false });
     expect(response.status).toBe(401);
   });
+
+  it("GET /api/ai-providers/events requires admin", async () => {
+    const { response } = await request("/api/ai-providers/events", { auth: false });
+    expect(response.status).toBe(401);
+  });
 });
 
 describe("GET /api/ai-providers — masked list", () => {
@@ -282,6 +319,36 @@ describe("GET /api/ai-providers — masked list", () => {
     expect(p.apiKey).toBeUndefined();
     expect(p.api_key_encrypted).toBeUndefined();
     expect(JSON.stringify(json)).not.toContain(MASK_KEY);
+  });
+});
+
+describe("GET /api/ai-providers/events — admin model events", () => {
+  it("returns events mapped from listLLMEvents with filters passed through", async () => {
+    seedEvent({ id: "evt-a", event_type: "provider_failure", detail: "HTTP 500" });
+    seedEvent({ id: "evt-b", event_type: "provider_down", detail: "HTTP 503" });
+    seedEvent({ id: "evt-c", tenant_id: "tenant-2", event_type: "provider_failure" });
+
+    const { response, json } = await request("/api/ai-providers/events?tenantId=tenant-1&type=provider_failure&limit=10");
+    expect(response.status).toBe(200);
+    expect(Array.isArray(json.events)).toBe(true);
+    expect(json.events).toHaveLength(1);
+    expect(json.events[0]).toMatchObject({
+      id: "evt-a",
+      tenantId: "tenant-1",
+      providerName: "openai",
+      eventType: "provider_failure",
+      detail: "HTTP 500",
+    });
+    // The events SELECT ran with the limit as the final parameter.
+    const eventsCall = query.mock.calls.find((call) => String(call[0]).includes("FROM llm_events"));
+    expect(eventsCall).toBeDefined();
+    expect(eventsCall[1][eventsCall[1].length - 1]).toBe(10);
+  });
+
+  it("defaults the limit and returns an empty list when nothing is recorded", async () => {
+    const { response, json } = await request("/api/ai-providers/events");
+    expect(response.status).toBe(200);
+    expect(json.events).toEqual([]);
   });
 });
 

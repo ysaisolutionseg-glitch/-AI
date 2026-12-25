@@ -1,44 +1,26 @@
 // Admin AI provider management API.
 //
-// Exposes CRUD for AI providers plus a sanitized connection test. All routes
-// are mounted behind `requireAdmin` and `leadsRateLimit` in src/server.js.
+// Exposes CRUD for AI providers, a sanitized connection test, and a read-only
+// recent-model-events list. All routes are mounted behind `requireAdmin` and
+// `leadsRateLimit` in src/server.js.
 //
 // Security: responses never return the API key, the encrypted payload, raw
 // upstream bodies, or sensitive error details. Internal errors are logged
 // server-side and clients receive a generic message.
 
-import { createProviderRegistry } from "../lib/ai/provider-registry.js";
-import { query } from "../lib/database.js";
+import { getSharedProviderRegistry } from "../lib/ai/shared-registry.js";
+import { listLLMEvents } from "../lib/db-service.js";
 import { requireAdmin } from "../lib/admin.js";
-import { validatePublicUrl, createSafeFetch } from "../lib/url-safety.js";
 
 // A masked/empty apiKey value in a PATCH body must preserve the existing
 // stored key; only a real, non-mask value replaces it.
 const API_KEY_MASK = "********";
 
-/**
- * Validates a base URL for AI providers using the shared SSRF protection.
- * Now async to perform DNS resolution and check all resolved addresses.
- * @param {string} url - URL to validate
- * @returns {Promise<boolean>} true if valid public HTTPS URL
- */
-export async function validateBaseUrl(url) {
-  try {
-    await validatePublicUrl(url);
-    return true;
-  } catch {
-    return false;
-  }
+// The one shared provider registry instance process-wide (see
+// lib/ai/shared-registry.js); the SSRF guard and safe fetch are wired there.
+function getRegistry() {
+  return getSharedProviderRegistry();
 }
-
-// Create safe fetch for provider connections (SSRF protected, no redirects)
-const safeFetch = createSafeFetch();
-
-const registry = createProviderRegistry({
-  query,
-  validateBaseUrl,
-  fetchImpl: (...args) => safeFetch(...args),
-});
 
 function sanitizeError(err) {
   console.error("AI provider API error:", err);
@@ -70,7 +52,7 @@ export async function listProvidersHandler(req, res) {
   const tenantId = String(req.query?.tenantId ?? "").trim();
   const enabled = req.query.enabled !== undefined ? req.query.enabled === "true" : undefined;
   try {
-    const providers = await registry.list({ tenantId, enabled });
+    const providers = await getRegistry().list({ tenantId, enabled });
     return res.json({ providers });
   } catch (err) {
     return res.status(500).json(sanitizeError(err));
@@ -80,7 +62,7 @@ export async function listProvidersHandler(req, res) {
 export async function createProviderHandler(req, res) {
   const input = providerBody(req);
   try {
-    const provider = await registry.create(input);
+    const provider = await getRegistry().create(input);
     return res.status(201).json({ provider });
   } catch (err) {
     const status = String(err?.message || "").includes("already exists") ? 409 : 400;
@@ -106,7 +88,7 @@ export async function updateProviderHandler(req, res) {
     updates.apiKey = String(rawKey);
   }
   try {
-    const provider = await registry.update(id, updates);
+    const provider = await getRegistry().update(id, updates);
     return res.json({ provider });
   } catch (err) {
     const status = String(err?.message || "").includes("not found") ? 404 : 400;
@@ -117,7 +99,7 @@ export async function updateProviderHandler(req, res) {
 export async function deleteProviderHandler(req, res) {
   const id = String(req.params.id);
   try {
-    await registry.remove(id);
+    await getRegistry().remove(id);
     return res.json({ ok: true });
   } catch (err) {
     const status = String(err?.message || "").includes("not found") ? 404 : 400;
@@ -128,7 +110,7 @@ export async function deleteProviderHandler(req, res) {
 export async function testConnectionHandler(req, res) {
   const id = String(req.params.id);
   try {
-    const result = await registry.testConnection(id);
+    const result = await getRegistry().testConnection(id);
     return res.json(result);
   } catch (err) {
     const msg = String(err?.message || "");
@@ -137,8 +119,33 @@ export async function testConnectionHandler(req, res) {
   }
 }
 
+/**
+ * Lists recent model events (llm_events) for the admin health panel. Read-only
+ * and admin-only; filters are optional exact matches, `limit` clamped 1..500
+ * by the data layer.
+ * @param {Object} req - Express request (query: limit, tenantId, type)
+ * @param {Object} res - Express response
+ * @returns {Promise<Object>} { events: [...] }
+ */
+export async function listEventsHandler(req, res) {
+  const tenantId = String(req.query?.tenantId ?? "").trim();
+  const type = String(req.query?.type ?? "").trim();
+  const limit = Math.min(Math.max(Number(req.query?.limit) || 50, 1), 500);
+  try {
+    const events = await listLLMEvents({
+      tenantId: tenantId || undefined,
+      eventType: type || undefined,
+      limit,
+    });
+    return res.json({ events });
+  } catch (err) {
+    return res.status(500).json(sanitizeError(err));
+  }
+}
+
 // Apply admin auth to every exported handler.
 export const listProviders = (req, res) => requireAdmin(req, res, () => listProvidersHandler(req, res));
+export const listEvents = (req, res) => requireAdmin(req, res, () => listEventsHandler(req, res));
 export const createProvider = (req, res) => requireAdmin(req, res, () => createProviderHandler(req, res));
 export const updateProvider = (req, res) => requireAdmin(req, res, () => updateProviderHandler(req, res));
 export const deleteProvider = (req, res) => requireAdmin(req, res, () => deleteProviderHandler(req, res));

@@ -20,6 +20,7 @@ const state = {
   knowledgePendingFile: null,
   aiUsage: null,
   aiProviders: [],
+  aiEvents: [],
   editingAIProviderId: "",
   overview: null,
   usageMonthly: null,
@@ -173,6 +174,7 @@ const el = {
   aiProviderReset: document.getElementById("ysa-ai-provider-reset"),
   aiProvidersList: document.getElementById("ysa-ai-providers-list"),
   aiProvidersStatus: document.getElementById("ysa-ai-providers-status"),
+  aiEventsList: document.getElementById("ysa-ai-events-list"),
   overviewStatus: document.getElementById("ysa-overview-status"),
   ovActiveTenants: document.getElementById("ysa-ov-active-tenants"),
   ovLeadsToday: document.getElementById("ysa-ov-leads-today"),
@@ -669,6 +671,7 @@ el.tenantSelect.addEventListener("change", () => {
   loadKnowledge();
   loadAIUsage();
   loadAIProviders();
+  loadAIEvents();
   // Keep the Clients accounts panel synced with the settings tenant selector.
   state.accountsTenantId = state.settingsTenantId;
   if (el.accountsTenant) el.accountsTenant.value = state.settingsTenantId;
@@ -1830,6 +1833,16 @@ const AI_PROVIDER_LABELS = {
   custom: "مخصص",
 };
 
+// Health dot per provider status (migration v7 `status` column): green /
+// amber / red / gray. The label is the dot's accessible name; lastError (when
+// present) rides along as the dot's title text.
+const AI_PROVIDER_HEALTH = {
+  healthy: { className: "ysa-health-healthy", labelKey: "admin.models.health.healthy", fallback: "سليم" },
+  suspect: { className: "ysa-health-suspect", labelKey: "admin.models.health.suspect", fallback: "مشكوك في صحته" },
+  down: { className: "ysa-health-down", labelKey: "admin.models.health.down", fallback: "متوقف" },
+  disabled: { className: "ysa-health-disabled", labelKey: "admin.models.health.disabled", fallback: "معطّل" },
+};
+
 function setAIProvidersStatus(text, tone) {
   if (!el.aiProvidersStatus) return;
   el.aiProvidersStatus.textContent = text || "";
@@ -1846,7 +1859,7 @@ function formatBudget(value) {
 function renderAIProviders() {
   if (!el.aiProvidersList) return;
   if (!state.aiProviders.length) {
-    el.aiProvidersList.innerHTML = '<tr><td colspan="10" class="ysa-knowledge-empty">لا يوجد مزودون مضافون بعد.</td></tr>';
+    el.aiProvidersList.innerHTML = '<tr><td colspan="11" class="ysa-knowledge-empty">لا يوجد مزودون مضافون بعد.</td></tr>';
     return;
   }
   el.aiProvidersList.innerHTML = state.aiProviders
@@ -1854,12 +1867,16 @@ function renderAIProviders() {
       const label = AI_PROVIDER_LABELS[provider.name] || provider.name;
       const statusLabel = provider.enabled ? "مفعّل" : "معطّل";
       const statusClass = provider.enabled ? "ysa-badge-cold" : "ysa-badge-unqualified";
+      const health = AI_PROVIDER_HEALTH[provider.status] || AI_PROVIDER_HEALTH.healthy;
+      const healthLabel = adminT(health.labelKey) || health.fallback;
+      const healthTitle = provider.lastError ? ` title="${escapeHtml(provider.lastError)}"` : "";
       return `<tr data-provider-id="${escapeHtml(provider.id)}">
         <td>${escapeHtml(label)}</td>
         <td dir="ltr">${escapeHtml(provider.baseUrl || "—")}</td>
         <td dir="ltr">${escapeHtml(provider.model || "—")}</td>
         <td dir="ltr"><code>********</code></td>
         <td><span class="ysa-badge ${statusClass}">${escapeHtml(statusLabel)}</span></td>
+        <td><span class="ysa-health-dot ${health.className}" role="img" aria-label="${escapeHtml(healthLabel)}"${healthTitle}></span></td>
         <td>${escapeHtml(String(provider.priority ?? "—"))}</td>
         <td>${escapeHtml(String(provider.rateLimitRpm ?? "—"))}</td>
         <td>${escapeHtml(String(provider.rateLimitTpm ?? "—"))}</td>
@@ -2112,6 +2129,50 @@ async function setAIProviderStatus(providerId, enabled) {
   } catch {
     setAIProvidersStatus("تعذّر تحديث حالة المزود — حاول مرة أخرى", "error");
     return false;
+  }
+}
+
+// ---------- Recent model events (llm_events) ----------
+function renderAIEvents() {
+  if (!el.aiEventsList) return;
+  if (!state.aiEvents.length) {
+    el.aiEventsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.models.events.empty") || "مفيش أحداث مسجلة لسه")}</td></tr>`;
+    return;
+  }
+  el.aiEventsList.innerHTML = state.aiEvents
+    .map((event) => {
+      // Same time format as the audit log: ISO sliced, no milliseconds.
+      const when = event.createdAt ? String(event.createdAt).slice(0, 19).replace("T", " ") : "—";
+      return `<tr>
+        <td dir="ltr">${escapeHtml(when)}</td>
+        <td>${escapeHtml(event.providerName || "—")}</td>
+        <td dir="ltr">${escapeHtml(event.eventType || "—")}</td>
+        <td dir="ltr">${escapeHtml(event.detail || "—")}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function loadAIEvents() {
+  if (!el.aiEventsList) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  try {
+    const res = await fetch(
+      `/api/ai-providers/events?limit=20&tenantId=${encodeURIComponent(tenantId)}`,
+      { credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("ai-events");
+    const body = await res.json();
+    state.aiEvents = Array.isArray(body.events) ? body.events : [];
+    renderAIEvents();
+  } catch {
+    state.aiEvents = [];
+    el.aiEventsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.models.events.error") || "تعذّر تحميل أحداث النماذج — حاول مرة أخرى")}</td></tr>`;
   }
 }
 
@@ -2666,7 +2727,7 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders(), loadAIEvents()]);
   // Task 8 five-section loaders. Every loader is guarded by element presence,
   // so a partially rendered page can never throw here.
   if (el.usageMonth && !el.usageMonth.value) el.usageMonth.value = new Date().toISOString().slice(0, 7);

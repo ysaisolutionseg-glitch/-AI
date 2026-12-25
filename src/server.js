@@ -74,11 +74,13 @@ import { adminMonthlyUsageHandler, adminOverviewHandler } from "../api/admin-usa
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   listProviders,
+  listEvents as listProviderEvents,
   createProvider,
   updateProvider,
   deleteProvider,
   testConnection as testProviderConnection,
 } from "../api/ai-providers.js";
+import { providerHealthCronHandler } from "../api/cron/provider-health.js";
 import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
 import { portalKnowledgeRouter } from "../api/portal/knowledge.js";
 import { portalNotificationsRouter } from "../api/portal/notifications.js";
@@ -358,6 +360,11 @@ async function handleFollowupCron(req, res) {
 app.get("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 app.post("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 
+// Provider health probe cron: pings down/suspect providers, records
+// recovered/failed health transitions, returns { probed, restored, stillDown }.
+app.get("/api/cron/provider-health", requireCron, providerHealthCronHandler);
+app.post("/api/cron/provider-health", requireCron, providerHealthCronHandler);
+
 // Channel webhooks. Telegram verifies x-telegram-bot-api-secret-token; WhatsApp
 // uses the GET verify token plus an optional POST X-Hub-Signature-256. POSTs
 // share the chat rate limit (30 msgs/hr per IP, design §8.4) while the
@@ -385,6 +392,7 @@ app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
 
 // AI Provider management (admin only).
 app.get("/api/ai-providers", leadsRateLimit, requireAdmin, listProviders);
+app.get("/api/ai-providers/events", leadsRateLimit, requireAdmin, listProviderEvents);
 app.post("/api/ai-providers", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.create"), createProvider);
 app.patch("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.update"), updateProvider);
 app.delete("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.delete"), deleteProvider);

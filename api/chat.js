@@ -1,10 +1,7 @@
 // Phase 2 real AI chat endpoint handler.
 
 import { createAiAdapter } from "../lib/ai/index.js";
-import { createProviderRegistry } from "../lib/ai/provider-registry.js";
-import { query } from "../lib/database.js";
-import { validateBaseUrl } from "./ai-providers.js";
-import { createSafeFetch } from "../lib/url-safety.js";
+import { getSharedProviderRegistry } from "../lib/ai/shared-registry.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
 import {
@@ -42,33 +39,10 @@ import { sendLeadWebhook } from "../lib/webhook.js";
 // visitor id when present and by the embed clientId otherwise (design §7.1).
 const WEB_CHANNEL = "web";
 
-// Provider registry instance (lazy-initialized)
-let providerRegistry = null;
-let providerRegistryError = null;
-function getProviderRegistry() {
-  if (providerRegistry) return providerRegistry;
-  if (providerRegistryError) {
-    // Return a mock registry that returns empty chains
-    return {
-      generateReplyWithProviders: async () => null,
-    };
-  }
-  try {
-    const safeFetch = createSafeFetch();
-    providerRegistry = createProviderRegistry({
-      query,
-      validateBaseUrl,
-      fetchImpl: (...args) => safeFetch(...args),
-    });
-  } catch (err) {
-    // Database not configured or other error - use mock registry
-    providerRegistryError = err;
-    providerRegistry = {
-      generateReplyWithProviders: async () => null,
-    };
-  }
-  return providerRegistry;
-}
+// The provider registry is the shared singleton (lib/ai/shared-registry.js):
+// one instance process-wide, wired with the health-event sink and usage hook.
+// When the database wiring fails the accessor returns a mock registry that
+// yields no providers, and the chat falls back to the default adapter.
 
 // Shared provider rate limit store (uses Redis in production, memory in dev/test)
 let providerRateLimitStore = null;
@@ -567,8 +541,8 @@ export async function chatHandler(req, res) {
     logError(error);
   }
 
-  // Try configured providers first (tenant-specific, then global)
-  const registry = getProviderRegistry();
+  // Try configured providers first (purpose-matched, health-filtered chain)
+  const registry = getSharedProviderRegistry();
   const aiArgs = {
     message,
     quickReply,
