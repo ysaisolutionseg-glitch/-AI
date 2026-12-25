@@ -59,7 +59,10 @@ function resetStore() {
     // SELECT ... FROM llm_events (admin events endpoint via listLLMEvents)
     if (lower.includes("from llm_events")) {
       let rows = [...seededEvents];
-      if (lower.includes("tenant_id = $1")) {
+      if (lower.includes("tenant_id is null or tenant_id = ''")) {
+        // Global bucket: NULL and '' tenant rows (constant SQL, no param).
+        rows = rows.filter((r) => r.tenant_id === null || r.tenant_id === "");
+      } else if (lower.includes("tenant_id = $1")) {
         rows = rows.filter((r) => r.tenant_id === params[0]);
       }
       if (lower.includes("event_type = $")) {
@@ -351,21 +354,31 @@ describe("GET /api/ai-providers/events — admin model events", () => {
     expect(json.events).toEqual([]);
   });
 
-  it("distinguishes an absent tenantId (all events) from an empty ?tenantId= (global-pool bucket)", async () => {
+  it("distinguishes absent tenantId (all events), empty ?tenantId= (global bucket) and ?tenantId=x (exact match)", async () => {
     seedEvent({ id: "evt-tenant", tenant_id: "tenant-1", event_type: "provider_failure", detail: "HTTP 500" });
-    seedEvent({ id: "evt-global", tenant_id: "", event_type: "provider_restored", detail: "Recovered via health probe" });
+    seedEvent({ id: "evt-null-tenant", tenant_id: null, event_type: "provider_restored", detail: "Recovered via health probe" });
+    seedEvent({ id: "evt-empty-tenant", tenant_id: "", event_type: "provider_down", detail: "cooldown applied" });
 
-    // Absent parameter → no tenant filter → every tenant's events.
+    // Absent parameter → no tenant filter → every event.
     const all = await request("/api/ai-providers/events?limit=10");
     expect(all.response.status).toBe(200);
-    expect(all.json.events).toHaveLength(2);
+    expect(all.json.events).toHaveLength(3);
 
-    // Present but empty → exact match on the empty-string (global-pool)
-    // bucket — must NOT collapse into "no filter".
+    // Present but empty → the global bucket: NULL and '' tenant rows only —
+    // must NOT collapse into "no filter" and must match production rows
+    // (insertLLMEvent stores the no-tenant representation as NULL).
     const globalOnly = await request("/api/ai-providers/events?tenantId=&limit=10");
     expect(globalOnly.response.status).toBe(200);
-    expect(globalOnly.json.events).toHaveLength(1);
-    expect(globalOnly.json.events[0]).toMatchObject({ id: "evt-global", tenantId: "" });
+    expect(globalOnly.json.events).toHaveLength(2);
+    expect(globalOnly.json.events.map((event) => event.id).sort()).toEqual(["evt-empty-tenant", "evt-null-tenant"]);
+    expect(globalOnly.json.events.find((event) => event.id === "evt-null-tenant").tenantId).toBeNull();
+    expect(globalOnly.json.events.find((event) => event.id === "evt-empty-tenant").tenantId).toBe("");
+
+    // Present with a value → exact match.
+    const exact = await request("/api/ai-providers/events?tenantId=tenant-1&limit=10");
+    expect(exact.response.status).toBe(200);
+    expect(exact.json.events).toHaveLength(1);
+    expect(exact.json.events[0]).toMatchObject({ id: "evt-tenant", tenantId: "tenant-1" });
   });
 });
 

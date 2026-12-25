@@ -123,16 +123,16 @@ export async function testConnectionHandler(req, res) {
  * Lists recent model events (llm_events) for the admin health panel. Read-only
  * and admin-only; filters are optional exact matches, `limit` clamped 1..500
  * by the data layer. An absent `tenantId` lists every tenant's events; an
- * explicitly empty `?tenantId=` filters to the global-pool bucket
- * (tenant_id = '') — it must not collapse into "no filter".
+ * explicitly empty `?tenantId=` selects the global bucket (rows whose
+ * tenant_id is NULL or '') — it must not collapse into "no filter".
  * @param {Object} req - Express request (query: limit, tenantId, type)
  * @param {Object} res - Express response
  * @returns {Promise<Object>} { events: [...] }
  */
 export async function listEventsHandler(req, res) {
   // Distinguish "parameter absent" (undefined → no tenant filter) from
-  // "parameter present but empty" (?tenantId= → exact match on the
-  // global-pool bucket, tenant_id = '').
+  // "parameter present but empty" (?tenantId= → the global bucket, rows
+  // whose tenant_id is NULL or '').
   const tenantIdRaw = req.query?.tenantId;
   const tenantId = tenantIdRaw === undefined ? undefined : String(tenantIdRaw).trim();
   const type = String(req.query?.type ?? "").trim();

@@ -72,6 +72,13 @@ describe("insertLLMEvent", () => {
     expect(event.eventType).toBe("guardrail_violation");
   });
 
+  it("normalizes an empty-string tenantId to null — one canonical no-tenant value", () => {
+    const event = insertLLMEvent({ tenantId: "", eventType: "provider_failure", detail: "probe" });
+    expect(event.tenantId).toBeNull();
+    const row = memoryStoreState.llmEvents.find((candidate) => candidate.id === event.id);
+    expect(row.tenant_id).toBeNull();
+  });
+
   it("throws EVENT_TYPE_REQUIRED when eventType is empty", () => {
     expect(() => insertLLMEvent({ eventType: "" })).toThrow("EVENT_TYPE_REQUIRED");
     expect(() => insertLLMEvent({ eventType: "   " })).toThrow("EVENT_TYPE_REQUIRED");
@@ -124,17 +131,28 @@ describe("listLLMEvents", () => {
     }
   });
 
-  it("treats an empty-string tenantId as an exact match on the global-pool bucket, not as no filter", () => {
-    // Only undefined/null skip the tenant clause; "" matches tenant_id = ''.
-    const globalRow = memoryStoreState.llmEvents.find((row) => row.tenant_id === null);
-    expect(globalRow).toBeTruthy();
-    globalRow.tenant_id = "";
-
+  it("selects the global bucket for an empty-string tenantId — NULL and '' rows, not no filter", () => {
+    // "global" was inserted without a tenant → tenant_id = null, so it is
+    // part of the bucket even before any '' rows exist.
     expect(listLLMEvents({ tenantId: "" }).map((event) => event.detail)).toEqual(["global"]);
+
+    // Legacy rows stored with tenant_id = '' join the same bucket.
+    memoryStoreState.llmEvents.push({
+      id: "evt-legacy-empty",
+      tenant_id: "",
+      provider_id: null,
+      provider_name: null,
+      model: null,
+      event_type: "provider_failure",
+      detail: "legacy",
+      created_at: new Date("2026-11-01T10:00:00Z"),
+    });
+    expect(listLLMEvents({ tenantId: "" }).map((event) => event.detail)).toEqual(["global", "legacy"]);
+
     // Absent (undefined or omitted) still means "no filter" — every event.
-    expect(listLLMEvents({ tenantId: undefined })).toHaveLength(4);
-    expect(listLLMEvents()).toHaveLength(4);
-    // Non-empty filters are unaffected.
+    expect(listLLMEvents({ tenantId: undefined })).toHaveLength(5);
+    expect(listLLMEvents()).toHaveLength(5);
+    // Non-empty filters are unaffected (exact match; bucket rows excluded).
     expect(listLLMEvents({ tenantId: TENANT_A })).toHaveLength(2);
   });
 
