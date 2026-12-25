@@ -225,6 +225,15 @@ export const countUnreadNotifications = vi.fn(async (tenantId) =>
   memory.countUnreadNotifications(tenantId),
 );
 
+// LLM events + knowledge gaps (AI model layer, migration v7)
+export const insertLLMEvent = vi.fn(async (input) => memory.insertLLMEvent(input));
+export const listLLMEvents = vi.fn(async (options) => memory.listLLMEvents(options));
+export const createKnowledgeGap = vi.fn(async (input) => memory.createKnowledgeGap(input));
+export const getKnowledgeGap = vi.fn(async (tenantId, gapId) => memory.getKnowledgeGap(tenantId, gapId));
+export const closeKnowledgeGap = vi.fn(async (input) => memory.closeKnowledgeGap(input));
+export const listKnowledgeGaps = vi.fn(async (options) => memory.listKnowledgeGaps(options));
+export const summarizeKnowledgeGaps = vi.fn(async (input) => memory.summarizeKnowledgeGaps(input));
+
 export function resetMockDb() {
   memory.resetMemoryStore();
   vi.clearAllMocks();
