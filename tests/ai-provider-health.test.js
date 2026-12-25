@@ -507,6 +507,32 @@ describe("provider-registry health (Task 4)", () => {
       consoleSpy.mockRestore();
     });
 
+    it("still returns the reply when the recordEvent and onUsage sinks throw", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      // suspect → the success path emits provider_restored through recordEvent.
+      rows.push(makeRow({ id: "prov-a", base_url: "https://api.provider-a.com", status: "suspect", consecutive_failures: 1 }));
+      mockFetchImpl.mockResolvedValueOnce(okResponse("ok", { totalTokens: 5 }));
+      recordEvent.mockImplementation(() => {
+        throw new Error("event sink down");
+      });
+      const result = await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hi" },
+        checkRateLimit: allowRateLimit(),
+        onUsage: vi.fn(() => {
+          throw new Error("usage sink down");
+        }),
+      });
+      // The reply survives both throwing sinks...
+      expect(result?.reply).toBe("ok");
+      // ...and the success was still recorded (the provider recovered) before
+      // the usage hook ran — ordering pinned: result first, bookkeeping last.
+      expect(rows[0].status).toBe("healthy");
+      expect(rows[0].consecutive_failures).toBe(0);
+      expect(consoleSpy).toHaveBeenCalled();
+      consoleSpy.mockRestore();
+    });
+
     it("returns null when every provider fails and records each failure", async () => {
       rows.push(
         makeRow({ id: "prov-a", name: "provider-a", base_url: "https://api.provider-a.com", priority: 10 }),

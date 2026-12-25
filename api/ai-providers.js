@@ -122,18 +122,24 @@ export async function testConnectionHandler(req, res) {
 /**
  * Lists recent model events (llm_events) for the admin health panel. Read-only
  * and admin-only; filters are optional exact matches, `limit` clamped 1..500
- * by the data layer.
+ * by the data layer. An absent `tenantId` lists every tenant's events; an
+ * explicitly empty `?tenantId=` filters to the global-pool bucket
+ * (tenant_id = '') — it must not collapse into "no filter".
  * @param {Object} req - Express request (query: limit, tenantId, type)
  * @param {Object} res - Express response
  * @returns {Promise<Object>} { events: [...] }
  */
 export async function listEventsHandler(req, res) {
-  const tenantId = String(req.query?.tenantId ?? "").trim();
+  // Distinguish "parameter absent" (undefined → no tenant filter) from
+  // "parameter present but empty" (?tenantId= → exact match on the
+  // global-pool bucket, tenant_id = '').
+  const tenantIdRaw = req.query?.tenantId;
+  const tenantId = tenantIdRaw === undefined ? undefined : String(tenantIdRaw).trim();
   const type = String(req.query?.type ?? "").trim();
   const limit = Math.min(Math.max(Number(req.query?.limit) || 50, 1), 500);
   try {
     const events = await listLLMEvents({
-      tenantId: tenantId || undefined,
+      tenantId,
       eventType: type || undefined,
       limit,
     });

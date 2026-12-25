@@ -124,6 +124,20 @@ describe("listLLMEvents", () => {
     }
   });
 
+  it("treats an empty-string tenantId as an exact match on the global-pool bucket, not as no filter", () => {
+    // Only undefined/null skip the tenant clause; "" matches tenant_id = ''.
+    const globalRow = memoryStoreState.llmEvents.find((row) => row.tenant_id === null);
+    expect(globalRow).toBeTruthy();
+    globalRow.tenant_id = "";
+
+    expect(listLLMEvents({ tenantId: "" }).map((event) => event.detail)).toEqual(["global"]);
+    // Absent (undefined or omitted) still means "no filter" — every event.
+    expect(listLLMEvents({ tenantId: undefined })).toHaveLength(4);
+    expect(listLLMEvents()).toHaveLength(4);
+    // Non-empty filters are unaffected.
+    expect(listLLMEvents({ tenantId: TENANT_A })).toHaveLength(2);
+  });
+
   it("filters by eventType exact match", () => {
     const events = listLLMEvents({ eventType: "provider_failure" });
     expect(events.map((event) => event.detail)).toEqual(["b1", "a1"]);

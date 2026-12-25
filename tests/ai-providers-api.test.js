@@ -350,6 +350,23 @@ describe("GET /api/ai-providers/events — admin model events", () => {
     expect(response.status).toBe(200);
     expect(json.events).toEqual([]);
   });
+
+  it("distinguishes an absent tenantId (all events) from an empty ?tenantId= (global-pool bucket)", async () => {
+    seedEvent({ id: "evt-tenant", tenant_id: "tenant-1", event_type: "provider_failure", detail: "HTTP 500" });
+    seedEvent({ id: "evt-global", tenant_id: "", event_type: "provider_restored", detail: "Recovered via health probe" });
+
+    // Absent parameter → no tenant filter → every tenant's events.
+    const all = await request("/api/ai-providers/events?limit=10");
+    expect(all.response.status).toBe(200);
+    expect(all.json.events).toHaveLength(2);
+
+    // Present but empty → exact match on the empty-string (global-pool)
+    // bucket — must NOT collapse into "no filter".
+    const globalOnly = await request("/api/ai-providers/events?tenantId=&limit=10");
+    expect(globalOnly.response.status).toBe(200);
+    expect(globalOnly.json.events).toHaveLength(1);
+    expect(globalOnly.json.events[0]).toMatchObject({ id: "evt-global", tenantId: "" });
+  });
 });
 
 describe("POST /api/ai-providers — create", () => {
