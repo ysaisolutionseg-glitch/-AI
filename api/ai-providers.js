@@ -59,6 +59,10 @@ function providerBody(req) {
     rateLimitRpm: Number(body.rateLimitRpm ?? 60),
     rateLimitTpm: Number(body.rateLimitTpm ?? 100000),
     monthlyBudgetUsd: Number(body.monthlyBudgetUsd ?? 0),
+    // Milestone-2 columns: preset (registry validates + defaults to custom)
+    // and purpose (registry defaults to the model heuristic when omitted).
+    preset: String(body.preset ?? "custom").trim(),
+    purpose: body.purpose === undefined || body.purpose === null ? undefined : String(body.purpose).trim(),
   };
 }
 
@@ -95,6 +99,8 @@ export async function updateProviderHandler(req, res) {
   if (body.monthlyBudgetUsd !== undefined) updates.monthlyBudgetUsd = Number(body.monthlyBudgetUsd);
   if (body.baseUrl !== undefined) updates.baseUrl = String(body.baseUrl);
   if (body.model !== undefined) updates.model = String(body.model);
+  if (body.preset !== undefined && body.preset !== null) updates.preset = String(body.preset);
+  if (body.purpose !== undefined && body.purpose !== null) updates.purpose = String(body.purpose);
   const rawKey = body.apiKey;
   if (rawKey !== undefined && rawKey !== null && rawKey !== "" && String(rawKey) !== API_KEY_MASK) {
     updates.apiKey = String(rawKey);

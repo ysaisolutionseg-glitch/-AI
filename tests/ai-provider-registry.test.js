@@ -205,6 +205,96 @@ describe("provider-registry", () => {
       expect(provider.monthlyBudgetUsd).toBe(0);
       expect(provider.model).toBe("gpt-4o-mini");
     });
+
+    it("stores the normalized base_url (strips /v1 before storing)", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] }); // No existing
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "x", base_url: "https://x.com", model: "m", enabled: true, priority: 100, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 0, preset: "custom", purpose: "chat-fast", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      await registry.create({
+        tenantId: "tenant-1",
+        name: "x",
+        baseUrl: "https://x.com/v1",
+        apiKey: testKey,
+        model: "m",
+      });
+
+      const insertCall = mockQuery.mock.calls[1];
+      expect(insertCall[1]).toContain("https://x.com");
+      expect(insertCall[1]).not.toContain("https://x.com/v1");
+    });
+
+    it("stores preset and heuristic purpose defaults for a known preset", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] }); // No existing
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "nvidia-qwen", base_url: "https://integrate.api.nvidia.com", model: "qwen/qwen3-235b-a22b", enabled: true, priority: 100, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 0, preset: "nvidia", purpose: "chat-strong", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      const provider = await registry.create({
+        tenantId: "tenant-1",
+        name: "nvidia-qwen",
+        baseUrl: "https://integrate.api.nvidia.com/v1",
+        apiKey: testKey,
+        model: "qwen/qwen3-235b-a22b",
+        preset: "nvidia",
+      });
+
+      const insertCall = mockQuery.mock.calls[1];
+      // Normalized URL stored without /v1
+      expect(insertCall[1]).toContain("https://integrate.api.nvidia.com");
+      expect(insertCall[1]).not.toContain("https://integrate.api.nvidia.com/v1");
+      // preset + purpose carried in the INSERT params
+      expect(insertCall[1]).toContain("nvidia");
+      expect(insertCall[1]).toContain("chat-strong"); // heuristic: 235b is strong
+      // RETURNING row mapped with the new columns
+      expect(provider.preset).toBe("nvidia");
+      expect(provider.purpose).toBe("chat-strong");
+      expect(provider.status).toBe("healthy");
+      expect(provider.lastError).toBeNull();
+      expect(provider.consecutiveFailures).toBe(0);
+      expect(provider.lastCheckedAt).toBeNull();
+      expect(provider.cooldownUntil).toBeNull();
+    });
+
+    it("stores an explicit purpose when provided", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] }); // No existing
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "x", base_url: "https://x.com", model: "m", enabled: true, priority: 100, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 0, preset: "custom", purpose: "chat-strong", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      await registry.create({
+        tenantId: "tenant-1",
+        name: "x",
+        baseUrl: "https://x.com",
+        apiKey: testKey,
+        model: "m",
+        purpose: "chat-strong",
+      });
+
+      const insertCall = mockQuery.mock.calls[1];
+      expect(insertCall[1]).toContain("chat-strong");
+    });
+
+    it("rejects an unknown preset", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      await expect(registry.create({
+        tenantId: "tenant-1",
+        name: "x",
+        baseUrl: "https://x.com",
+        apiKey: testKey,
+        model: "m",
+        preset: "nope",
+      })).rejects.toThrow("Invalid preset");
+    });
+
+    it("rejects an invalid purpose", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      await expect(registry.create({
+        tenantId: "tenant-1",
+        name: "x",
+        baseUrl: "https://x.com",
+        apiKey: testKey,
+        model: "m",
+        purpose: "smart",
+      })).rejects.toThrow("Invalid purpose");
+    });
   });
 
   describe("generateReplyWithProviders — rate limit handling", () => {
@@ -370,6 +460,75 @@ describe("provider-registry", () => {
       const providers = await registry.list({ tenantId: "tenant-1" });
       expect(providers).toEqual([]);
     });
+
+    it("SELECT includes the new milestone-2 columns", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+      await registry.list({ tenantId: "tenant-1" });
+      const sql = mockQuery.mock.calls[0][0];
+      for (const col of ["preset", "purpose", "status", "last_error", "consecutive_failures", "last_checked_at", "cooldown_until"]) {
+        expect(sql).toContain(col);
+      }
+    });
+
+    it("mapRow falls back when fixture rows lack the new fields (old fixtures keep working)", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "1", tenant_id: "tenant-1", name: "legacy", base_url: "https://api.legacy.com", model: "m", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+        ],
+      });
+
+      const providers = await registry.list({ tenantId: "tenant-1" });
+
+      expect(providers[0].preset).toBe("custom");
+      expect(providers[0].purpose).toBe("chat-fast");
+      expect(providers[0].status).toBe("healthy");
+      expect(providers[0].lastError).toBeNull();
+      expect(providers[0].consecutiveFailures).toBe(0);
+      expect(providers[0].lastCheckedAt).toBeNull();
+      expect(providers[0].cooldownUntil).toBeNull();
+    });
+
+    it("mapRow derives status=disabled when the row is not enabled", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "1", tenant_id: "tenant-1", name: "off", base_url: "https://api.example.com", model: "m", enabled: false, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, status: "down", api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+        ],
+      });
+
+      const providers = await registry.list({ tenantId: "tenant-1" });
+
+      expect(providers[0].status).toBe("disabled");
+    });
+
+    it("mapRow passes stored health values through and normalizes base_url on read", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "1", tenant_id: "tenant-1", name: "sick", base_url: "https://api.sick.com/v1", model: "m", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, preset: "custom", purpose: "chat-strong", status: "suspect", last_error: "Connection failed", consecutive_failures: 2, last_checked_at: "2026-12-25T00:00:00.000Z", cooldown_until: null, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+        ],
+      });
+
+      const providers = await registry.list({ tenantId: "tenant-1" });
+
+      expect(providers[0].baseUrl).toBe("https://api.sick.com");
+      expect(providers[0].preset).toBe("custom");
+      expect(providers[0].purpose).toBe("chat-strong");
+      expect(providers[0].status).toBe("suspect");
+      expect(providers[0].lastError).toBe("Connection failed");
+      expect(providers[0].consecutiveFailures).toBe(2);
+      expect(providers[0].lastCheckedAt).toBe("2026-12-25T00:00:00.000Z");
+    });
+
+    it("mapRow validates purpose to chat-fast|chat-strong", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "1", tenant_id: "tenant-1", name: "bad-purpose", base_url: "https://api.example.com", model: "m", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, purpose: "smart", api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+        ],
+      });
+
+      const providers = await registry.list({ tenantId: "tenant-1" });
+
+      expect(providers[0].purpose).toBe("chat-fast");
+    });
   });
 
   describe("update", () => {
@@ -426,6 +585,76 @@ describe("provider-registry", () => {
       const updateCall = mockQuery.mock.calls[1];
       expect(updateCall[0]).toContain("UPDATE ai_providers");
       expect(updateCall[1]).toContain("gpt-4o");
+    });
+
+    it("UPDATE RETURNING includes model and all new columns", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", preset: "custom" }] }); // EXISTS check
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, preset: "custom", purpose: "chat-fast", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      await registry.update("prov-1", { priority: 5 });
+
+      const updateSql = mockQuery.mock.calls[1][0];
+      expect(updateSql).toContain("UPDATE ai_providers");
+      // Pre-existing omission fixed: model must be in RETURNING
+      expect(updateSql).toContain("model");
+      for (const col of ["preset", "purpose", "status", "last_error", "consecutive_failures", "last_checked_at", "cooldown_until"]) {
+        expect(updateSql).toContain(col);
+      }
+    });
+
+    it("updates preset and purpose when provided", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", preset: "custom" }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", base_url: "https://api.openai.com", model: "gpt-4o", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, preset: "openai", purpose: "chat-strong", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      const provider = await registry.update("prov-1", {
+        preset: "openai",
+        purpose: "chat-strong",
+      });
+
+      expect(provider.preset).toBe("openai");
+      expect(provider.purpose).toBe("chat-strong");
+      const updateCall = mockQuery.mock.calls[1];
+      expect(updateCall[1]).toContain("openai");
+      expect(updateCall[1]).toContain("chat-strong");
+    });
+
+    it("rejects update with unknown preset", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", preset: "custom" }] });
+
+      await expect(registry.update("prov-1", { preset: "nope" })).rejects.toThrow("Invalid preset");
+    });
+
+    it("rejects update with invalid purpose", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "openai", preset: "custom" }] });
+
+      await expect(registry.update("prov-1", { purpose: "smart" })).rejects.toThrow("Invalid purpose");
+    });
+
+    it("normalizes baseUrl with the existing preset", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "gemini", preset: "google" }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "gemini", base_url: "https://generativelanguage.googleapis.com", model: "gemini-2.0-flash", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, preset: "google", purpose: "chat-fast", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      await registry.update("prov-1", {
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      });
+
+      const updateCall = mockQuery.mock.calls[1];
+      expect(updateCall[1]).toContain("https://generativelanguage.googleapis.com");
+      expect(updateCall[1]).not.toContain("https://generativelanguage.googleapis.com/v1beta/openai");
+    });
+
+    it("normalizes baseUrl with the updated preset", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "x", preset: "custom" }] });
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "prov-1", tenant_id: "tenant-1", name: "x", base_url: "https://generativelanguage.googleapis.com", model: "m", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, preset: "google", purpose: "chat-fast", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, created_at: new Date(), updated_at: new Date() }] });
+
+      await registry.update("prov-1", {
+        preset: "google",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      });
+
+      const updateCall = mockQuery.mock.calls[1];
+      expect(updateCall[1]).toContain("https://generativelanguage.googleapis.com");
+      expect(updateCall[1]).not.toContain("https://generativelanguage.googleapis.com/v1beta/openai");
     });
 
     it("rejects update to non-existent provider", async () => {
@@ -537,6 +766,36 @@ describe("provider-registry", () => {
       const chain = await registry.getChain({ tenantId: "tenant-1" });
       expect(chain[0].apiKey).toBe(testKey);
       expect(chain[0].model).toBe("gpt-4o-mini");
+    });
+
+    it("both tenant and global SELECTs include the new milestone-2 columns", async () => {
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      await registry.getChain({ tenantId: "tenant-1" });
+
+      for (const call of mockQuery.mock.calls) {
+        const sql = call[0];
+        for (const col of ["preset", "purpose", "status", "last_error", "consecutive_failures", "last_checked_at", "cooldown_until"]) {
+          expect(sql).toContain(col);
+        }
+      }
+    });
+
+    it("chain providers carry preset/purpose/health fields", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "1", tenant_id: "tenant-1", name: "nvidia-qwen", base_url: "https://integrate.api.nvidia.com", model: "qwen/qwen3-235b-a22b", enabled: true, priority: 10, rate_limit_rpm: 60, rate_limit_tpm: 100000, monthly_budget_usd: 100, preset: "nvidia", purpose: "chat-strong", status: "healthy", last_error: null, consecutive_failures: 0, last_checked_at: null, cooldown_until: null, api_key_encrypted: encryptedTestKey, created_at: new Date(), updated_at: new Date() },
+        ],
+      });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      const chain = await registry.getChain({ tenantId: "tenant-1" });
+
+      expect(chain[0].preset).toBe("nvidia");
+      expect(chain[0].purpose).toBe("chat-strong");
+      expect(chain[0].status).toBe("healthy");
+      expect(chain[0].apiKey).toBe(testKey); // still decrypts keys
     });
   });
 
@@ -653,6 +912,36 @@ describe("provider-registry", () => {
       await registry.testConnection("prov-1");
       expect(mockFetchImpl).toHaveBeenCalledWith(
         "https://api.custom.com/v1/models",
+        expect.any(Object)
+      );
+    });
+
+    it("builds the probe URL from the preset (google uses /v1beta/openai)", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "prov-1", tenant_id: "tenant-1", name: "gemini", base_url: "https://generativelanguage.googleapis.com", model: "gemini-2.0-flash", enabled: true, preset: "google", api_key_encrypted: encryptedTestKey },
+        ],
+      });
+      mockFetchImpl.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+      await registry.testConnection("prov-1");
+      expect(mockFetchImpl).toHaveBeenCalledWith(
+        "https://generativelanguage.googleapis.com/v1beta/openai/models",
+        expect.any(Object)
+      );
+    });
+
+    it("normalizes a /v1-inclusive stored base_url before probing", async () => {
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          { id: "prov-1", tenant_id: "tenant-1", name: "legacy", base_url: "https://api.legacy.com/v1", model: "m", enabled: true, preset: "custom", api_key_encrypted: encryptedTestKey },
+        ],
+      });
+      mockFetchImpl.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+      await registry.testConnection("prov-1");
+      expect(mockFetchImpl).toHaveBeenCalledWith(
+        "https://api.legacy.com/v1/models",
         expect.any(Object)
       );
     });

@@ -56,12 +56,18 @@ function resetStore() {
 
     // INSERT ... RETURNING
     if (lower.startsWith("insert into ai_providers")) {
-      const [id, tenantId, name, baseUrlVal, model, apiKeyEncrypted, enabled, priority, rateLimitRpm, rateLimitTpm, monthlyBudgetUsd, createdAt, updatedAt] = params;
+      const [id, tenantId, name, baseUrlVal, model, apiKeyEncrypted, enabled, priority, rateLimitRpm, rateLimitTpm, monthlyBudgetUsd, preset, purpose, createdAt, updatedAt] = params;
       const row = {
         id, tenant_id: tenantId, name, base_url: baseUrlVal, model,
         api_key_encrypted: apiKeyEncrypted, enabled, priority,
         rate_limit_rpm: rateLimitRpm, rate_limit_tpm: rateLimitTpm,
-        monthly_budget_usd: monthlyBudgetUsd, created_at: createdAt, updated_at: updatedAt,
+        monthly_budget_usd: monthlyBudgetUsd,
+        // Milestone-2 columns: preset/purpose are inserted; the health
+        // columns take their DB defaults (migration v7).
+        preset, purpose,
+        status: "healthy", last_error: null, consecutive_failures: 0,
+        last_checked_at: null, cooldown_until: null,
+        created_at: createdAt, updated_at: updatedAt,
       };
       stored.push(row);
       return { rows: [row] };
@@ -88,6 +94,8 @@ function resetStore() {
         else if (col === "base_url") row.base_url = value;
         else if (col === "api_key_encrypted") row.api_key_encrypted = value;
         else if (col === "model") row.model = value;
+        else if (col === "preset") row.preset = value;
+        else if (col === "purpose") row.purpose = value;
       });
       return { rows: [row] };
     }
@@ -183,6 +191,14 @@ function seedProvider(overrides = {}) {
     rate_limit_rpm: 60,
     rate_limit_tpm: 100000,
     monthly_budget_usd: 100,
+    // Milestone-2 columns (migration v7 defaults)
+    preset: "custom",
+    purpose: "chat-fast",
+    status: "healthy",
+    last_error: null,
+    consecutive_failures: 0,
+    last_checked_at: null,
+    cooldown_until: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     ...overrides,
@@ -246,6 +262,27 @@ describe("GET /api/ai-providers — masked list", () => {
     expect(response.status).toBe(200);
     expect(json.providers).toEqual([]);
   });
+
+  it("exposes preset/purpose/status/health fields and never the key", async () => {
+    seedProvider({
+      preset: "nvidia",
+      purpose: "chat-strong",
+      status: "suspect",
+      last_error: "Connection failed",
+      consecutive_failures: 2,
+    });
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    const p = json.providers[0];
+    expect(p.preset).toBe("nvidia");
+    expect(p.purpose).toBe("chat-strong");
+    expect(p.status).toBe("suspect");
+    expect(p.lastError).toBe("Connection failed");
+    expect(p.consecutiveFailures).toBe(2);
+    expect(p.apiKey).toBeUndefined();
+    expect(p.api_key_encrypted).toBeUndefined();
+    expect(JSON.stringify(json)).not.toContain(MASK_KEY);
+  });
 });
 
 describe("POST /api/ai-providers — create", () => {
@@ -305,6 +342,46 @@ describe("POST /api/ai-providers — create", () => {
       body: { tenantId: "tenant-1", name: "x", baseUrl: "https://api.example.com", apiKey: "k" },
     });
     expect(noModel.response.status).toBe(400);
+  });
+
+  it("creates with a preset: normalizes the base URL and applies the purpose heuristic", async () => {
+    const { response, json } = await request("/api/ai-providers", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        name: "nvidia-qwen",
+        baseUrl: "https://integrate.api.nvidia.com/v1",
+        apiKey: MASK_KEY,
+        model: "qwen/qwen3-235b-a22b",
+        preset: "nvidia",
+      },
+    });
+    expect(response.status).toBe(201);
+    expect(json.provider).toMatchObject({
+      name: "nvidia-qwen",
+      baseUrl: "https://integrate.api.nvidia.com",
+      model: "qwen/qwen3-235b-a22b",
+      preset: "nvidia",
+      purpose: "chat-strong",
+      status: "healthy",
+    });
+    expect(json.provider.apiKey).toBeUndefined();
+    expect(JSON.stringify(json)).not.toContain(MASK_KEY);
+  });
+
+  it("rejects an unknown preset", async () => {
+    const { response } = await request("/api/ai-providers", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        name: "x",
+        baseUrl: "https://api.example.com",
+        apiKey: MASK_KEY,
+        model: "m",
+        preset: "nope",
+      },
+    });
+    expect(response.status).toBe(400);
   });
 });
 
@@ -378,6 +455,38 @@ describe("PATCH /api/ai-providers/:id — masked edit preserving the key", () =>
     expect(json.provider.enabled).toBe(false);
     const row = stored.find((r) => r.id === "prov-seed-1");
     expect(decryptSecret(row.api_key_encrypted)).toBe(MASK_KEY);
+  });
+
+  it("PATCH updates preset and purpose", async () => {
+    seedProvider();
+    const { response, json } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { preset: "openai", purpose: "chat-strong" },
+    });
+    expect(response.status).toBe(200);
+    expect(json.provider.preset).toBe("openai");
+    expect(json.provider.purpose).toBe("chat-strong");
+    const row = stored.find((r) => r.id === "prov-seed-1");
+    expect(row.preset).toBe("openai");
+    expect(row.purpose).toBe("chat-strong");
+  });
+
+  it("PATCH rejects an unknown preset", async () => {
+    seedProvider();
+    const { response } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { preset: "nope" },
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("PATCH rejects an invalid purpose", async () => {
+    seedProvider();
+    const { response } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { purpose: "smart" },
+    });
+    expect(response.status).toBe(400);
   });
 });
 
