@@ -282,6 +282,42 @@ describe("summarizeKnowledgeGaps", () => {
     expect(summary.open).toBe(0);
   });
 
+  it("summarizes across all tenants when tenantId is omitted (admin cross-tenant ruling)", () => {
+    // Tenant A: one open + one closed-in-range (1h to answer).
+    const aOpen = createKnowledgeGap({ tenantId: TENANT_A, question: "A open" });
+    pinGapTimes(aOpen.id, { createdAt: "2026-12-10T10:00:00Z" });
+    const aClosed = createKnowledgeGap({ tenantId: TENANT_A, question: "A closed" });
+    closeKnowledgeGap({ tenantId: TENANT_A, gapId: aClosed.id, answer: "أيوه" });
+    pinGapTimes(aClosed.id, {
+      createdAt: "2026-12-10T10:00:00Z",
+      closedAt: "2026-12-10T11:00:00Z",
+    });
+
+    // Tenant B: one closed-in-range (2h to answer).
+    const bClosed = createKnowledgeGap({ tenantId: TENANT_B, question: "Beta closed" });
+    closeKnowledgeGap({ tenantId: TENANT_B, gapId: bClosed.id, answer: "Beta" });
+    pinGapTimes(bClosed.id, {
+      createdAt: "2026-12-10T10:00:00Z",
+      closedAt: "2026-12-10T12:00:00Z",
+    });
+
+    // Omitted tenantId: every tenant counts — the admin no-tenantId summary
+    // (Task 10 controller ruling; the tenant clause drops entirely).
+    const crossTenant = summarizeKnowledgeGaps({
+      from: "2026-12-01T00:00:00Z",
+      to: "2026-12-31T23:59:59Z",
+    });
+    expect(crossTenant).toEqual({ opened: 3, closed: 2, open: 1, avgTimeToAnswerMs: 5400000 });
+
+    // An explicit tenantId still scopes the summary to that tenant alone.
+    const scoped = summarizeKnowledgeGaps({
+      tenantId: TENANT_A,
+      from: "2026-12-01T00:00:00Z",
+      to: "2026-12-31T23:59:59Z",
+    });
+    expect(scoped).toEqual({ opened: 2, closed: 1, open: 1, avgTimeToAnswerMs: 3600000 });
+  });
+
   it("answers avgTimeToAnswerMs 0 when nothing closed in range", () => {
     const open = createKnowledgeGap({ tenantId: TENANT_A, question: "مفتوح" });
     // Pinned so the assertion does not depend on the wall clock falling

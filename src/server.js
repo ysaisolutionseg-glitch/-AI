@@ -71,6 +71,10 @@ import {
   setTenantAccountStatusHandler,
 } from "../api/admin/accounts.js";
 import { adminMonthlyUsageHandler, adminOverviewHandler } from "../api/admin-usage.js";
+import {
+  adminKnowledgeGapsListHandler,
+  adminKnowledgeGapCloseHandler,
+} from "../api/admin-knowledge-gaps.js";
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   listProviders,
@@ -86,6 +90,7 @@ import {
 import { providerHealthCronHandler } from "../api/cron/provider-health.js";
 import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
 import { portalKnowledgeRouter } from "../api/portal/knowledge.js";
+import { portalGapsRouter } from "../api/portal/gaps.js";
 import { portalNotificationsRouter } from "../api/portal/notifications.js";
 import { portalWidgetHandler, portalOriginsUpdateHandler } from "../api/portal/widget.js";
 import { portalBrandingHandler } from "../api/portal/branding.js";
@@ -965,6 +970,19 @@ app.post(
 app.get("/api/admin/usage/monthly", leadsRateLimit, requireAdmin, adminMonthlyUsageHandler);
 app.get("/api/admin/overview", leadsRateLimit, requireAdmin, adminOverviewHandler);
 
+// Admin knowledge gaps (Task 10, design §5.7): cross-tenant listing with the
+// dashboard summary, and closing any tenant's gap — the tenantId comes from
+// the gap row, admin is not tenant-bound. The close writes the answer into
+// the answering tenant's manual Q&A file and is audited.
+app.get("/api/admin/knowledge-gaps", leadsRateLimit, requireAdmin, adminKnowledgeGapsListHandler);
+app.post(
+  "/api/admin/knowledge-gaps/:id/close",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("knowledge-gap.close"),
+  adminKnowledgeGapCloseHandler,
+);
+
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
 
 app.post("/api/admin/login", adminLoginRateLimit, async (req, res) => {
@@ -1071,6 +1089,12 @@ app.post("/api/portal/change-password", requireTenantUser, async (req, res) => {
 app.get("/api/portal/leads", requireTenantUser, portalLeadsListHandler);
 app.get("/api/portal/leads/:id", requireTenantUser, portalLeadDetailHandler);
 
+// Portal knowledge-gap manager (Task 10): the session tenant's ask-and-learn
+// gaps — list + close. Mounted under requireTenantUser before the knowledge
+// router; the tenantId comes from the session only (a ?tenantId= override is
+// ignored) and another tenant's gap id answers 404 exactly like a missing one
+// (Review Focus #5).
+app.use("/api/portal/knowledge/gaps", requireTenantUser, portalGapsRouter);
 // Portal knowledge manager + widget/origins (client portal). The knowledge
 // router mounts under requireTenantUser so every route resolves the tenant
 // from the session only; the manual Q&A file it manages is protected from
