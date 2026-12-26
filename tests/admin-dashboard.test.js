@@ -313,6 +313,42 @@ describe("Task 8 admin i18n contract", () => {
     const html = adminHtml;
     expect(html).toContain("لوحة تحكم المبيعات");
   });
+
+  it("covers the Task 5 add-models flow keys in both languages", () => {
+    // Every user-facing string of the add-models flow (preset select →
+    // discover → ticks + purpose selects → batch submit) has ar + en keys.
+    const requiredKeys = [
+      "admin.models.add.title",
+      "admin.models.add.preset",
+      "admin.models.add.name",
+      "admin.models.add.apiKey",
+      "admin.models.add.baseUrl",
+      "admin.models.add.discover",
+      "admin.models.add.discovering",
+      "admin.models.add.submit",
+      "admin.models.add.saving",
+      "admin.models.add.added",
+      "admin.models.add.partialFailed",
+      "admin.models.add.discoveredEmpty",
+      "admin.models.add.keyRequired",
+      "admin.models.add.nameRequired",
+      "admin.models.add.baseUrlRequired",
+      "admin.models.add.selectRequired",
+      "admin.models.add.noTenant",
+      "admin.models.add.discoverError",
+      "admin.models.add.error",
+      "admin.models.add.purposeLabel",
+      "admin.models.purpose.fast",
+      "admin.models.purpose.strong",
+    ];
+    for (const key of requiredKeys) {
+      for (const language of ["ar", "en"]) {
+        const value = translations[language][key];
+        expect(typeof value, `${language}:${key}`).toBe("string");
+        expect(value.trim().length, `${language}:${key}`).toBeGreaterThan(0);
+      }
+    }
+  });
 });
 
 // ---- Task 8: Accounts panel behavior (Task 3 endpoint contract) -------------

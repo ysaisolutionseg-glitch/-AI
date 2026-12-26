@@ -6,6 +6,7 @@ import {
   buildProviderUrl,
   defaultPurposeForModel,
   STRONG_MODEL_HINTS,
+  FAST_MODEL_HINTS,
 } from "../lib/ai/presets.js";
 
 describe("provider presets", () => {
@@ -177,6 +178,20 @@ describe("provider presets", () => {
       expect(defaultPurposeForModel("qwen/qwen3-235b-a22b", "nvidia")).toBe("chat-strong");
       expect(defaultPurposeForModel("meta/llama-3.1-8b-instruct", "custom")).toBe("chat-fast");
     });
+
+    it("pins fast hints over strong hints when both match (gpt-4o-mini)", () => {
+      // "gpt-4o-mini" matches the strong hint "gpt-4" AND the fast hint
+      // "mini": the fast verdict must win — a mini model is not chat-strong.
+      expect(defaultPurposeForModel("gpt-4o-mini", "openai")).toBe("chat-fast");
+      // The non-mini sibling keeps the strong verdict.
+      expect(defaultPurposeForModel("gpt-4o", "openai")).toBe("chat-strong");
+    });
+
+    it("pins fast-family models to chat-fast regardless of preset", () => {
+      expect(defaultPurposeForModel("gemini-2.0-flash", "google")).toBe("chat-fast");
+      expect(defaultPurposeForModel("claude-3-5-haiku", "custom")).toBe("chat-fast");
+      expect(defaultPurposeForModel("mistral-small", "custom")).toBe("chat-fast");
+    });
   });
 
   describe("STRONG_MODEL_HINTS", () => {
@@ -187,6 +202,15 @@ describe("provider presets", () => {
         "deepseek-r1", "deepseek-chat", "deepseek-v3", "gpt-4", "gpt-5", "o1", "o3", "ultra", "opus", "reasoning",
       ]) {
         expect(STRONG_MODEL_HINTS).toContain(hint);
+      }
+    });
+  });
+
+  describe("FAST_MODEL_HINTS", () => {
+    it("is exported and pins the fast hint list", () => {
+      expect(Array.isArray(FAST_MODEL_HINTS)).toBe(true);
+      for (const hint of ["mini", "nano", "flash", "lite", "small", "instant", "haiku", "8b", "7b", "6b", "4b", "3b", "1b"]) {
+        expect(FAST_MODEL_HINTS).toContain(hint);
       }
     });
   });

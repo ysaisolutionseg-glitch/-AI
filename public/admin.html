@@ -159,6 +159,12 @@
       .ysa-accounts-table tbody tr, .ysa-usage-table tbody tr, .ysa-audit-table tbody tr { cursor: default; }
       .ysa-accounts-table tbody tr:hover, .ysa-usage-table tbody tr:hover, .ysa-audit-table tbody tr:hover { background: transparent; }
       .ysa-advanced-details > summary { cursor: pointer; color: var(--ys-teal); font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+      .ysa-discovered-list { display: grid; gap: 8px; margin-bottom: 14px; max-height: 320px; overflow-y: auto; }
+      .ysa-discovered-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: var(--ys-radius-button); padding: 8px 12px; }
+      .ysa-discovered-check { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ys-mist); cursor: pointer; }
+      .ysa-discovered-check input { accent-color: var(--ys-teal); width: 16px; height: 16px; cursor: pointer; flex: 0 0 auto; }
+      .ysa-discovered-check span { overflow-wrap: anywhere; }
+      .ysa-discovered-purpose { flex: 0 0 auto; min-width: 110px; max-width: 150px; padding: 6px 10px; font-size: 13px; }
       .ysa-support-head { margin: 4px 0 12px; }
       @media (min-width: 720px) {
         .ysa-stats-grid { grid-template-columns: repeat(4, 1fr); }
@@ -616,6 +622,40 @@
           <div class="ysa-panel-head">
             <h2>إدارة مزودي الذكاء الاصطناعي</h2>
             <span id="ysa-ai-providers-status" class="ysa-settings-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          </div>
+          <form id="ysa-ai-add-models-form">
+            <h3 class="ysa-client-form-title" data-i18n="admin.models.add.title">إضافة موديلات</h3>
+            <div class="ysa-settings-grid">
+              <label class="ysa-field">
+                <span data-i18n="admin.models.add.preset">المزود</span>
+                <select id="ysa-ai-add-preset" class="ysa-select">
+                  <option value="nvidia" selected>nvidia</option>
+                  <option value="deepseek">deepseek</option>
+                  <option value="google">google</option>
+                  <option value="openai">openai</option>
+                  <option value="custom">custom</option>
+                </select>
+              </label>
+              <label class="ysa-field">
+                <span data-i18n="admin.models.add.name">اسم المجموعة</span>
+                <input id="ysa-ai-add-name" class="ysa-input" type="text" maxlength="60" required />
+              </label>
+              <label class="ysa-field">
+                <span data-i18n="admin.models.add.apiKey">مفتاح API</span>
+                <input id="ysa-ai-add-api-key" class="ysa-input" type="password" autocomplete="off" dir="ltr" placeholder="sk-••••••••" required />
+              </label>
+              <label class="ysa-field" id="ysa-ai-add-base-url-field" hidden>
+                <span data-i18n="admin.models.add.baseUrl">الرابط الأساسي (Base URL)</span>
+                <input id="ysa-ai-add-base-url" class="ysa-input" type="url" dir="ltr" inputmode="url" placeholder="https://api.example.com/v1" />
+              </label>
+            </div>
+            <div class="ysa-client-form-actions">
+              <button type="submit" id="ysa-ai-add-discover" class="ysa-btn" data-i18n="admin.models.add.discover">اكتشاف الموديلات</button>
+            </div>
+          </form>
+          <div id="ysa-ai-discovered-list" class="ysa-discovered-list" hidden></div>
+          <div class="ysa-client-form-actions">
+            <button type="button" id="ysa-ai-add-submit" class="ysa-btn" data-i18n="admin.models.add.submit" hidden>إضافة</button>
           </div>
           <details class="ysa-advanced-details" id="ysa-ai-provider-advanced">
             <summary data-i18n="admin.models.advanced">متقدم — إضافة مزود</summary>

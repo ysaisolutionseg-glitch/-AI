@@ -22,6 +22,8 @@ const state = {
   aiProviders: [],
   aiEvents: [],
   editingAIProviderId: "",
+  aiModelPresets: [],
+  aiDiscoveredModels: [],
   overview: null,
   usageMonthly: null,
   accounts: [],
@@ -175,6 +177,15 @@ const el = {
   aiProvidersList: document.getElementById("ysa-ai-providers-list"),
   aiProvidersStatus: document.getElementById("ysa-ai-providers-status"),
   aiEventsList: document.getElementById("ysa-ai-events-list"),
+  aiAddModelsForm: document.getElementById("ysa-ai-add-models-form"),
+  aiAddPreset: document.getElementById("ysa-ai-add-preset"),
+  aiAddName: document.getElementById("ysa-ai-add-name"),
+  aiAddApiKey: document.getElementById("ysa-ai-add-api-key"),
+  aiAddBaseUrlField: document.getElementById("ysa-ai-add-base-url-field"),
+  aiAddBaseUrl: document.getElementById("ysa-ai-add-base-url"),
+  aiAddDiscover: document.getElementById("ysa-ai-add-discover"),
+  aiDiscoveredList: document.getElementById("ysa-ai-discovered-list"),
+  aiAddSubmit: document.getElementById("ysa-ai-add-submit"),
   overviewStatus: document.getElementById("ysa-overview-status"),
   ovActiveTenants: document.getElementById("ysa-ov-active-tenants"),
   ovLeadsToday: document.getElementById("ysa-ov-leads-today"),
@@ -2185,6 +2196,297 @@ el.aiProviderReset?.addEventListener("click", () => {
   resetAIProviderForm();
 });
 
+// ---------- Add-model flow: presets → discover → ticks → batch (Task 5) ----------
+//
+// One-flow add-model: pick a preset, type a group name + API key, discover
+// the provider's models, tick the ones to add (with an editable purpose per
+// row), then submit a single batch request. The API key is used for the
+// discover + batch calls only — it is cleared after a successful add and is
+// never rendered back into the page.
+
+// Static fallback preset ids (mirrors lib/ai/presets.js order) used when the
+// /api/ai-providers/presets endpoint is unavailable.
+const FALLBACK_AI_MODEL_PRESETS = ["nvidia", "deepseek", "google", "openai", "custom"];
+
+// Client mirror of lib/ai/presets.js (FAST_MODEL_HINTS checked before
+// STRONG_MODEL_HINTS) so each discovered row's purpose tag matches what the
+// batch endpoint stores when the admin doesn't override it. Keep both lists
+// in sync with the server module.
+const AI_FAST_PURPOSE_HINTS = ["mini", "nano", "flash", "lite", "small", "instant", "haiku", "8b", "7b", "6b", "4b", "3b", "1b"];
+const AI_STRONG_PURPOSE_HINTS = ["70b", "72b", "90b", "235b", "253b", "340b", "405b", "550b", "671b", "deepseek-r1", "deepseek-chat", "deepseek-v3", "gpt-4", "gpt-5", "o1", "o3", "ultra", "opus", "reasoning"];
+
+function aiModelPurposeHint(modelId) {
+  const id = String(modelId ?? "").toLowerCase();
+  if (!id) return "chat-fast";
+  if (AI_FAST_PURPOSE_HINTS.some((hint) => id.includes(hint))) return "chat-fast";
+  return AI_STRONG_PURPOSE_HINTS.some((hint) => id.includes(hint)) ? "chat-strong" : "chat-fast";
+}
+
+async function loadAIModelPresets() {
+  try {
+    const res = await fetch("/api/ai-providers/presets", { credentials: "include", headers: authHeaders });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("ai-presets");
+    const body = await res.json();
+    state.aiModelPresets = Array.isArray(body.presets) ? body.presets : [];
+  } catch {
+    // Keep the flow alive on the static fallback list.
+    state.aiModelPresets = [];
+  }
+  renderAIModelPresetOptions();
+}
+
+function renderAIModelPresetOptions() {
+  if (!el.aiAddPreset) return;
+  const ids = state.aiModelPresets.length
+    ? state.aiModelPresets.map((preset) => String(preset?.id ?? "")).filter(Boolean)
+    : FALLBACK_AI_MODEL_PRESETS;
+  const current = el.aiAddPreset.value;
+  el.aiAddPreset.innerHTML = ids
+    .map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`)
+    .join("");
+  // Default to nvidia when present, else the first preset; keep the current
+  // selection when it is still offered.
+  const preferred = ids.includes(current) ? current : ids.includes("nvidia") ? "nvidia" : ids[0];
+  el.aiAddPreset.value = preferred || "";
+  toggleAIAddBaseUrlField();
+}
+
+// True when the selected preset needs an owner-typed base URL (only custom).
+function aiAddPresetRequiresBaseUrl() {
+  const presetId = el.aiAddPreset?.value || "nvidia";
+  const known = state.aiModelPresets.find((preset) => preset?.id === presetId);
+  return known ? Boolean(known.requiresBaseUrl) : presetId === "custom";
+}
+
+function toggleAIAddBaseUrlField() {
+  if (!el.aiAddBaseUrlField) return;
+  el.aiAddBaseUrlField.hidden = !aiAddPresetRequiresBaseUrl();
+}
+
+async function discoverAIModels() {
+  if (!el.aiAddDiscover || el.aiAddDiscover.disabled) return false;
+  const preset = el.aiAddPreset.value || "nvidia";
+  const apiKey = el.aiAddApiKey.value;
+  const requiresBaseUrl = aiAddPresetRequiresBaseUrl();
+  const baseUrl = el.aiAddBaseUrl.value.trim();
+
+  if (!apiKey) {
+    setAIProvidersStatus(adminT("admin.models.add.keyRequired") || "مفتاح API مطلوب", "error");
+    el.aiAddApiKey.focus();
+    return false;
+  }
+  if (requiresBaseUrl && !baseUrl) {
+    setAIProvidersStatus(adminT("admin.models.add.baseUrlRequired") || "الرابط الأساسي مطلوب", "error");
+    el.aiAddBaseUrl.focus();
+    return false;
+  }
+
+  const discoverLabel = adminT("admin.models.add.discover") || "اكتشاف الموديلات";
+  const discoveringLabel = adminT("admin.models.add.discovering") || "جارٍ اكتشاف الموديلات…";
+  el.aiAddDiscover.disabled = true;
+  el.aiAddDiscover.textContent = discoveringLabel;
+  setAIProvidersStatus(discoveringLabel);
+  try {
+    const payload = { preset, apiKey };
+    if (requiresBaseUrl) payload.baseUrl = baseUrl;
+    const res = await fetch("/api/ai-providers/discover", {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setAIProvidersStatus(
+        body?.error?.message || adminT("admin.models.add.discoverError") || "تعذّر اكتشاف الموديلات — حاول مرة أخرى",
+        "error",
+      );
+      return false;
+    }
+    const models = Array.isArray(body.models) ? body.models : [];
+    state.aiDiscoveredModels = models
+      .map((model) => ({
+        id: String(model?.id ?? "").trim(),
+        purpose: aiModelPurposeHint(model?.id),
+        checked: true,
+      }))
+      .filter((model) => model.id);
+    renderAIDiscoveredModels();
+    setAIProvidersStatus("");
+    return true;
+  } catch {
+    setAIProvidersStatus(
+      adminT("admin.models.add.discoverError") || "تعذّر اكتشاف الموديلات — حاول مرة أخرى",
+      "error",
+    );
+    return false;
+  } finally {
+    if (el.aiAddDiscover) {
+      el.aiAddDiscover.disabled = false;
+      el.aiAddDiscover.textContent = discoverLabel;
+    }
+  }
+}
+
+function renderAIDiscoveredModels() {
+  if (!el.aiDiscoveredList) return;
+  if (!state.aiDiscoveredModels.length) {
+    el.aiDiscoveredList.innerHTML = `<p class="ysa-knowledge-empty">${escapeHtml(adminT("admin.models.add.discoveredEmpty") || "المزود مرجّعش موديلات")}</p>`;
+    el.aiDiscoveredList.hidden = false;
+    if (el.aiAddSubmit) el.aiAddSubmit.hidden = true;
+    return;
+  }
+  const fastLabel = adminT("admin.models.purpose.fast") || "سريع";
+  const strongLabel = adminT("admin.models.purpose.strong") || "قوي";
+  const purposeLabel = adminT("admin.models.add.purposeLabel") || "نوع الاستخدام";
+  el.aiDiscoveredList.innerHTML = state.aiDiscoveredModels
+    .map(
+      (model, index) => `<div class="ysa-discovered-row" data-ai-model-row="${index}">
+        <label class="ysa-discovered-check">
+          <input type="checkbox" data-ai-model-check="${index}"${model.checked ? " checked" : ""} />
+          <span dir="ltr">${escapeHtml(model.id)}</span>
+        </label>
+        <select class="ysa-select ysa-discovered-purpose" data-ai-model-purpose="${index}" aria-label="${escapeHtml(purposeLabel)}">
+          <option value="chat-fast"${model.purpose === "chat-fast" ? " selected" : ""}>${escapeHtml(fastLabel)}</option>
+          <option value="chat-strong"${model.purpose === "chat-strong" ? " selected" : ""}>${escapeHtml(strongLabel)}</option>
+        </select>
+      </div>`,
+    )
+    .join("");
+  el.aiDiscoveredList.hidden = false;
+  if (el.aiAddSubmit) el.aiAddSubmit.hidden = false;
+
+  // Wire the per-row controls back into state (real DOM only — the test
+  // harness's fake elements expose no children).
+  el.aiDiscoveredList.querySelectorAll("[data-ai-model-check]").forEach((input) => {
+    input.addEventListener("change", () => {
+      const index = Number(input.dataset.aiModelCheck);
+      if (state.aiDiscoveredModels[index]) state.aiDiscoveredModels[index].checked = input.checked;
+    });
+  });
+  el.aiDiscoveredList.querySelectorAll("[data-ai-model-purpose]").forEach((select) => {
+    select.addEventListener("change", () => {
+      const index = Number(select.dataset.aiModelPurpose);
+      if (state.aiDiscoveredModels[index]) state.aiDiscoveredModels[index].purpose = select.value;
+    });
+  });
+}
+
+async function submitAIModelsBatch() {
+  if (!el.aiAddSubmit || el.aiAddSubmit.disabled) return false;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) {
+    setAIProvidersStatus(adminT("admin.models.add.noTenant") || "اختر عميلاً أولاً", "error");
+    return false;
+  }
+  const preset = el.aiAddPreset.value || "nvidia";
+  const name = el.aiAddName.value.trim();
+  const apiKey = el.aiAddApiKey.value;
+  const requiresBaseUrl = aiAddPresetRequiresBaseUrl();
+  const baseUrl = el.aiAddBaseUrl.value.trim();
+  const selected = state.aiDiscoveredModels.filter((model) => model.checked !== false);
+
+  if (!name) {
+    setAIProvidersStatus(adminT("admin.models.add.nameRequired") || "اسم المجموعة مطلوب", "error");
+    el.aiAddName.focus();
+    return false;
+  }
+  if (!apiKey) {
+    setAIProvidersStatus(adminT("admin.models.add.keyRequired") || "مفتاح API مطلوب", "error");
+    el.aiAddApiKey.focus();
+    return false;
+  }
+  if (requiresBaseUrl && !baseUrl) {
+    setAIProvidersStatus(adminT("admin.models.add.baseUrlRequired") || "الرابط الأساسي مطلوب", "error");
+    el.aiAddBaseUrl.focus();
+    return false;
+  }
+  if (!selected.length) {
+    setAIProvidersStatus(adminT("admin.models.add.selectRequired") || "اختار موديل واحد على الأقل", "error");
+    return false;
+  }
+
+  const submitLabel = adminT("admin.models.add.submit") || "إضافة";
+  el.aiAddSubmit.disabled = true;
+  el.aiAddSubmit.textContent = adminT("admin.models.add.saving") || "جارٍ الإضافة…";
+  setAIProvidersStatus(adminT("admin.models.add.saving") || "جارٍ الإضافة…");
+  try {
+    const payload = {
+      tenantId,
+      preset,
+      apiKey,
+      name,
+      models: selected.map((model) => ({ id: model.id, purpose: model.purpose })),
+    };
+    if (requiresBaseUrl) payload.baseUrl = baseUrl;
+    const res = await fetch("/api/ai-providers/batch", {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setAIProvidersStatus(
+        body?.error?.message || adminT("admin.models.add.error") || "تعذّرت إضافة الموديلات — حاول مرة أخرى",
+        "error",
+      );
+      return false;
+    }
+    const created = Array.isArray(body.providers) ? body.providers : [];
+    const failed = Array.isArray(body.failed) ? body.failed : [];
+    // Clear the used key and the discovered list, then refresh the providers.
+    el.aiAddApiKey.value = "";
+    state.aiDiscoveredModels = [];
+    renderAIDiscoveredModels();
+    await loadAIProviders();
+    let message = (adminT("admin.models.add.added") || "تمت إضافة {count} موديل ✅").replace(
+      "{count}",
+      String(created.length),
+    );
+    if (failed.length) {
+      const failedModels = failed.map((entry) => entry?.model).filter(Boolean).join("، ");
+      message += ` — ${adminT("admin.models.add.partialFailed") || "تعذّرت إضافة"}: ${failedModels}`;
+    }
+    setAIProvidersStatus(message, failed.length ? "error" : undefined);
+    return true;
+  } catch {
+    setAIProvidersStatus(
+      adminT("admin.models.add.error") || "تعذّرت إضافة الموديلات — حاول مرة أخرى",
+      "error",
+    );
+    return false;
+  } finally {
+    if (el.aiAddSubmit) {
+      el.aiAddSubmit.disabled = false;
+      el.aiAddSubmit.textContent = submitLabel;
+    }
+  }
+}
+
+el.aiAddModelsForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  discoverAIModels();
+});
+el.aiAddPreset?.addEventListener("change", () => {
+  toggleAIAddBaseUrlField();
+});
+el.aiAddSubmit?.addEventListener("click", () => {
+  submitAIModelsBatch();
+});
+
 // ---------- five-section navigation and support mode (Task 8) ----------
 const ADMIN_SECTION_KEYS = ["overview", "clients", "usage", "models", "system"];
 
@@ -2727,7 +3029,7 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders(), loadAIEvents()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders(), loadAIEvents(), loadAIModelPresets()]);
   // Task 8 five-section loaders. Every loader is guarded by element presence,
   // so a partially rendered page can never throw here.
   if (el.usageMonth && !el.usageMonth.value) el.usageMonth.value = new Date().toISOString().slice(0, 7);

@@ -79,6 +79,9 @@ import {
   updateProvider,
   deleteProvider,
   testConnection as testProviderConnection,
+  listPresets,
+  discoverModels,
+  batchCreateProviders,
 } from "../api/ai-providers.js";
 import { providerHealthCronHandler } from "../api/cron/provider-health.js";
 import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
@@ -393,6 +396,10 @@ app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
 // AI Provider management (admin only).
 app.get("/api/ai-providers", leadsRateLimit, requireAdmin, listProviders);
 app.get("/api/ai-providers/events", leadsRateLimit, requireAdmin, listProviderEvents);
+// Add-model flow (Task 5): preset list, stateless model discovery, batch create.
+app.get("/api/ai-providers/presets", leadsRateLimit, requireAdmin, listPresets);
+app.post("/api/ai-providers/discover", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.discover"), discoverModels);
+app.post("/api/ai-providers/batch", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.batch-create"), batchCreateProviders);
 app.post("/api/ai-providers", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.create"), createProvider);
 app.patch("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.update"), updateProvider);
 app.delete("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.delete"), deleteProvider);

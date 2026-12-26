@@ -20,6 +20,14 @@ const executableAdminSource = adminSource.replace(
     setAIProviderStatus: typeof setAIProviderStatus === "function" ? setAIProviderStatus : undefined,
     loadAIEvents: typeof loadAIEvents === "function" ? loadAIEvents : undefined,
     renderAIEvents: typeof renderAIEvents === "function" ? renderAIEvents : undefined,
+    // Task 5 add-model flow.
+    loadAIModelPresets: typeof loadAIModelPresets === "function" ? loadAIModelPresets : undefined,
+    renderAIModelPresetOptions: typeof renderAIModelPresetOptions === "function" ? renderAIModelPresetOptions : undefined,
+    toggleAIAddBaseUrlField: typeof toggleAIAddBaseUrlField === "function" ? toggleAIAddBaseUrlField : undefined,
+    discoverAIModels: typeof discoverAIModels === "function" ? discoverAIModels : undefined,
+    renderAIDiscoveredModels: typeof renderAIDiscoveredModels === "function" ? renderAIDiscoveredModels : undefined,
+    submitAIModelsBatch: typeof submitAIModelsBatch === "function" ? submitAIModelsBatch : undefined,
+    aiModelPurposeHint: typeof aiModelPurposeHint === "function" ? aiModelPurposeHint : undefined,
   };`,
 );
 
@@ -218,6 +226,46 @@ describe("Phase 2B admin AI provider management — markup", () => {
     const section = html.slice(sectionStart, sectionEnd > 0 ? sectionEnd : sectionStart + 5000);
     expect(section).not.toMatch(/on(click|change|submit|input)\s*=/i);
   });
+
+  it("serves the add-models flow above the collapsed advanced form", async () => {
+    const response = await fetch(`${baseUrl}/admin.html`);
+    const html = await response.text();
+    // Add-models form fields
+    expect(html).toContain('id="ysa-ai-add-models-form"');
+    expect(html).toContain('id="ysa-ai-add-preset"');
+    expect(html).toContain('id="ysa-ai-add-name"');
+    expect(html).toContain('id="ysa-ai-add-api-key"');
+    expect(html).toContain('id="ysa-ai-add-base-url-field"');
+    expect(html).toContain('id="ysa-ai-add-base-url"');
+    expect(html).toContain('id="ysa-ai-add-discover"');
+    // Discovered-models list + batch submit button
+    expect(html).toContain('id="ysa-ai-discovered-list"');
+    expect(html).toContain('id="ysa-ai-add-submit"');
+    // The API key input is a password field with autocomplete off
+    const keyInput = html.match(/<input\s+[^>]*id="ysa-ai-add-api-key"[^>]*>/)?.[0];
+    expect(keyInput).toBeTruthy();
+    expect(keyInput).toContain('type="password"');
+    expect(keyInput).toContain('autocomplete="off"');
+    // The base-URL field starts hidden (revealed only for the custom preset)
+    const baseField = html.match(/<[^>]*id="ysa-ai-add-base-url-field"[^>]*>/)?.[0];
+    expect(baseField).toBeTruthy();
+    expect(baseField).toContain("hidden");
+    // The preset select defaults to nvidia
+    const presetSelect = html.match(/<select[^>]*id="ysa-ai-add-preset"[^>]*>[\s\S]*?<\/select>/)?.[0];
+    expect(presetSelect).toBeTruthy();
+    expect(presetSelect).toContain('value="nvidia"');
+    expect(presetSelect).toMatch(/value="nvidia"[^>]*selected|selected[^>]*value="nvidia"/);
+    // The flow sits ABOVE the collapsed advanced form
+    expect(html.indexOf('id="ysa-ai-add-models-form"')).toBeLessThan(html.indexOf('id="ysa-ai-provider-advanced"'));
+    // Static labels carry i18n keys
+    expect(html).toContain('data-i18n="admin.models.add.title"');
+    expect(html).toContain('data-i18n="admin.models.add.preset"');
+    expect(html).toContain('data-i18n="admin.models.add.name"');
+    expect(html).toContain('data-i18n="admin.models.add.apiKey"');
+    expect(html).toContain('data-i18n="admin.models.add.baseUrl"');
+    expect(html).toContain('data-i18n="admin.models.add.discover"');
+    expect(html).toContain('data-i18n="admin.models.add.submit"');
+  });
 });
 
 describe("Phase 2B admin AI provider management — script wiring", () => {
@@ -251,6 +299,28 @@ describe("Phase 2B admin AI provider management — script wiring", () => {
     const script = await response.text();
     const changeHandler = script.slice(script.indexOf("el.tenantSelect.addEventListener"));
     expect(changeHandler).toContain("loadAIProviders");
+  });
+
+  it("wires the add-models flow to the presets/discover/batch endpoints", async () => {
+    const response = await fetch(`${baseUrl}/admin.js`);
+    expect(response.status).toBe(200);
+    const script = await response.text();
+    for (const token of [
+      "/api/ai-providers/presets",
+      "/api/ai-providers/discover",
+      "/api/ai-providers/batch",
+      "loadAIModelPresets",
+      "discoverAIModels",
+      "renderAIDiscoveredModels",
+      "submitAIModelsBatch",
+      "aiModelPurposeHint",
+      "state.aiDiscoveredModels",
+    ]) {
+      expect(script).toContain(token);
+    }
+    // Discovery and batch are POSTs
+    expect(script).toMatch(/fetch\("\/api\/ai-providers\/discover",\s*\{[\s\S]*?method:\s*"POST"/);
+    expect(script).toMatch(/fetch\("\/api\/ai-providers\/batch",\s*\{[\s\S]*?method:\s*"POST"/);
   });
 });
 
@@ -756,5 +826,277 @@ describe("Phase 2B admin AI provider behavior", () => {
     await api.loadAIEvents();
 
     expect(api.el.aiEventsList.innerHTML).toContain("تعذّر تحميل أحداث النماذج");
+  });
+});
+
+describe("Task 5 add-model flow — preset + discover + batch", () => {
+  const presetsPayload = {
+    presets: [
+      { id: "nvidia", baseUrl: "https://integrate.api.nvidia.com", apiPrefix: "/v1", defaults: { rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0 }, requiresBaseUrl: false },
+      { id: "deepseek", baseUrl: "https://api.deepseek.com", apiPrefix: "/v1", defaults: { rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0 }, requiresBaseUrl: false },
+      { id: "google", baseUrl: "https://generativelanguage.googleapis.com", apiPrefix: "/v1beta/openai", defaults: { rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0 }, requiresBaseUrl: false },
+      { id: "openai", baseUrl: "https://api.openai.com", apiPrefix: "/v1", defaults: { rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0 }, requiresBaseUrl: false },
+      { id: "custom", baseUrl: "", apiPrefix: "/v1", defaults: { rateLimitRpm: 60, rateLimitTpm: 100000, monthlyBudgetUsd: 0 }, requiresBaseUrl: true },
+    ],
+  };
+
+  it("mirrors the server purpose heuristic (fast wins over strong)", () => {
+    const { api } = createAdminHarness(async () => jsonResponse({}));
+    expect(api.aiModelPurposeHint).toBeTypeOf("function");
+    expect(api.aiModelPurposeHint("gpt-4o-mini")).toBe("chat-fast");
+    expect(api.aiModelPurposeHint("gpt-4o")).toBe("chat-strong");
+    expect(api.aiModelPurposeHint("meta/llama-3.1-8b-instruct")).toBe("chat-fast");
+    expect(api.aiModelPurposeHint("qwen/qwen3-235b-a22b")).toBe("chat-strong");
+    expect(api.aiModelPurposeHint("some-unknown-model")).toBe("chat-fast");
+    expect(api.aiModelPurposeHint("")).toBe("chat-fast");
+  });
+
+  it("populates the preset select from /api/ai-providers/presets, defaulting to nvidia", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url) => {
+      if (url === "/api/ai-providers/presets") return jsonResponse(presetsPayload);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    expect(api.loadAIModelPresets).toBeTypeOf("function");
+    await api.loadAIModelPresets();
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-providers/presets", expect.any(Object));
+    const html = api.el.aiAddPreset.innerHTML;
+    expect(html).toContain('value="nvidia"');
+    expect(html).toContain('value="deepseek"');
+    expect(html).toContain('value="google"');
+    expect(html).toContain('value="openai"');
+    expect(html).toContain('value="custom"');
+    expect(api.el.aiAddPreset.value).toBe("nvidia");
+  });
+
+  it("falls back to the static preset list when the presets endpoint fails", async () => {
+    const { api } = createAdminHarness(async (url) => {
+      if (url === "/api/ai-providers/presets") return jsonResponse({ error: { code: "BAD_REQUEST" } }, 500);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    await api.loadAIModelPresets();
+
+    expect(api.el.aiAddPreset.innerHTML).toContain('value="nvidia"');
+    expect(api.el.aiAddPreset.innerHTML).toContain('value="custom"');
+    expect(api.el.aiAddPreset.value).toBe("nvidia");
+  });
+
+  it("reveals the base-URL input only for the custom preset", async () => {
+    const { api } = createAdminHarness(async (url) => {
+      if (url === "/api/ai-providers/presets") return jsonResponse(presetsPayload);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    await api.loadAIModelPresets();
+
+    expect(api.el.aiAddBaseUrlField.hidden).toBe(true); // nvidia default
+    api.el.aiAddPreset.value = "custom";
+    api.toggleAIAddBaseUrlField();
+    expect(api.el.aiAddBaseUrlField.hidden).toBe(false);
+    api.el.aiAddPreset.value = "openai";
+    api.toggleAIAddBaseUrlField();
+    expect(api.el.aiAddBaseUrlField.hidden).toBe(true);
+  });
+
+  it("discovers models and renders the checkbox list with per-row purpose selects", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/discover" && options.method === "POST") {
+        return jsonResponse({ models: [{ id: "m-mini" }, { id: "qwen3-235b" }] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddApiKey.value = "sk-test-key";
+
+    expect(api.discoverAIModels).toBeTypeOf("function");
+    await api.discoverAIModels();
+
+    const discoverCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/ai-providers/discover" && options?.method === "POST");
+    expect(discoverCall).toBeTruthy();
+    expect(JSON.parse(discoverCall[1].body)).toEqual({ preset: "nvidia", apiKey: "sk-test-key" });
+
+    // Purpose tags: fast wins for the mini model, strong for the 235b one.
+    expect(api.state.aiDiscoveredModels).toEqual([
+      { id: "m-mini", purpose: "chat-fast", checked: true },
+      { id: "qwen3-235b", purpose: "chat-strong", checked: true },
+    ]);
+    const html = api.el.aiDiscoveredList.innerHTML;
+    expect(html).toContain("m-mini");
+    expect(html).toContain("qwen3-235b");
+    expect(html).toContain("data-ai-model-row");
+    expect(html).toContain('value="chat-fast"');
+    expect(html).toContain('value="chat-strong"');
+    expect(api.el.aiDiscoveredList.hidden).toBe(false);
+    expect(api.el.aiAddSubmit.hidden).toBe(false);
+  });
+
+  it("requires an API key before discovering and shows the sanitized error on failure", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/discover" && options.method === "POST") {
+        return jsonResponse({ error: { code: "DISCOVERY_FAILED", message: "تعذّر اكتشاف الموديلات — تأكد من المفتاح وحاول مرة أخرى." } }, 400);
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddApiKey.value = "";
+    await api.discoverAIModels();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(api.el.aiProvidersStatus.textContent).toContain("مفتاح API مطلوب");
+
+    api.el.aiAddApiKey.value = "sk-x";
+    await api.discoverAIModels();
+    expect(api.el.aiProvidersStatus.textContent).toContain("تعذّر اكتشاف الموديلات");
+    expect(api.el.aiProvidersStatus.dataset.tone).toBe("error");
+  });
+
+  it("submits the batch with only the checked models, then refreshes and clears the key", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/batch" && options.method === "POST") {
+        return jsonResponse({ providers: [{ id: "p1", name: "pool - m-a", priority: 100 }], failed: [] }, 201);
+      }
+      if (url.startsWith("/api/ai-providers") && !options.method) {
+        return jsonResponse({ providers: [] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.state.settingsTenantId = "tenant-1";
+    api.state.aiDiscoveredModels = [
+      { id: "m-a", purpose: "chat-fast", checked: true },
+      { id: "m-b", purpose: "chat-strong", checked: false },
+    ];
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddName.value = "pool";
+    api.el.aiAddApiKey.value = "sk-test-key";
+
+    expect(api.submitAIModelsBatch).toBeTypeOf("function");
+    await api.submitAIModelsBatch();
+
+    const batchCall = fetchMock.mock.calls.find(([url, options]) => url === "/api/ai-providers/batch" && options?.method === "POST");
+    expect(batchCall).toBeTruthy();
+    expect(JSON.parse(batchCall[1].body)).toEqual({
+      tenantId: "tenant-1",
+      preset: "nvidia",
+      apiKey: "sk-test-key",
+      name: "pool",
+      models: [{ id: "m-a", purpose: "chat-fast" }],
+    });
+    // The providers list was refreshed afterwards.
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-providers?tenantId=tenant-1", expect.any(Object));
+    // Key cleared, discovered list cleared, success status shown.
+    expect(api.el.aiAddApiKey.value).toBe("");
+    expect(api.state.aiDiscoveredModels).toEqual([]);
+    expect(api.el.aiProvidersStatus.textContent).toContain("تمت إضافة");
+  });
+
+  it("reports failed models after a partial batch", async () => {
+    const { api } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/batch" && options.method === "POST") {
+        return jsonResponse({ providers: [{ id: "p1" }], failed: [{ model: "m-b", error: "PROVIDER_NAME_TAKEN" }] }, 201);
+      }
+      if (url.startsWith("/api/ai-providers") && !options.method) {
+        return jsonResponse({ providers: [] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.state.settingsTenantId = "tenant-1";
+    api.state.aiDiscoveredModels = [
+      { id: "m-a", purpose: "chat-fast", checked: true },
+      { id: "m-b", purpose: "chat-strong", checked: true },
+    ];
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddName.value = "pool";
+    api.el.aiAddApiKey.value = "sk-test-key";
+
+    await api.submitAIModelsBatch();
+
+    expect(api.el.aiProvidersStatus.textContent).toContain("m-b");
+  });
+
+  it("shows the API error message when the batch is fully blocked (409)", async () => {
+    const { api } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/batch" && options.method === "POST") {
+        return jsonResponse({ error: { code: "PROVIDER_NAME_TAKEN", message: "الأسماء المطلوبة موجودة بالفعل — جرّب اسمًا آخر." }, providers: [], failed: [{ model: "m-a", error: "PROVIDER_NAME_TAKEN" }] }, 409);
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.state.settingsTenantId = "tenant-1";
+    api.state.aiDiscoveredModels = [{ id: "m-a", purpose: "chat-fast", checked: true }];
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddName.value = "pool";
+    api.el.aiAddApiKey.value = "sk-test-key";
+
+    await api.submitAIModelsBatch();
+
+    expect(api.el.aiProvidersStatus.textContent).toContain("الأسماء المطلوبة موجودة بالفعل");
+    // The key is kept for a retry after a blocked batch.
+    expect(api.el.aiAddApiKey.value).toBe("sk-test-key");
+  });
+
+  it("validates the batch inputs before submitting", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url) => {
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.state.settingsTenantId = "tenant-1";
+    api.state.aiDiscoveredModels = [{ id: "m-a", purpose: "chat-fast", checked: true }];
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddName.value = "";
+    api.el.aiAddApiKey.value = "sk-test-key";
+
+    await api.submitAIModelsBatch();
+    expect(api.el.aiProvidersStatus.textContent).toContain("اسم المجموعة مطلوب");
+
+    api.el.aiAddName.value = "pool";
+    api.el.aiAddApiKey.value = "";
+    await api.submitAIModelsBatch();
+    expect(api.el.aiProvidersStatus.textContent).toContain("مفتاح API مطلوب");
+
+    api.el.aiAddApiKey.value = "sk-test-key";
+    api.state.aiDiscoveredModels = [{ id: "m-a", purpose: "chat-fast", checked: false }];
+    await api.submitAIModelsBatch();
+    expect(api.el.aiProvidersStatus.textContent).toContain("اختار موديل واحد على الأقل");
+
+    const batchCall = fetchMock.mock.calls.find(([url]) => url === "/api/ai-providers/batch");
+    expect(batchCall).toBeUndefined();
+  });
+
+  it("requires a tenant before submitting the batch", async () => {
+    const { api, fetchMock } = createAdminHarness(async (url) => {
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.settingsTenantId = null;
+    api.state.aiDiscoveredModels = [{ id: "m-a", purpose: "chat-fast", checked: true }];
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddName.value = "pool";
+    api.el.aiAddApiKey.value = "sk-test-key";
+
+    await api.submitAIModelsBatch();
+
+    expect(api.el.aiProvidersStatus.textContent).toContain("اختر عميلاً أولاً");
+    const batchCall = fetchMock.mock.calls.find(([url]) => url === "/api/ai-providers/batch");
+    expect(batchCall).toBeUndefined();
+  });
+
+  it("renders an empty state when discovery returns no models", async () => {
+    const { api } = createAdminHarness(async (url, options = {}) => {
+      if (url === "/api/ai-providers/discover" && options.method === "POST") {
+        return jsonResponse({ models: [] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.el.aiAddPreset.value = "nvidia";
+    api.el.aiAddApiKey.value = "sk-test-key";
+    await api.discoverAIModels();
+
+    expect(api.state.aiDiscoveredModels).toEqual([]);
+    expect(api.el.aiDiscoveredList.innerHTML).toContain("المزود مرجّعش موديلات");
+    expect(api.el.aiAddSubmit.hidden).toBe(true);
   });
 });
