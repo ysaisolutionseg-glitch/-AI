@@ -243,6 +243,44 @@ describe("GET /api/admin/usage/monthly", () => {
     expect(tenantB.cost).toBe(0);
     expect(tenantB.byProvider).toEqual({});
   });
+
+  it("reports rateLimitedEvents per tenant for in-month events only", async () => {
+    // Task 6 (Review Focus #4): the monthly report surfaces how often each
+    // tenant hit its daily cap. Only rate_limit_exceeded events dated inside
+    // the queried month count — adjacent-month rows and other event types
+    // never leak in, and tenants without events still appear with 0.
+    const seedEvent = (id, tenantId, eventType, createdAtIso) => {
+      memoryStoreState.llmEvents.push({
+        id,
+        tenant_id: tenantId,
+        provider_id: null,
+        provider_name: null,
+        model: null,
+        event_type: eventType,
+        detail: "TOKEN_LIMIT_EXCEEDED",
+        created_at: new Date(createdAtIso),
+      });
+    };
+    // tenant-a: mid-month plus both inclusive bounds of 2026-12.
+    seedEvent("evt-1", "tenant-a", "rate_limit_exceeded", "2026-12-15T12:00:00.000Z");
+    seedEvent("evt-2", "tenant-a", "rate_limit_exceeded", "2026-12-01T00:00:00.000Z");
+    seedEvent("evt-3", "tenant-a", "rate_limit_exceeded", "2026-12-31T23:59:59.999Z");
+    // Never counted: adjacent months, and a different event type in-month.
+    seedEvent("evt-before", "tenant-a", "rate_limit_exceeded", "2026-11-30T23:59:59.999Z");
+    seedEvent("evt-after", "tenant-a", "rate_limit_exceeded", "2027-01-01T00:00:00.000Z");
+    seedEvent("evt-other", "tenant-a", "provider_failure", "2026-12-10T00:00:00.000Z");
+
+    const res = await fetch(`${baseUrl}/api/admin/usage/monthly?month=2026-12`, {
+      headers: adminHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const tenantA = body.tenants.find((row) => row.tenantId === "tenant-a");
+    expect(tenantA.rateLimitedEvents).toBe(3);
+    // tenant-ghost has usage rows but zero events — still appears with 0.
+    const ghost = body.tenants.find((row) => row.tenantId === "tenant-ghost");
+    expect(ghost.rateLimitedEvents).toBe(0);
+  });
 });
 
 describe("GET /api/admin/overview", () => {

@@ -164,3 +164,25 @@ describe("resetUsageCache", () => {
     expect(stats.today.messages).toBe(0);
   });
 });
+
+describe("memory-store fallback persistence", () => {
+  it("keeps storing the cumulative cache entry when the database is unavailable", async () => {
+    // Unit tests run without DATABASE_URL, so persistUsageToDB's query fails
+    // and the memory fallback keeps the cache's cumulative entry (the cache
+    // stays the source of truth for today) — only the SQL upsert receives the
+    // per-call delta (pinned in tests/usage-rate-limit-enforcement.test.js).
+    const { memoryStoreState } = await import("../lib/memory-store.js");
+    const key = `fallback-demo:${new Date().toISOString().slice(0, 10)}`;
+
+    await recordLLMUsage({ tenantId: "fallback-demo", tokens: 500, provider: "groq" });
+    await recordLLMUsage({ tenantId: "fallback-demo", tokens: 300, provider: "gemini" });
+
+    await vi.waitFor(() => {
+      const entry = memoryStoreState.llmUsage.get(key);
+      expect(entry).toBeTruthy();
+      expect(entry.tokens).toBe(800); // cumulative, not the 300 delta
+      expect(entry.messages).toBe(2);
+      expect(entry.byProvider).toEqual({ groq: 500, gemini: 300 });
+    });
+  });
+});

@@ -24,11 +24,13 @@ import { createProviderRateLimitStore } from "../lib/rate-limit-store.js";
 import {
   createNotification,
   getChannelSession,
+  insertLLMEvent,
   linkConversationsToLead,
   saveConversation,
   saveLead,
   upsertChannelSession,
 } from "../lib/db-service.js";
+import { checkRateLimit } from "../lib/llm/cost-tracking.js";
 import { validatePhone } from "../lib/phones.js";
 import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
@@ -541,24 +543,53 @@ export async function chatHandler(req, res) {
     logError(error);
   }
 
-  // Try configured providers first (purpose-matched, health-filtered chain)
-  const registry = getSharedProviderRegistry();
-  const aiArgs = {
-    message,
-    quickReply,
-    state: engineState,
-    systemPrompt: buildSystemPrompt(template),
-    tools,
-    executeTool,
-  };
+  // Daily usage cap (Review Focus #3/#4): once the tenant crossed
+  // LLM_MAX_TOKENS/MESSAGES_PER_TENANT_PER_DAY no provider call happens for
+  // the rest of the day. The cap event is recorded best-effort and the turn
+  // falls through to the deterministic adapter exactly like the no-providers
+  // path — the customer never sees an error. A failing cap check is logged
+  // and never breaks the chat.
+  let aiResult = null;
+  let usageLimited = false;
+  try {
+    const limit = await checkRateLimit(canonicalTenantId);
+    usageLimited = Boolean(limit?.limited);
+    if (usageLimited) {
+      try {
+        await insertLLMEvent({
+          tenantId: canonicalTenantId,
+          eventType: "rate_limit_exceeded",
+          detail: limit.reason,
+        });
+      } catch (error) {
+        logError(error);
+      }
+    }
+  } catch (error) {
+    logError(error);
+  }
 
-  let aiResult = await registry.generateReplyWithProviders({
-    tenantId: canonicalTenantId,
-    args: aiArgs,
-    checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
-  });
+  if (!usageLimited) {
+    // Try configured providers first (purpose-matched, health-filtered chain)
+    const registry = getSharedProviderRegistry();
+    const aiArgs = {
+      message,
+      quickReply,
+      state: engineState,
+      systemPrompt: buildSystemPrompt(template),
+      tools,
+      executeTool,
+    };
 
-  // Fall back to default adapter if no configured providers or all failed
+    aiResult = await registry.generateReplyWithProviders({
+      tenantId: canonicalTenantId,
+      args: aiArgs,
+      checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
+    });
+  }
+
+  // Fall back to default adapter if no configured providers, all failed, or
+  // the daily usage cap is hit
   if (!aiResult) {
     const adapter = createAiAdapter();
     aiResult = await adapter.generateReply({
