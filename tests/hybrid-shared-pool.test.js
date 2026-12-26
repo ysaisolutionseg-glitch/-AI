@@ -6,7 +6,8 @@
 //      generateReplyWithProviders (system prompt travels SEPARATELY — a system
 //      message inside args.messages would be demoted to a user turn).
 //   2. empty chain / null result → legacy env path (maxTokens 500, usage
-//      recorded via recordLLMUsage when total_tokens > 0).
+//      recorded via recordLLMUsage when totalTokens/total_tokens > 0 — the
+//      read is lenient, both field shapes record).
 //   3. neither available → throw → the caller falls back to the rule result.
 // Plus the channel failover pin (Review Focus #2): with provider 1 forced to
 // fail, the turn still completes via provider 2 and the failure is recorded.
@@ -213,9 +214,9 @@ describe("channel path on the shared provider pool", () => {
     expect(mockGetSharedProviderRegistry).not.toHaveBeenCalled();
   });
 
-  it("records the env bootstrap usage once when the response carries total_tokens", async () => {
+  it("records the env bootstrap usage once when the response carries camelCase totalTokens (the shape real providers emit)", async () => {
     mockGetSharedProviderRegistry.mockReturnValue(sharedRegistryStub({ chain: [], reply: null }));
-    const envProvider = new EnvMockProvider({ total_tokens: 123 });
+    const envProvider = new EnvMockProvider({ totalTokens: 123 });
     registerProvider("envmock", envProvider);
 
     const result = await getLLMResponse({
@@ -237,6 +238,28 @@ describe("channel path on the shared provider pool", () => {
     expect(envProvider.lastChatArgs.maxTokens).toBe(500);
     expect(envProvider.lastChatArgs.temperature).toBe(0.4);
     expect(envProvider.lastChatArgs.messages[0].role).toBe("system");
+    expect(result.reply).toBe("رد من مزود البيئة");
+  });
+
+  it("records the env bootstrap usage from the snake_case total_tokens shape too", async () => {
+    // Lenient-read pin: the bootstrap path accepts both usage field shapes.
+    mockGetSharedProviderRegistry.mockReturnValue(sharedRegistryStub({ chain: [], reply: null }));
+    registerProvider("envmock", new EnvMockProvider({ total_tokens: 123 }));
+
+    const result = await getLLMResponse({
+      message: TRIGGER_MESSAGE,
+      state: { step: "location" },
+      template,
+      history: [],
+      tenantId: "tenant-7",
+    });
+
+    expect(recordLLMUsage).toHaveBeenCalledTimes(1);
+    expect(recordLLMUsage).toHaveBeenCalledWith({
+      tenantId: "tenant-7",
+      tokens: 123,
+      provider: "envmock",
+    });
     expect(result.reply).toBe("رد من مزود البيئة");
   });
 
