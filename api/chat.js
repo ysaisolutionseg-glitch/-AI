@@ -1,6 +1,7 @@
 // Phase 2 real AI chat endpoint handler.
 
 import { createAiAdapter } from "../lib/ai/index.js";
+import { checkProviderRateLimit, getProviderRateLimitStore } from "../lib/ai/provider-rate-limit.js";
 import { getSharedProviderRegistry } from "../lib/ai/shared-registry.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
@@ -20,7 +21,6 @@ import {
 import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
-import { createProviderRateLimitStore } from "../lib/rate-limit-store.js";
 import {
   createNotification,
   getChannelSession,
@@ -46,30 +46,11 @@ const WEB_CHANNEL = "web";
 // When the database wiring fails the accessor returns a mock registry that
 // yields no providers, and the chat falls back to the default adapter.
 
-// Shared provider rate limit store (uses Redis in production, memory in dev/test)
-let providerRateLimitStore = null;
-
-export function getProviderRateLimitStore() {
-  if (!providerRateLimitStore) {
-    providerRateLimitStore = createProviderRateLimitStore();
-  }
-  return providerRateLimitStore;
-}
-
-/**
- * Checks if a provider is rate limited based on its RPM limit.
- * Uses shared atomic store (Redis in production, memory in dev/test).
- * Key format: `provider:<tenantId>:<providerId>` - ensures tenant/provider isolation.
- * 
- * @param {Object} provider - Provider with id and rateLimitRpm
- * @param {string} tenantId - Tenant ID for isolation
- * @returns {Promise<{allowed: boolean, totalHits: number, resetTime: number, reason?: string}>}
- */
-export async function checkProviderRateLimit(provider, tenantId) {
-  const store = getProviderRateLimitStore();
-  const limit = provider.rateLimitRpm || 60;
-  return store.checkLimit(tenantId, provider.id, limit);
-}
+// Provider rate-limit helpers live in lib/ai/provider-rate-limit.js (shared
+// with the channel path, which must not import from api/); re-exported here
+// for backward compatibility with existing consumers (src/server.js and the
+// rate-limit isolation tests import them from this module).
+export { checkProviderRateLimit, getProviderRateLimitStore };
 
 /**
  * Resolve a tenant identifier (ID or slug) to its canonical tenant ID.
