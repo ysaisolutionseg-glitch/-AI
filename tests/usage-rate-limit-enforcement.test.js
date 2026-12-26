@@ -337,8 +337,12 @@ describe("web path gate — api/chat.js (Review Focus #4)", () => {
 
   it("still calls the registry when the tenant is under the caps", async () => {
     h.mockCheckRateLimit.mockResolvedValue({ limited: false });
+    // The reply must be guardrail-compliant (Arabic, no ungrounded tokens):
+    // since Task 9 the guardrail layer gates the LLM branch on this path, so
+    // an English-only or invented-number reply would be discarded for the
+    // deterministic adapter instead of served.
     h.mockGenerateReplyWithProviders.mockResolvedValue({
-      reply: "provider reply",
+      reply: "الرد من المزود المشترك",
       quickReplies: null,
       state: { step: "name" },
       extracted: {},
@@ -350,7 +354,9 @@ describe("web path gate — api/chat.js (Review Focus #4)", () => {
     expect(h.mockCheckRateLimit).toHaveBeenCalledWith("test-client");
     expect(h.mockGenerateReplyWithProviders).toHaveBeenCalled();
     expect(insertLLMEvent).not.toHaveBeenCalled();
-    expect(mockJson).toHaveBeenCalledWith(expect.objectContaining({ reply: "provider reply" }));
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({ reply: "الرد من المزود المشترك" }),
+    );
   });
 });
 

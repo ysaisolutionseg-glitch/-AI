@@ -72,6 +72,10 @@ vi.mock("../lib/knowledge/answer.js", () => ({
 
 vi.mock("../lib/knowledge/service.js", () => ({
   countKnowledgeFilesForTenant: vi.fn().mockResolvedValue(0),
+  // The guardrail context injection (Task 9) searches the tenant's knowledge
+  // before the provider call; these fixtures have no files, so the block is
+  // empty and the prompt carries its "no context" marker.
+  searchKnowledge: vi.fn().mockResolvedValue({ results: [], files: [], matched: false }),
 }));
 
 vi.mock("../lib/monitoring.js", () => ({
@@ -341,7 +345,9 @@ describe("chatHandler provider failover through the shared registry (Review Focu
       },
     ];
     const recordEvent = vi.fn().mockResolvedValue(null);
-    const fetchImpl = vi.fn(async (url) => {
+    const requestBodies = [];
+    const fetchImpl = vi.fn(async (url, init) => {
+      requestBodies.push(JSON.parse(init.body));
       if (url.includes("api.provider-a.com")) return { ok: false, status: 500 };
       return {
         ok: true,
@@ -376,5 +382,15 @@ describe("chatHandler provider failover through the shared registry (Review Focu
     expect(recordEvent).toHaveBeenCalledWith(
       expect.objectContaining({ eventType: "provider_failure", providerId: "prov-a", tenantId: "test-client", detail: "HTTP 500" }),
     );
+
+    // Task 9 prompt swap: the provider path runs the guardrail prompt — the
+    // company identity + strict rules + the injected tenant context (empty
+    // here: the test tenant has no knowledge files, so the prompt says so) —
+    // never the old buildSystemPrompt output.
+    const systemMessage = requestBodies[1].messages[0];
+    expect(systemMessage.role).toBe("system");
+    expect(systemMessage.content).toContain("المساعد الرسمي لشركة");
+    expect(systemMessage.content).toContain("Test Client");
+    expect(systemMessage.content).toContain("مفيش أي سياق متاح");
   });
 });

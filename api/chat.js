@@ -19,6 +19,14 @@ import {
   maybeAnswerKnowledge,
 } from "../lib/knowledge/answer.js";
 import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
+import { recordKnowledgeGap } from "../lib/knowledge/gaps.js";
+import {
+  ASK_AND_LEARN_REPLY,
+  buildGuardrailSystemPrompt,
+  evaluateGuardrails,
+  injectTenantContext,
+  recordGuardrailViolation,
+} from "../lib/llm/guardrails.js";
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
 import {
@@ -551,13 +559,31 @@ export async function chatHandler(req, res) {
   }
 
   if (!usageLimited) {
-    // Try configured providers first (purpose-matched, health-filtered chain)
+    // Guardrail context for the provider path: the tenant's knowledge for
+    // this turn, injected into the strict system prompt. Best-effort — a
+    // failing search degrades to an empty context block (the prompt then says
+    // no context is available this turn), never breaks the chat.
+    let context = { block: "", matched: false, results: [] };
+    try {
+      context = await injectTenantContext({ tenantId: canonicalTenantId, query: promptText });
+    } catch (error) {
+      logError(error);
+    }
+
+    // Try configured providers first (purpose-matched, health-filtered chain).
+    // The provider path runs the guardrail prompt contract (company identity +
+    // strict rules + the injected context); the deterministic adapter below
+    // keeps its own buildSystemPrompt behaviour.
     const registry = getSharedProviderRegistry();
     const aiArgs = {
       message,
       quickReply,
       state: engineState,
-      systemPrompt: buildSystemPrompt(template),
+      systemPrompt: buildGuardrailSystemPrompt({
+        companyName: config.companyName || config.name,
+        industry: config.industry || template.industry,
+        contextBlock: context.block,
+      }),
       tools,
       executeTool,
     };
@@ -567,6 +593,49 @@ export async function chatHandler(req, res) {
       args: aiArgs,
       checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
     });
+
+    // Post-checks on the registry (LLM) result only — the deterministic
+    // adapter path below is never gated.
+    if (aiResult) {
+      if (aiResult.cannotAnswer === true) {
+        // The model could not answer from the tenant's context: the customer
+        // gets the ask-and-learn reply and the question is recorded as a
+        // knowledge gap for the team (best-effort — a failing write never
+        // breaks the turn).
+        aiResult.reply = ASK_AND_LEARN_REPLY;
+        await recordKnowledgeGap({
+          tenantId: canonicalTenantId,
+          question: promptText,
+          channel: WEB_CHANNEL,
+          leadId: session?.leadId || null,
+        });
+      } else {
+        const verdict = evaluateGuardrails({ reply: aiResult.reply, contextText: context.block });
+        if (!verdict.ok) {
+          // Ungrounded / off-topic / non-Arabic output never reaches the
+          // customer: the deterministic adapter answers instead (same args as
+          // the no-provider fallback) and the violation is recorded
+          // best-effort.
+          const adapter = createAiAdapter();
+          aiResult = await adapter.generateReply({
+            message,
+            quickReply,
+            state: engineState,
+            systemPrompt: buildSystemPrompt(template),
+            tenantConfig: config,
+            template,
+            tools,
+            executeTool,
+          });
+          await recordGuardrailViolation({
+            tenantId: canonicalTenantId,
+            providerName: null,
+            model: null,
+            violations: verdict.violations,
+          });
+        }
+      }
+    }
   }
 
   // Fall back to default adapter if no configured providers, all failed, or
