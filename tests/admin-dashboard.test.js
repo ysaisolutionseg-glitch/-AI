@@ -438,6 +438,11 @@ function createAccountsHarness(fetchImplementation) {
       loadOverview: typeof loadOverview === "function" ? loadOverview : undefined,
       renderOverview: typeof renderOverview === "function" ? renderOverview : undefined,
       showAdminSection: typeof showAdminSection === "function" ? showAdminSection : undefined,
+      loadTenantGaps: typeof loadTenantGaps === "function" ? loadTenantGaps : undefined,
+      renderTenantGaps: typeof renderTenantGaps === "function" ? renderTenantGaps : undefined,
+      startGapClose: typeof startGapClose === "function" ? startGapClose : undefined,
+      closeKnowledgeGapAnswer:
+        typeof closeKnowledgeGapAnswer === "function" ? closeKnowledgeGapAnswer : undefined,
     };`,
   );
   const elements = new Map();
@@ -665,5 +670,238 @@ describe("Task 8 accounts panel behavior", () => {
     expect(api.el.ovHotToday.textContent).toBe("3");
     expect(api.el.ovProviders.textContent).toBe("2 / 3");
     expect(api.el.ovSchema.textContent).toBe("7");
+  });
+});
+
+// ---- Task 11: knowledge gaps panel + rate-limited events column --------------
+
+describe("Task 11 admin gaps panel behavior", () => {
+  const gapsFixture = {
+    gaps: [
+      {
+        id: "gap-1",
+        tenantId: "tenant-x",
+        question: "بتقبلو تقسيط؟",
+        answer: null,
+        status: "open",
+        channel: "web",
+        leadId: null,
+        conversationId: null,
+        answeredBy: null,
+        closedAt: null,
+        createdAt: "2026-12-20T10:00:00.000Z",
+      },
+      {
+        id: "gap-2",
+        tenantId: "tenant-x",
+        question: "إيه مواعيد العمل؟",
+        answer: "من 9 لـ 5",
+        status: "closed",
+        channel: "web",
+        leadId: null,
+        conversationId: null,
+        answeredBy: "admin",
+        closedAt: "2026-12-21T10:00:00.000Z",
+        createdAt: "2026-12-19T10:00:00.000Z",
+      },
+    ],
+    // opened 2 / closed 1 / open 1, avg 24h over the closed one.
+    summary: { opened: 2, closed: 1, open: 1, avgTimeToAnswerMs: 86400000 },
+  };
+
+  function gapsFetch(overrides = {}) {
+    return async (url, options = {}) => {
+      if (overrides[url]) return overrides[url];
+      if (url === "/api/admin/knowledge-gaps?tenantId=tenant-x" && !options.method) {
+        return accountsJsonResponse(gapsFixture);
+      }
+      if (url === "/api/admin/knowledge-gaps/gap-1/close" && options.method === "POST") {
+        return accountsJsonResponse({
+          gap: { ...gapsFixture.gaps[0], status: "closed", answer: JSON.parse(options.body).answer },
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    };
+  }
+
+  it("renders open/closed counts, average time-to-answer and the gap list", async () => {
+    const { api, fetchMock } = createAccountsHarness(gapsFetch());
+    expect(api.loadTenantGaps).toBeTypeOf("function");
+    await api.loadTenantGaps("tenant-x");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/knowledge-gaps?tenantId=tenant-x",
+      expect.objectContaining({ credentials: "include" }),
+    );
+    expect(api.el.gapsOpen.textContent).toBe("1");
+    expect(api.el.gapsClosed.textContent).toBe("1");
+    // avgTimeToAnswerMs 86400000 renders as 24 hours, never a raw millisecond
+    // dump and never a fabricated number.
+    expect(api.el.gapsAvg.textContent).toContain("24");
+    const listHtml = api.el.gapsList.innerHTML;
+    expect(listHtml).toContain("بتقبلو تقسيط؟");
+    expect(listHtml).toContain("من 9 لـ 5");
+    // Only the open gap offers the inline answer action.
+    expect(listHtml).toContain('data-gap-answer="gap-1"');
+    expect(listHtml).not.toContain('data-gap-answer="gap-2"');
+  });
+
+  it("closes a gap through the admin close API and reloads the list", async () => {
+    const { api, fetchMock } = createAccountsHarness(gapsFetch());
+    await api.loadTenantGaps("tenant-x");
+    expect(api.startGapClose).toBeTypeOf("function");
+    api.startGapClose("gap-1");
+    api.el.gapsAnswer.value = "أيوه، لـ 10 سنين";
+    expect(api.closeKnowledgeGapAnswer).toBeTypeOf("function");
+    const ok = await api.closeKnowledgeGapAnswer();
+    expect(ok).toBe(true);
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, options]) => url === "/api/admin/knowledge-gaps/gap-1/close" && options?.method === "POST",
+    );
+    expect(postCall).toBeTruthy();
+    expect(JSON.parse(postCall[1].body)).toEqual({ answer: "أيوه، لـ 10 سنين" });
+    // The tenant's gaps were re-fetched after the close.
+    const getCalls = fetchMock.mock.calls.filter(
+      ([url, options]) => url === "/api/admin/knowledge-gaps?tenantId=tenant-x" && !options?.method,
+    );
+    expect(getCalls.length).toBeGreaterThanOrEqual(2);
+    // The answer form was cleared after success.
+    expect(api.el.gapsAnswer.value).toBe("");
+  });
+
+  it("refuses to close without a selected gap or with an empty answer", async () => {
+    const { api, fetchMock } = createAccountsHarness(gapsFetch());
+    await api.loadTenantGaps("tenant-x");
+
+    api.state.gapsAnswerGapId = "";
+    expect(await api.closeKnowledgeGapAnswer()).toBe(false);
+    api.startGapClose("gap-1");
+    api.el.gapsAnswer.value = "   ";
+    expect(await api.closeKnowledgeGapAnswer()).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(([, options]) => options?.method === "POST"),
+    ).toBe(false);
+  });
+
+  it("renders the rate-limited events column from the monthly usage payload", async () => {
+    const { api } = createAccountsHarness(async (url) => {
+      if (url.startsWith("/api/admin/usage/monthly")) {
+        return accountsJsonResponse({
+          month: "2026-12",
+          tenants: [
+            {
+              tenantId: "tenant-a",
+              tenantName: "Tenant A",
+              tokens: 165,
+              messages: 4,
+              cost: 0.85,
+              byProvider: { openai: 130 },
+              rateLimitedEvents: 12,
+              dailyCap: { tokensLimit: 100000, messagesLimit: 500 },
+            },
+            {
+              tenantId: "tenant-b",
+              tenantName: "Tenant B",
+              tokens: 25,
+              messages: 1,
+              cost: 0.125,
+              byProvider: {},
+              // No rateLimitedEvents key at all — renders as 0 honestly.
+              dailyCap: { tokensLimit: 100000, messagesLimit: 500 },
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    api.state.usageMonthly = null;
+    await api.loadUsageMonthly();
+    const body = api.el.usageBody.innerHTML;
+    const rows = body.split("<tr>").slice(1);
+    expect(rows).toHaveLength(2);
+    const lastCellOf = (rowHtml) => {
+      const cells = [...rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) => match[1]);
+      return cells[cells.length - 1];
+    };
+    expect(lastCellOf(rows[0])).toBe("12");
+    expect(lastCellOf(rows[1])).toBe("0");
+  });
+});
+
+describe("Task 11 admin markup and i18n contract", () => {
+  const adminHtml = readFileSync(new URL("../public/admin.html", import.meta.url), "utf8");
+  const adminJs = readFileSync(new URL("../public/admin.js", import.meta.url), "utf8");
+
+  it("ships the gaps panel markup and the rate-limited events column header", () => {
+    const ids = [
+      "ysa-gaps-section",
+      "ysa-gaps-status",
+      "ysa-gaps-tenant",
+      "ysa-gaps-open",
+      "ysa-gaps-closed",
+      "ysa-gaps-avg",
+      "ysa-gaps-list",
+      "ysa-gaps-close-form",
+      "ysa-gaps-close-target",
+      "ysa-gaps-answer",
+      "ysa-gaps-close-submit",
+    ];
+    for (const id of ids) expect(adminHtml, `missing id ${id}`).toContain(`id="${id}"`);
+    expect(adminHtml).toContain('data-i18n="admin.gaps.title"');
+    expect(adminHtml).toContain('data-i18n="admin.usage.rateLimited"');
+    // The gaps panel lives in the Clients panel between knowledge and support
+    // mode, keeping the section order contract intact.
+    expect(adminHtml.indexOf('id="ysa-knowledge-section"')).toBeLessThan(
+      adminHtml.indexOf('id="ysa-gaps-section"'),
+    );
+    expect(adminHtml.indexOf('id="ysa-gaps-section"')).toBeLessThan(
+      adminHtml.indexOf('id="ysa-support-toggle"'),
+    );
+  });
+
+  it("wires the gaps panel to the admin knowledge-gap endpoints", () => {
+    expect(adminJs).toContain("/api/admin/knowledge-gaps?tenantId=");
+    expect(adminJs).toMatch(/\/api\/admin\/knowledge-gaps\/\$\{encodeURIComponent\([^)]+\)\}\/close/);
+  });
+
+  it("covers every new admin.* key in both languages", () => {
+    const translations = loadAdminDictionary();
+    const requiredKeys = [
+      "admin.gaps.title",
+      "admin.gaps.tenant",
+      "admin.gaps.open",
+      "admin.gaps.closed",
+      "admin.gaps.avgTime",
+      "admin.gaps.question",
+      "admin.gaps.answer",
+      "admin.gaps.status",
+      "admin.gaps.actions",
+      "admin.gaps.statusOpen",
+      "admin.gaps.statusClosed",
+      "admin.gaps.answerAction",
+      "admin.gaps.empty",
+      "admin.gaps.loading",
+      "admin.gaps.error",
+      "admin.gaps.closeTitle",
+      "admin.gaps.answerLabel",
+      "admin.gaps.closeSubmit",
+      "admin.gaps.closeDone",
+      "admin.gaps.closeError",
+      "admin.gaps.needGap",
+      "admin.gaps.answerRequired",
+      "admin.gaps.notFound",
+      "admin.gaps.avgHours",
+      "admin.gaps.avgMinutes",
+      "admin.gaps.avgSeconds",
+      "admin.usage.rateLimited",
+    ];
+    for (const key of requiredKeys) {
+      for (const language of ["ar", "en"]) {
+        const value = translations[language][key];
+        expect(typeof value, `${language}:${key}`).toBe("string");
+        expect(value.trim().length, `${language}:${key}`).toBeGreaterThan(0);
+      }
+    }
   });
 });

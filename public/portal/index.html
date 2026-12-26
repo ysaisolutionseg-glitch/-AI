@@ -59,6 +59,11 @@
             <h2 id="portal-section-overview-title" class="portal-section-title"></h2>
             <div id="portal-overview-strip" class="portal-stat-strip"></div>
             <p id="portal-overview-note" class="portal-note"></p>
+            <!-- Learning-loop value snapshot (Task 11): four cards from
+                 /api/portal/value-snapshot + the honest note that names what
+                 the percentage is measured against. -->
+            <div id="portal-value-strip" class="portal-stat-strip"></div>
+            <p id="portal-value-note" class="portal-note"></p>
           </section>
 
           <section id="portal-section-leads" class="portal-section" hidden>
@@ -122,6 +127,24 @@
             <div class="portal-panel">
               <h3 id="portal-knowledge-files-title" class="portal-panel-title"></h3>
               <div id="portal-knowledge-files" class="portal-list"></div>
+            </div>
+            <!-- Ask-and-learn gaps (Task 11): questions the bot could not
+                 answer, listed from /api/portal/knowledge/gaps with an inline
+                 close form. Rendered by portal.js with textContent only. -->
+            <div class="portal-panel">
+              <h3 id="portal-knowledge-gaps-title" class="portal-panel-title"></h3>
+              <div id="portal-knowledge-gaps" class="portal-list"></div>
+              <form id="portal-knowledge-gap-form" class="portal-qa-form">
+                <p id="portal-knowledge-gap-target" class="portal-note"></p>
+                <label class="portal-field" for="portal-knowledge-gap-answer">
+                  <span class="portal-field-label" data-i18n="portal.knowledge.gapAnswerLabel">إجابتك</span>
+                  <textarea id="portal-knowledge-gap-answer" rows="3" maxlength="2000"></textarea>
+                </label>
+                <div class="portal-upload-actions">
+                  <button id="portal-knowledge-gap-submit" type="submit" class="portal-btn portal-btn-primary" data-i18n="portal.knowledge.gapSubmit">سجل الإجابة</button>
+                </div>
+                <p id="portal-knowledge-gap-status" class="portal-form-status" role="status" aria-live="polite"></p>
+              </form>
             </div>
             <div class="portal-panel">
               <h3 id="portal-knowledge-qa-title" class="portal-panel-title"></h3>

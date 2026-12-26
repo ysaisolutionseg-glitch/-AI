@@ -42,6 +42,7 @@
     branding: null,
     pollTimer: null,
     editingRowId: null,
+    gapAnswerId: null,
   };
 
   // ---- i18n ------------------------------------------------------------------
@@ -235,6 +236,7 @@
       setText("portal-section-" + name + "-title", SECTION_TITLE_KEYS[name]);
     }
     setText("portal-overview-note", "portal.overview.note");
+    setText("portal-value-note", "portal.overview.valueNote");
     setText("portal-lead-detail-title", "portal.leads.details");
     setText("portal-lead-detail-attributes-title", "portal.leads.attributes");
     setText("portal-lead-detail-transcript-title", "portal.leads.transcript");
@@ -244,6 +246,7 @@
     setText("portal-analytics-locations-title", "portal.analytics.locations");
     setText("portal-knowledge-upload-title", "portal.knowledge.upload");
     setText("portal-knowledge-files-title", "portal.knowledge.files");
+    setText("portal-knowledge-gaps-title", "portal.knowledge.gapsTitle");
     setText("portal-knowledge-qa-title", "portal.knowledge.addQa");
     setText("portal-knowledge-rows-title", "portal.knowledge.rows");
     setText("portal-widget-snippet-title", "portal.widget.snippet");
@@ -263,16 +266,23 @@
 
   async function renderOverview() {
     var strip = byId("portal-overview-strip");
+    var valueStrip = byId("portal-value-strip");
     clearNode(strip);
+    clearNode(valueStrip);
     strip.textContent = t("portal.loading");
     try {
-      // Only real, measurable metrics: the schema has no persisted
-      // "instant answer" or "average response time" data, and the portal
-      // never fabricates them.
+      // Only real, measurable metrics: the leads stats come from the
+      // tenant's own analytics, the value-snapshot cards (instantly-answered
+      // share, gaps opened/closed, hot leads) from /api/portal/value-snapshot
+      // — every number is persisted data, and the portal never fabricates
+      // them. The honest note under the strip names what the percentage is
+      // measured against.
       var analyticsResponse = await apiFetch("/api/portal/analytics");
       var analytics = (await readJson(analyticsResponse)) || {};
       var knowledgeResponse = await apiFetch("/api/portal/knowledge");
       var knowledge = (await readJson(knowledgeResponse)) || {};
+      var snapshotResponse = await apiFetch("/api/portal/value-snapshot");
+      var snapshot = (await readJson(snapshotResponse)) || {};
 
       clearNode(strip);
       var todayKey = new Date().toISOString().slice(0, 10);
@@ -308,9 +318,25 @@
         (Number(totals.conversionRate) || 0) + "%",
       );
       addStat(strip, "portal.overview.hotRate", "hot-rate", (Number(totals.hotRate) || 0) + "%");
+
+      // Learning-loop value snapshot strip (Task 11): four cards from the
+      // value-snapshot endpoint. Missing/failed values render as 0, never as
+      // an invented number.
+      clearNode(valueStrip);
+      addStat(
+        valueStrip,
+        "portal.overview.answeredInstantly",
+        "answered-instantly",
+        (Number(snapshot.answeredInstantlyPct) || 0) + "%",
+      );
+      addStat(valueStrip, "portal.overview.gapsOpened", "gaps-opened", Number(snapshot.gapsOpened) || 0);
+      addStat(valueStrip, "portal.overview.gapsClosed", "gaps-closed", Number(snapshot.gapsClosed) || 0);
+      addStat(valueStrip, "portal.overview.hotLeads", "hot-leads", Number(snapshot.hotLeads) || 0);
     } catch (error) {
       clearNode(strip);
       strip.textContent = t("portal.error.network");
+      clearNode(valueStrip);
+      valueStrip.textContent = t("portal.error.network");
     }
   }
 
@@ -559,13 +585,18 @@
   async function renderKnowledge() {
     var filesList = byId("portal-knowledge-files");
     var rowsList = byId("portal-knowledge-rows");
+    var gapsList = byId("portal-knowledge-gaps");
     clearNode(filesList);
     clearNode(rowsList);
+    clearNode(gapsList);
     try {
       var response = await apiFetch("/api/portal/knowledge");
+      var gapsResponse = await apiFetch("/api/portal/knowledge/gaps");
       var body = (await readJson(response)) || {};
+      var gapsBody = (await readJson(gapsResponse)) || {};
       var files = Array.isArray(body.files) ? body.files : [];
       var rows = Array.isArray(body.rows) ? body.rows : [];
+      var gaps = Array.isArray(gapsBody.gaps) ? gapsBody.gaps : [];
 
       var manualFileId = "";
       for (const file of files) {
@@ -581,9 +612,86 @@
       for (const row of rows) {
         rowsList.appendChild(knowledgeRowItem(row, manualFileId));
       }
+
+      // Ask-and-learn gaps (Task 11): "أسئلة محتاج إجابتك" — the tenant's own
+      // unanswered questions with an inline close form.
+      if (gaps.length === 0) {
+        gapsList.appendChild(el("p", "portal-note", t("portal.knowledge.gapsEmpty")));
+      }
+      for (const gap of gaps) {
+        gapsList.appendChild(knowledgeGapItem(gap));
+      }
     } catch (error) {
       clearNode(filesList);
       filesList.textContent = t("portal.error.network");
+      clearNode(gapsList);
+      gapsList.textContent = t("portal.error.network");
+    }
+  }
+
+  function knowledgeGapItem(gap) {
+    var item = el("div", "portal-gap-item");
+    item.setAttribute("data-gap-id", String(gap.id || ""));
+    item.appendChild(el("div", "portal-gap-question", String(gap.question || "")));
+    if (String(gap.status || "") !== "open") {
+      // Answered gaps show the recorded answer — every value via textContent.
+      item.appendChild(el("div", "portal-gap-answer", String(gap.answer || "")));
+      item.appendChild(el("span", "portal-gap-status", t("portal.knowledge.gapAnswered")));
+      return item;
+    }
+    var answerBtn = el("button", "portal-gap-answer-btn", t("portal.knowledge.answerGap"));
+    answerBtn.type = "button";
+    answerBtn.setAttribute("data-gap-id", String(gap.id || ""));
+    answerBtn.addEventListener("click", function () {
+      startGapAnswer(String(gap.id || ""), String(gap.question || ""));
+    });
+    item.appendChild(answerBtn);
+    return item;
+  }
+
+  function startGapAnswer(gapId, question) {
+    state.gapAnswerId = gapId;
+    byId("portal-knowledge-gap-target").textContent = question;
+    var answerInput = byId("portal-knowledge-gap-answer");
+    if (answerInput && typeof answerInput.focus === "function") answerInput.focus();
+  }
+
+  async function onGapAnswerSubmit(event) {
+    if (event && typeof event.preventDefault === "function") event.preventDefault();
+    var status = byId("portal-knowledge-gap-status");
+    var answerInput = byId("portal-knowledge-gap-answer");
+    var answer = String(answerInput.value || "").trim();
+    status.textContent = "";
+    if (!state.gapAnswerId) {
+      status.textContent = t("portal.knowledge.gapSelect");
+      return;
+    }
+    if (!answer) {
+      status.textContent = t("portal.knowledge.gapRequired");
+      return;
+    }
+    try {
+      var response = await apiFetch(
+        "/api/portal/knowledge/gaps/" + encodeURIComponent(state.gapAnswerId) + "/close",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answer: answer }),
+        },
+      );
+      var body = await readJson(response);
+      if (!response.ok) {
+        status.textContent = apiErrorMessage(body, "portal.knowledge.gapError");
+        return;
+      }
+      answerInput.value = "";
+      state.gapAnswerId = null;
+      byId("portal-knowledge-gap-target").textContent = "";
+      status.textContent = t("portal.knowledge.gapSaved");
+      // The gap moved to answered — always re-fetch the lists.
+      await renderKnowledge();
+    } catch (error) {
+      status.textContent = t("portal.knowledge.gapError");
     }
   }
 
@@ -1041,6 +1149,7 @@
 
   function clearSectionData() {
     clearNode(byId("portal-overview-strip"));
+    clearNode(byId("portal-value-strip"));
     clearNode(byId("portal-leads-thead"));
     clearNode(byId("portal-leads-tbody"));
     byId("portal-lead-detail").hidden = true;
@@ -1050,6 +1159,7 @@
     clearNode(byId("portal-analytics-locations"));
     clearNode(byId("portal-knowledge-files"));
     clearNode(byId("portal-knowledge-rows"));
+    clearNode(byId("portal-knowledge-gaps"));
     clearNode(byId("portal-knowledge-preview"));
     clearNode(byId("portal-notifications-list"));
     byId("portal-widget-snippet").textContent = "";
@@ -1057,6 +1167,9 @@
     clearNode(byId("portal-settings-company"));
     byId("portal-knowledge-question").value = "";
     byId("portal-knowledge-answer").value = "";
+    byId("portal-knowledge-gap-answer").value = "";
+    byId("portal-knowledge-gap-target").textContent = "";
+    state.gapAnswerId = null;
     byId("portal-settings-current").value = "";
     byId("portal-settings-new").value = "";
   }
@@ -1114,6 +1227,7 @@
       byId("portal-lead-detail").hidden = true;
     });
     byId("portal-knowledge-qa-form").addEventListener("submit", onKnowledgeQaSubmit);
+    byId("portal-knowledge-gap-form").addEventListener("submit", onGapAnswerSubmit);
     byId("portal-knowledge-dryrun").addEventListener("click", function () {
       runKnowledgeUpload(true);
     });

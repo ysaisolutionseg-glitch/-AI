@@ -1045,11 +1045,17 @@ describe("portal.js — DOM behaviour", () => {
     const form = dom.document.getElementById("portal-settings-password-form");
     expect(form._listeners.submit).toBeTruthy();
     form._listeners.submit[0]({ preventDefault() {} });
-    await flush();
+    // The real change-password route runs two scrypt operations (verify the
+    // current password + hash the new one — ~150ms idle, several times that
+    // under full-suite worker load), so a fixed flush races the response.
+    // Poll the status node until the flow settles instead; the assertion
+    // below is unchanged and still fails when the flow never settles.
+    const passwordStatus = dom.document.getElementById("portal-settings-password-status");
+    for (let attempt = 0; attempt < 100 && !passwordStatus.textContent; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
 
-    expect(dom.document.getElementById("portal-settings-password-status").textContent).toContain(
-      "اتغيرت كلمة المرور",
-    );
+    expect(passwordStatus.textContent).toContain("اتغيرت كلمة المرور");
   });
 
   it("re-renders dynamic labels when the language changes", async () => {
@@ -1070,6 +1076,176 @@ describe("portal.js — DOM behaviour", () => {
     expect(dom.window.ysSiteTranslations.ar).toBeTruthy();
     expect(collectText(nav)).toContain("Overview");
     expect(collectText(nav)).not.toContain("نظرة عامة");
+  });
+});
+
+// ---- Task 11: value snapshot strip + knowledge gaps panel ---------------------
+
+describe("portal.js — value snapshot strip and knowledge gaps (Task 11)", () => {
+  const VALUE_SNAPSHOT = {
+    month: "2026-12",
+    answeredInstantlyPct: 86,
+    gapsOpened: 3,
+    gapsClosed: 1,
+    hotLeads: 2,
+  };
+
+  const GAPS_BODY = {
+    gaps: [
+      {
+        id: "gap-open",
+        tenantId: DOM_TENANT,
+        question: "بتقبلو تقسيط كام سنة؟",
+        answer: null,
+        status: "open",
+        channel: "web",
+        leadId: null,
+        conversationId: null,
+        answeredBy: null,
+        closedAt: null,
+        createdAt: "2026-12-20T10:00:00.000Z",
+      },
+      {
+        id: "gap-closed",
+        tenantId: DOM_TENANT,
+        question: "إيه مواعيد العمل؟",
+        answer: "من 9 لـ 5",
+        status: "closed",
+        channel: "web",
+        leadId: null,
+        conversationId: null,
+        answeredBy: "dom@co.com",
+        closedAt: "2026-12-21T10:00:00.000Z",
+        createdAt: "2026-12-19T10:00:00.000Z",
+      },
+    ],
+    summary: { opened: 2, closed: 1, open: 1, avgTimeToAnswerMs: 86400000 },
+  };
+
+  // A stub fetch that answers every endpoint the boot + overview + knowledge
+  // flows touch, recording each call for the assertions below.
+  function task11FetchImpl(calls) {
+    return async (url, options = {}) => {
+      calls.push({ url, options });
+      if (url === "/api/portal/branding") {
+        return jsonResponse(200, {
+          companyName: DOM_TENANT_NAME,
+          logo: null,
+          primaryColor: "#AABBCC",
+          accentColor: "#123456",
+        });
+      }
+      if (url === "/api/portal/analytics") {
+        return jsonResponse(200, {
+          totals: { leads: 2, hot: 1, warm: 0, cold: 1, conversionRate: 50, hotRate: 50 },
+          byDay: [],
+          byClassification: { Hot: 1, Cold: 1 },
+          bySource: {},
+          funnel: [],
+          topLocations: [],
+        });
+      }
+      if (url === "/api/portal/knowledge") {
+        return jsonResponse(200, { files: [], rows: [] });
+      }
+      if (url === "/api/portal/value-snapshot") {
+        return jsonResponse(200, VALUE_SNAPSHOT);
+      }
+      if (url === "/api/portal/knowledge/gaps" && !options.method) {
+        return jsonResponse(200, GAPS_BODY);
+      }
+      if (url === "/api/portal/knowledge/gaps/gap-open/close" && options.method === "POST") {
+        return jsonResponse(200, {
+          gap: { ...GAPS_BODY.gaps[0], status: "closed", answer: JSON.parse(options.body).answer },
+        });
+      }
+      if (url === "/api/portal/notifications/unread-count") {
+        return jsonResponse(200, { count: 0 });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    };
+  }
+
+  it("renders the four value-snapshot cards and the honest note from the new endpoint", async () => {
+    const calls = [];
+    const dom = loadPortal({ fetchImpl: task11FetchImpl(calls) });
+    await dom.portal.boot;
+
+    // The overview fetches the value snapshot alongside analytics + knowledge.
+    expect(calls.some((call) => call.url === "/api/portal/value-snapshot")).toBe(true);
+
+    expect(statValue(dom, "answered-instantly").textContent).toBe("86%");
+    expect(statValue(dom, "gaps-opened").textContent).toBe("3");
+    expect(statValue(dom, "gaps-closed").textContent).toBe("1");
+    expect(statValue(dom, "hot-leads").textContent).toBe("2");
+
+    // The honest note explains what the percentage is measured against —
+    // verbatim, via textContent, never through a markup sink.
+    const note = dom.document.getElementById("portal-value-note");
+    expect(note.textContent).toBe("نسبة الإجابات الفورية من رسائل الذكاء الاصطناعي");
+    expect(note.innerHTML).toBe("");
+    expect(note.children).toHaveLength(0);
+  });
+
+  it("renders gaps as textContent only and closes one through the portal close API", async () => {
+    const calls = [];
+    const dom = loadPortal({ fetchImpl: task11FetchImpl(calls) });
+    await dom.portal.boot;
+    await dom.portal.showSection("knowledge");
+
+    const gapsList = dom.document.getElementById("portal-knowledge-gaps");
+    const items = gapsList.children.filter((child) => child.classList.contains("portal-gap-item"));
+    expect(items).toHaveLength(2);
+    expect(collectText(gapsList)).toContain("بتقبلو تقسيط كام سنة؟");
+    expect(collectText(gapsList)).toContain("من 9 لـ 5");
+    // No markup sink was used anywhere in the list.
+    expect(gapsList.innerHTML).toBe("");
+
+    // The open gap's answer button selects it for the close form.
+    const openItem = items.find((item) => item.getAttribute("data-gap-id") === "gap-open");
+    expect(openItem).toBeTruthy();
+    const answerBtn = openItem.querySelector(".portal-gap-answer-btn");
+    expect(answerBtn).toBeTruthy();
+    answerBtn._listeners.click[0]({});
+    expect(dom.document.getElementById("portal-knowledge-gap-target").textContent).toContain(
+      "بتقبلو تقسيط كام سنة؟",
+    );
+
+    dom.document.getElementById("portal-knowledge-gap-answer").value = "لـ 10 سنين";
+    const form = dom.document.getElementById("portal-knowledge-gap-form");
+    expect(form._listeners.submit).toBeTruthy();
+    form._listeners.submit[0]({ preventDefault() {} });
+    await flush();
+
+    const closeCall = calls.find(
+      (call) => call.url === "/api/portal/knowledge/gaps/gap-open/close" && call.options?.method === "POST",
+    );
+    expect(closeCall).toBeTruthy();
+    expect(JSON.parse(closeCall.options.body)).toEqual({ answer: "لـ 10 سنين" });
+    // The gaps list was re-fetched after the close.
+    const gapGets = calls.filter((call) => call.url === "/api/portal/knowledge/gaps" && !call.options?.method);
+    expect(gapGets.length).toBeGreaterThanOrEqual(2);
+    expect(dom.document.getElementById("portal-knowledge-gap-answer").value).toBe("");
+  });
+
+  it("refuses an empty answer without calling the close API", async () => {
+    const calls = [];
+    const dom = loadPortal({ fetchImpl: task11FetchImpl(calls) });
+    await dom.portal.boot;
+    await dom.portal.showSection("knowledge");
+
+    const gapsList = dom.document.getElementById("portal-knowledge-gaps");
+    const openItem = gapsList.children.find((child) => child.getAttribute("data-gap-id") === "gap-open");
+    openItem.querySelector(".portal-gap-answer-btn")._listeners.click[0]({});
+    dom.document.getElementById("portal-knowledge-gap-answer").value = "   ";
+    const form = dom.document.getElementById("portal-knowledge-gap-form");
+    form._listeners.submit[0]({ preventDefault() {} });
+    await flush();
+
+    expect(calls.some((call) => call.url.endsWith("/close"))).toBe(false);
+    expect(dom.document.getElementById("portal-knowledge-gap-status").textContent).toBe(
+      "الإجابة مطلوبة",
+    );
   });
 });
 
@@ -1171,6 +1347,36 @@ describe("portal i18n contract", () => {
       for (const key of Object.keys(translations[language])) {
         if (!key.startsWith("portal.")) continue;
         expect(keys.has(key), `${language}:${key} is never referenced`).toBe(true);
+      }
+    }
+  });
+
+  it("(e) covers the Task 11 value-snapshot and gaps keys in both languages", () => {
+    const requiredKeys = [
+      "portal.overview.answeredInstantly",
+      "portal.overview.gapsOpened",
+      "portal.overview.gapsClosed",
+      "portal.overview.hotLeads",
+      "portal.overview.valueNote",
+      "portal.knowledge.gapsTitle",
+      "portal.knowledge.gapsEmpty",
+      "portal.knowledge.answerGap",
+      "portal.knowledge.gapAnswered",
+      "portal.knowledge.gapAnswerLabel",
+      "portal.knowledge.gapSubmit",
+      "portal.knowledge.gapSelect",
+      "portal.knowledge.gapRequired",
+      "portal.knowledge.gapSaved",
+      "portal.knowledge.gapError",
+    ];
+    for (const key of requiredKeys) {
+      expect(portalSource + portalHtml, `${key} is referenced`).toMatch(
+        new RegExp(key.replace(/\./g, "\\.")),
+      );
+      for (const language of ["ar", "en"]) {
+        const value = translations[language][key];
+        expect(typeof value, `${language}:${key}`).toBe("string");
+        expect(value.trim().length, `${language}:${key}`).toBeGreaterThan(0);
       }
     }
   });

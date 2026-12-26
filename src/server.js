@@ -94,7 +94,7 @@ import { portalGapsRouter } from "../api/portal/gaps.js";
 import { portalNotificationsRouter } from "../api/portal/notifications.js";
 import { portalWidgetHandler, portalOriginsUpdateHandler } from "../api/portal/widget.js";
 import { portalBrandingHandler } from "../api/portal/branding.js";
-import { portalAnalyticsHandler } from "../api/portal/analytics.js";
+import { portalAnalyticsHandler, portalValueSnapshotHandler } from "../api/portal/analytics.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -1113,6 +1113,11 @@ app.put("/api/portal/origins", requireTenantUser, portalOriginsUpdateHandler);
 // tenant — a tenantId in the query string is ignored by design.
 app.get("/api/portal/branding", requireTenantUser, portalBrandingHandler);
 app.get("/api/portal/analytics", requireTenantUser, portalAnalyticsHandler);
+// Portal learning-loop value snapshot (Task 11, spec §5.7): the session
+// tenant's monthly instantly-answered share, gaps opened/closed and hot
+// leads. Mounted under requireTenantUser — the tenantId comes from the
+// session only and a ?tenantId= override is ignored (Review Focus #5).
+app.get("/api/portal/value-snapshot", requireTenantUser, portalValueSnapshotHandler);
 
 // The portal page itself: the static SPA shell. It ships platform-branded
 // and login-first; tenant identity is applied client-side from

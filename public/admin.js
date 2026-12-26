@@ -29,6 +29,10 @@ const state = {
   accounts: [],
   accountsTenantId: "",
   resetAccountId: "",
+  gaps: [],
+  gapsSummary: null,
+  gapsTenantId: "",
+  gapsAnswerGapId: "",
   systemHealth: null,
   auditEntries: [],
 };
@@ -204,6 +208,16 @@ const el = {
   accountResetPassword: document.getElementById("ysa-account-reset-password"),
   accountResetSubmit: document.getElementById("ysa-account-reset-submit"),
   accountResetCancel: document.getElementById("ysa-account-reset-cancel"),
+  gapsTenant: document.getElementById("ysa-gaps-tenant"),
+  gapsStatus: document.getElementById("ysa-gaps-status"),
+  gapsOpen: document.getElementById("ysa-gaps-open"),
+  gapsClosed: document.getElementById("ysa-gaps-closed"),
+  gapsAvg: document.getElementById("ysa-gaps-avg"),
+  gapsList: document.getElementById("ysa-gaps-list"),
+  gapsCloseForm: document.getElementById("ysa-gaps-close-form"),
+  gapsCloseTarget: document.getElementById("ysa-gaps-close-target"),
+  gapsAnswer: document.getElementById("ysa-gaps-answer"),
+  gapsCloseSubmit: document.getElementById("ysa-gaps-close-submit"),
   sessionInput: document.getElementById("ysa-session-id"),
   sessionPause: document.getElementById("ysa-session-pause"),
   sessionResume: document.getElementById("ysa-session-resume"),
@@ -2583,7 +2597,7 @@ function renderUsageMonthly() {
   if (!el.usageBody) return;
   const rows = Array.isArray(state.usageMonthly?.tenants) ? state.usageMonthly.tenants : [];
   if (!rows.length) {
-    el.usageBody.innerHTML = `<tr><td colspan="6" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.usage.empty") || "مفيش استخدام مسجل للشهر ده")}</td></tr>`;
+    el.usageBody.innerHTML = `<tr><td colspan="7" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.usage.empty") || "مفيش استخدام مسجل للشهر ده")}</td></tr>`;
     return;
   }
   el.usageBody.innerHTML = rows
@@ -2593,6 +2607,9 @@ function renderUsageMonthly() {
         Object.entries(row.byProvider || {})
           .map(([provider, tokens]) => `${escapeHtml(provider)}: ${escapeHtml(String(tokens))}`)
           .join(" · ") || "—";
+      // Task 6 / Review Focus #4: how often the tenant hit its daily cap this
+      // month. Tenants without the field honestly report 0.
+      const rateLimited = escapeHtml(Number(row.rateLimitedEvents || 0).toLocaleString());
       return `<tr>
         <td>${escapeHtml(row.tenantName || "—")}</td>
         <td>${escapeHtml(Number(row.tokens || 0).toLocaleString())}</td>
@@ -2600,6 +2617,7 @@ function renderUsageMonthly() {
         <td>${escapeHtml(Number(row.cost || 0).toFixed(4))} $</td>
         <td>${byProvider}</td>
         <td>${escapeHtml(String(cap.tokensLimit ?? "—"))} / ${escapeHtml(String(cap.messagesLimit ?? "—"))}</td>
+        <td>${rateLimited}</td>
       </tr>`;
     })
     .join("");
@@ -2856,6 +2874,159 @@ el.accountCreateForm?.addEventListener("submit", (event) => {
 el.accountResetSubmit?.addEventListener("click", () => submitAccountReset());
 el.accountResetCancel?.addEventListener("click", () => cancelAccountReset());
 
+// ---------- knowledge gaps per client (Task 10 APIs, Task 11 UI) ----------
+// The ask-and-learn loop's admin surface: the selected tenant's knowledge
+// gaps (open/closed counts + avg time-to-answer from the summary), the gap
+// list, and an inline close form wired to POST /api/admin/knowledge-gaps/:id/close.
+
+function setGapsStatus(text, tone) {
+  setSectionStatus(el.gapsStatus, text, tone);
+}
+
+function renderGapsTenantOptions() {
+  if (!el.gapsTenant) return;
+  el.gapsTenant.innerHTML = state.tenants
+    .map(
+      (tenant) =>
+        `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)} (${escapeHtml(tenant.slug)})</option>`,
+    )
+    .join("");
+}
+
+// Human-readable avg time-to-answer from milliseconds — the two largest
+// non-zero units, never a raw millisecond dump. Zero (nothing closed yet)
+// renders as an em dash, not a fabricated number.
+function formatGapAvgTime(value) {
+  const totalMs = Math.max(Number(value) || 0, 0);
+  if (!totalMs) return "—";
+  const totalSeconds = Math.round(totalMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+  if (hours) parts.push(`${hours} ${adminT("admin.gaps.avgHours") || "ساعة"}`);
+  if (minutes) parts.push(`${minutes} ${adminT("admin.gaps.avgMinutes") || "دقيقة"}`);
+  if (!hours && seconds) parts.push(`${seconds} ${adminT("admin.gaps.avgSeconds") || "ثانية"}`);
+  return parts.join(" ") || "—";
+}
+
+function renderTenantGaps() {
+  if (!el.gapsList) return;
+  const summary = state.gapsSummary || {};
+  if (el.gapsOpen) el.gapsOpen.textContent = String(Number(summary.open) || 0);
+  if (el.gapsClosed) el.gapsClosed.textContent = String(Number(summary.closed) || 0);
+  if (el.gapsAvg) el.gapsAvg.textContent = formatGapAvgTime(summary.avgTimeToAnswerMs);
+
+  if (!state.gaps.length) {
+    el.gapsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.gaps.empty") || "مفيش فجوات معرفية لسه")}</td></tr>`;
+    return;
+  }
+  el.gapsList.innerHTML = state.gaps
+    .map((gap) => {
+      const isOpen = gap.status === "open";
+      const statusLabel = isOpen
+        ? adminT("admin.gaps.statusOpen") || "مفتوح"
+        : adminT("admin.gaps.statusClosed") || "متجاوب عليه";
+      const answer = gap.answer ? String(gap.answer) : "—";
+      const action = isOpen
+        ? `<button type="button" class="ysa-action-btn" data-gap-answer="${escapeHtml(gap.id)}">${escapeHtml(adminT("admin.gaps.answerAction") || "أجب")}</button>`
+        : "";
+      return `<tr>
+        <td>${escapeHtml(gap.question || "—")}</td>
+        <td>${escapeHtml(answer)}</td>
+        <td><span class="ysa-badge ${isOpen ? "ysa-badge-warm" : "ysa-badge-cold"}">${escapeHtml(statusLabel)}</span></td>
+        <td class="ysa-actions">${action}</td>
+      </tr>`;
+    })
+    .join("");
+
+  el.gapsList.querySelectorAll("[data-gap-answer]").forEach((button) => {
+    button.addEventListener("click", () => startGapClose(button.dataset.gapAnswer));
+  });
+}
+
+function startGapClose(gapId) {
+  state.gapsAnswerGapId = String(gapId || "");
+  const gap = state.gaps.find((item) => item.id === state.gapsAnswerGapId);
+  if (el.gapsCloseTarget) el.gapsCloseTarget.textContent = gap?.question || state.gapsAnswerGapId;
+  el.gapsAnswer?.focus?.();
+}
+
+async function closeKnowledgeGapAnswer() {
+  const gapId = state.gapsAnswerGapId;
+  if (!gapId) {
+    setGapsStatus(adminT("admin.gaps.needGap") || "اختار سؤال من القائمة الأول", "error");
+    return false;
+  }
+  const answer = String(el.gapsAnswer?.value || "").trim();
+  if (!answer) {
+    setGapsStatus(adminT("admin.gaps.answerRequired") || "الإجابة مطلوبة", "error");
+    return false;
+  }
+  try {
+    const res = await fetch(`/api/admin/knowledge-gaps/${encodeURIComponent(gapId)}/close`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ answer }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      const message =
+        body?.error?.code === "GAP_NOT_FOUND"
+          ? adminT("admin.gaps.notFound") || "السؤال ده مش موجود"
+          : adminT("admin.gaps.closeError") || "تعذّر تسجيل الإجابة — حاول مرة أخرى";
+      setGapsStatus(message, "error");
+      return false;
+    }
+    if (el.gapsAnswer) el.gapsAnswer.value = "";
+    state.gapsAnswerGapId = "";
+    if (el.gapsCloseTarget) el.gapsCloseTarget.textContent = "";
+    await loadTenantGaps(state.gapsTenantId);
+    setGapsStatus(adminT("admin.gaps.closeDone") || "تم تسجيل الإجابة ✅");
+    return true;
+  } catch {
+    setGapsStatus(adminT("admin.gaps.closeError") || "تعذّر تسجيل الإجابة — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+async function loadTenantGaps(tenantId) {
+  if (!el.gapsList) return;
+  const id = String(tenantId || el.gapsTenant?.value || state.gapsTenantId || "");
+  if (!id) return;
+  state.gapsTenantId = id;
+  setGapsStatus(adminT("admin.gaps.loading") || "جارٍ تحميل الفجوات…");
+  try {
+    const res = await fetch(`/api/admin/knowledge-gaps?tenantId=${encodeURIComponent(id)}`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("gaps");
+    const body = await res.json();
+    state.gaps = Array.isArray(body.gaps) ? body.gaps : [];
+    state.gapsSummary = body.summary && typeof body.summary === "object" ? body.summary : null;
+    renderTenantGaps();
+    setGapsStatus("");
+  } catch {
+    setGapsStatus(adminT("admin.gaps.error") || "تعذّر تحميل الفجوات — حاول مرة أخرى", "error");
+  }
+}
+
+el.gapsTenant?.addEventListener("change", () => loadTenantGaps(el.gapsTenant.value));
+el.gapsCloseForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  closeKnowledgeGapAnswer();
+});
+
 // ---------- session pause/resume (human takeover, Task 8 UI) ----------
 function currentSessionTenantId() {
   return state.settingsTenantId || state.accountsTenantId || el.accountsTenant?.value || "";
@@ -3037,6 +3208,11 @@ if (authed) {
   renderAccountsTenantOptions();
   if (el.accountsTenant && state.accountsTenantId) el.accountsTenant.value = state.accountsTenantId;
   await loadTenantAccounts(state.accountsTenantId);
+  // Task 11 gaps panel: same selected tenant as the accounts panel by default.
+  state.gapsTenantId = state.accountsTenantId;
+  renderGapsTenantOptions();
+  if (el.gapsTenant && state.gapsTenantId) el.gapsTenant.value = state.gapsTenantId;
+  loadTenantGaps(state.gapsTenantId);
   loadOverview();
   loadUsageMonthly();
   loadSystemHealth();

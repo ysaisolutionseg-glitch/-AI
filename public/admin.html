@@ -497,6 +497,45 @@
           <div id="ysa-knowledge-preview" class="ysa-knowledge-preview"></div>
         </section>
 
+        <section class="ysa-panel" id="ysa-gaps-section">
+          <div class="ysa-panel-head">
+            <h2 data-i18n="admin.gaps.title">الفجوات المعرفية</h2>
+            <span id="ysa-gaps-status" class="ysa-settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="ysa-channels-hint" data-i18n="admin.gaps.hint">الأسئلة اللي البوت معرفش يجاوب عليها — جاوب عليها من هنا والإجابة تتسجل في قاعدة معرفة العميل.</p>
+          <label class="ysa-field" style="margin-bottom: 12px;">
+            <span data-i18n="admin.gaps.tenant">العميل</span>
+            <select id="ysa-gaps-tenant" class="ysa-select"></select>
+          </label>
+          <div class="ysa-stats-grid">
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.gaps.open">فجوات مفتوحة</div><div class="ysa-stat-value" id="ysa-gaps-open">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.gaps.closed">تم الإجابة</div><div class="ysa-stat-value" id="ysa-gaps-closed">—</div></div>
+            <div class="ysa-stat-card"><div class="ysa-stat-label" data-i18n="admin.gaps.avgTime">متوسط زمن الإجابة</div><div class="ysa-stat-value" id="ysa-gaps-avg">—</div></div>
+          </div>
+          <div class="ysa-table-wrap">
+            <table class="ysa-table ysa-gaps-table">
+              <thead>
+                <tr>
+                  <th data-i18n="admin.gaps.question">السؤال</th>
+                  <th data-i18n="admin.gaps.answer">الإجابة</th>
+                  <th data-i18n="admin.gaps.status">الحالة</th>
+                  <th data-i18n="admin.gaps.actions">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="ysa-gaps-list"></tbody>
+            </table>
+          </div>
+          <form id="ysa-gaps-close-form" style="margin-top: 14px;">
+            <h3 class="ysa-client-form-title" data-i18n="admin.gaps.closeTitle">الإجابة على سؤال مفتوح</h3>
+            <p class="ysa-channels-hint" id="ysa-gaps-close-target"></p>
+            <label class="ysa-field ysa-field-wide">
+              <span data-i18n="admin.gaps.answerLabel">الإجابة</span>
+              <textarea id="ysa-gaps-answer" class="ysa-input ysa-textarea" rows="3" maxlength="2000"></textarea>
+            </label>
+            <button type="submit" id="ysa-gaps-close-submit" class="ysa-btn" data-i18n="admin.gaps.closeSubmit">سجل الإجابة</button>
+          </form>
+        </section>
+
         <div class="ysa-support-head">
           <button type="button" id="ysa-support-toggle" class="ysa-btn" data-i18n="admin.support.open">وضع الدعم — عرض الـ Leads</button>
         </div>
@@ -584,6 +623,7 @@
                   <th data-i18n="admin.usage.cost">التكلفة المقدرة</th>
                   <th data-i18n="admin.usage.byProvider">حسب المزود</th>
                   <th data-i18n="admin.usage.dailyCap">الحد اليومي (توكنز / رسائل)</th>
+                  <th data-i18n="admin.usage.rateLimited">مرات تجاوز الحد اليومي</th>
                 </tr>
               </thead>
               <tbody id="ysa-usage-body"></tbody>
