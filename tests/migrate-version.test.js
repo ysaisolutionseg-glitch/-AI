@@ -292,11 +292,11 @@ describe("lib/migrate — versioned migrations", () => {
     expect(indexStmt).toContain("WHERE external_message_id IS NOT NULL");
   });
 
-  it("increments SCHEMA_VERSION to 6", async () => {
-    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5] });
+  it("increments SCHEMA_VERSION to 7", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6] });
     const migrate = await loadMigrate(fake);
 
-    expect(migrate.SCHEMA_VERSION).toBe(6);
+    expect(migrate.SCHEMA_VERSION).toBe(7);
   });
 
   // --- Version 5 (portal auth) tests ---
@@ -405,5 +405,139 @@ describe("lib/migrate — versioned migrations", () => {
     // Idempotent DDL: re-running the migration must not fail.
     expect(ddl).toContain("CREATE INDEX IF NOT EXISTS");
     expect(ddl).toContain("ON notifications (tenant_id, created_at DESC)");
+  });
+
+  // --- Version 7 (AI model layer) tests ---
+
+  it("adds provider health/purpose/preset columns to ai_providers", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const alterProviders = normalized.filter((sql) =>
+      sql.includes("ALTER TABLE ai_providers ADD COLUMN"),
+    );
+    const expectedColumns = [
+      "preset TEXT NOT NULL DEFAULT 'custom'",
+      "purpose TEXT NOT NULL DEFAULT 'chat-fast'",
+      "status TEXT NOT NULL DEFAULT 'healthy'",
+      "last_error TEXT",
+      "consecutive_failures INTEGER NOT NULL DEFAULT 0",
+      "last_checked_at TIMESTAMPTZ",
+      "cooldown_until TIMESTAMPTZ",
+    ];
+    for (const column of expectedColumns) {
+      const ddl = alterProviders.find((sql) => sql.includes(column));
+      expect(ddl, `missing ADD COLUMN for: ${column}`).toBeTruthy();
+      expect(ddl).toContain("ADD COLUMN IF NOT EXISTS");
+    }
+  });
+
+  it("normalizes stored provider base_url values by stripping a trailing /v1", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const update = normalized.find(
+      (sql) => sql.includes("UPDATE ai_providers") && sql.includes("base_url"),
+    );
+    expect(update).toBeTruthy();
+    expect(update).toContain("regexp_replace(base_url, '/+v1/*$', '')");
+    expect(update).toContain("WHERE base_url ~ '/+v1/*$'");
+  });
+
+  it("adds knowledge_gaps table with required columns, status check and index", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const createTable = normalized.find((sql) =>
+      sql.includes("CREATE TABLE IF NOT EXISTS knowledge_gaps"),
+    );
+    expect(createTable).toBeTruthy();
+    for (const column of [
+      "id",
+      "tenant_id",
+      "question",
+      "answer",
+      "status",
+      "channel",
+      "lead_id",
+      "conversation_id",
+      "answered_by",
+      "closed_at",
+      "created_at",
+    ]) {
+      expect(createTable).toContain(column);
+    }
+    // Tenant scoping cascades; the lead and conversation links survive
+    // deletion of the referenced row.
+    expect(createTable).toContain("REFERENCES tenants(id) ON DELETE CASCADE");
+    expect(createTable).toContain("REFERENCES leads(id) ON DELETE SET NULL");
+    expect(createTable).toContain("REFERENCES conversations(id) ON DELETE SET NULL");
+    // The gap lifecycle is enforced at the database level.
+    expect(createTable).toContain("status TEXT NOT NULL DEFAULT 'open'");
+    expect(createTable).toContain("CHECK (status IN ('open','closed'))");
+    expect(createTable).toContain("channel TEXT NOT NULL DEFAULT 'web'");
+    expect(createTable).toContain("created_at TIMESTAMPTZ NOT NULL DEFAULT now()");
+    // Composite index for the tenant gap listing.
+    const indexStatements = normalized.filter((sql) =>
+      sql.includes("idx_knowledge_gaps_tenant_status"),
+    );
+    expect(indexStatements).toHaveLength(1);
+    const ddl = indexStatements[0];
+    // Idempotent DDL: re-running the migration must not fail.
+    expect(ddl).toContain("CREATE INDEX IF NOT EXISTS");
+    expect(ddl).toContain("ON knowledge_gaps (tenant_id, status, created_at DESC)");
+  });
+
+  it("adds llm_events audit table without foreign keys", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    const createTable = normalized.find((sql) =>
+      sql.includes("CREATE TABLE IF NOT EXISTS llm_events"),
+    );
+    expect(createTable).toBeTruthy();
+    for (const column of [
+      "id",
+      "tenant_id",
+      "provider_id",
+      "provider_name",
+      "model",
+      "event_type",
+      "detail",
+      "created_at",
+    ]) {
+      expect(createTable).toContain(column);
+    }
+    // Audit log: no foreign keys, so events survive provider/tenant deletion.
+    expect(createTable).not.toContain("REFERENCES");
+    expect(createTable).toContain("event_type TEXT NOT NULL");
+    expect(createTable).toContain("created_at TIMESTAMPTZ NOT NULL DEFAULT now()");
+    // Newest-first listing and per-tenant event-type queries.
+    const createdIndex = normalized.find((sql) =>
+      sql.includes("idx_llm_events_created"),
+    );
+    expect(createdIndex).toBeTruthy();
+    expect(createdIndex).toContain("CREATE INDEX IF NOT EXISTS");
+    expect(createdIndex).toContain("ON llm_events (created_at DESC)");
+    const tenantTypeIndex = normalized.find((sql) =>
+      sql.includes("idx_llm_events_tenant_type"),
+    );
+    expect(tenantTypeIndex).toBeTruthy();
+    expect(tenantTypeIndex).toContain("CREATE INDEX IF NOT EXISTS");
+    expect(tenantTypeIndex).toContain(
+      "ON llm_events (tenant_id, event_type, created_at DESC)",
+    );
   });
 });

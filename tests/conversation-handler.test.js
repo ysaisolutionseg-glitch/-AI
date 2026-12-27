@@ -1,5 +1,24 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
+const { mockGetSharedProviderRegistry, mockSearchKnowledge } = vi.hoisted(() => ({
+  mockGetSharedProviderRegistry: vi.fn(),
+  mockSearchKnowledge: vi.fn(),
+}));
+
+// The shared registry is the hybrid engine's LLM boundary. The flows below
+// never reach it (rule engine only); the guardrail prompt test installs the
+// stub instance it needs.
+vi.mock("../lib/ai/shared-registry.js", () => ({
+  getSharedProviderRegistry: mockGetSharedProviderRegistry,
+}));
+
+// Partial mock: only the tenant-context search behind the guardrail context
+// injection (Task 9) is swapped — everything else stays real.
+vi.mock("../lib/knowledge/service.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, searchKnowledge: mockSearchKnowledge };
+});
+
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 import { handleChannelMessage } from "../lib/conversation/handler.js";
@@ -31,6 +50,8 @@ async function runFlow(channel, externalUserId, { phone = "01008920677" } = {}) 
 
 beforeEach(() => {
   resetMockDb();
+  // Default: no tenant knowledge — the guardrail context block is empty.
+  mockSearchKnowledge.mockResolvedValue({ results: [], files: [], matched: false });
 });
 
 describe("handleChannelMessage", () => {
@@ -273,5 +294,48 @@ describe("handleChannelMessage", () => {
 
     expect(blocked.reply).toBe(INJECTION_REPLY);
     expect(blocked.session.state.conversationState.step).toBe("name");
+  });
+
+  it("builds the guardrail system prompt from the tenant context on the shared LLM path", async () => {
+    // A catalogue row with one price: the grounded LLM reply quotes it and is
+    // served verbatim; the prompt carries the tenant's company identity and
+    // the injected context (Task 9 guardrail wiring).
+    mockSearchKnowledge.mockResolvedValue({
+      results: [{ type: "row", data: { name: "شقة التجمع", price: 3500000, location: "التجمع الخامس" } }],
+      files: [{ name: "catalogue.xlsx" }],
+      matched: true,
+    });
+    const stub = {
+      selectProviderChain: vi.fn().mockResolvedValue([{ id: "p1", name: "provider-1", purpose: "chat-fast" }]),
+      generateReplyWithProviders: vi.fn().mockResolvedValue({
+        reply: "السعر 3500000 جنيه",
+        extracted: {},
+        quickReplies: null,
+        state: null,
+        isComplete: false,
+      }),
+    };
+    mockGetSharedProviderRegistry.mockReturnValue(stub);
+
+    // Matches an LLM_FALLBACK_TRIGGER (مترو / قريب من) so the hybrid engine
+    // consults the shared pool.
+    const result = await handleChannelMessage({
+      tenantId: TENANT,
+      channel: "telegram",
+      externalUserId: "prompt-user",
+      message: "هل الشقة قريبة من المترو؟",
+    });
+
+    expect(result.skipped).toBe(false);
+    expect(result.reply).toBe("السعر 3500000 جنيه");
+
+    expect(stub.generateReplyWithProviders).toHaveBeenCalledTimes(1);
+    const call = stub.generateReplyWithProviders.mock.calls[0][0];
+    expect(call.tenantId).toBe(TENANT);
+    expect(call.args.systemPrompt).toContain("المساعد الرسمي لشركة");
+    expect(call.args.systemPrompt).toContain("YS AI Solutions Demo");
+    expect(call.args.systemPrompt).toContain("3500000");
+    // The env bootstrap prompt is not used on the shared path.
+    expect(call.args.systemPrompt).not.toContain("YS AI Solutions في مجال");
   });
 });

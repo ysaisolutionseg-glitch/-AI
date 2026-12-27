@@ -507,16 +507,18 @@ behind a click (design §5.3 / anti-goal A1 hygiene); it is no longer the defaul
 | Section | Contents |
 |---|---|
 | **Overview** | Platform stat cards from `GET /api/admin/overview` (active tenants, leads today, hot leads today, providers enabled/total, DB connected dot, schema version) + the existing daily/weekly stats and performance analytics + quick links to the other sections. No leads table here. |
-| **Clients** | Client onboarding + list, the **Accounts** panel (create / reset password / enable-disable portal accounts via the Task 3 admin endpoints), session pause/resume (human takeover by explicit session id), bot settings, channels, knowledge base, and **support mode** (leads filters/table/pagination/modal revealed on demand). |
-| **Usage & Cost** | Monthly per-tenant `llm_usage` aggregation from `GET /api/admin/usage/monthly?month=YYYY-MM` (tenant, tokens, messages, estimated cost, by-provider split, and the configured daily caps shown honestly as limits) + the existing same-day AI usage panel. |
-| **AI Models** | The existing provider registry list with test/enable/disable. The create/edit form is collapsed under "متقدم — إضافة مزود" (advanced) by default. |
+| **Clients** | Client onboarding + list, the **Accounts** panel (create / reset password / enable-disable portal accounts via the Task 3 admin endpoints), session pause/resume (human takeover by explicit session id), bot settings, channels, knowledge base, the **الفجوات المعرفية** knowledge-gaps panel (open/closed counts + avg time-to-answer, gap list, and an inline close form wired to the admin gap APIs for the selected tenant — Milestone 2), and **support mode** (leads filters/table/pagination/modal revealed on demand). |
+| **Usage & Cost** | Monthly per-tenant `llm_usage` aggregation from `GET /api/admin/usage/monthly?month=YYYY-MM` (tenant, tokens, messages, estimated cost, by-provider split, the configured daily caps shown honestly as limits, and the per-tenant `rateLimitedEvents` count — how often the tenant hit its daily cap that month) + the existing same-day AI usage panel. |
+| **AI Models** | The provider registry list with test/enable/disable, a health dot per provider row, and the one-flow **add-model** form (preset → discover models → tick models + purpose → batch submit, Milestone 2). The manual create/edit form is collapsed under "متقدم — إضافة مزود" (advanced) by default. A recent-model-events table reads `GET /api/ai-providers/events`. |
 | **System** | Health panel from `GET /api/admin/health` (DB, schema version, Redis, uptime, version) + an audit-log viewer from `GET /api/admin/audit?limit=50`. |
 
-New admin endpoints (both behind `requireAdmin` + the leads rate limit):
+Admin endpoints (all behind `requireAdmin` + the leads rate limit):
 
 ```
-GET /api/admin/usage/monthly?month=YYYY-MM   # { month, tenants: [{ tenantId, tenantName, tokens, messages, cost, byProvider, dailyCap }] }
+GET /api/admin/usage/monthly?month=YYYY-MM   # { month, tenants: [{ tenantId, tenantName, tokens, messages, cost, byProvider, rateLimitedEvents, dailyCap }] }
 GET /api/admin/overview                      # { activeTenants, leadsToday, hotLeadsToday, providers: { total, enabled }, dbConnected, schemaVersion }
+GET /api/admin/knowledge-gaps?tenantId=&status=&from=&to=&limit=   # { gaps, summary } — cross-tenant by default, one tenant via ?tenantId=
+POST /api/admin/knowledge-gaps/:id/close     # { answer } — answers ANY tenant's gap (audited "knowledge-gap.close"); the answer lands in that tenant's manual Q&A file
 ```
 
 Monthly aggregation groups rows by the stored `YYYY-MM-DD` UTC date string (inclusive
@@ -545,10 +547,24 @@ GET  /api/portal/branding                     # company identity for the shell
 GET  /api/portal/leads[?...]                  # tenant-scoped leads (tenantId from the session only)
 GET  /api/portal/leads/:id                    # lead detail + conversation transcript
 GET  /api/portal/analytics                    # tenant-scoped analytics
+GET  /api/portal/value-snapshot?month=YYYY-MM # learning-loop snapshot { month, answeredInstantlyPct, gapsOpened, gapsClosed, hotLeads }
+GET  /api/portal/knowledge/gaps               # { gaps, summary } — the session tenant's ask-and-learn gaps
+POST /api/portal/knowledge/gaps/:id/close     # { answer } — another tenant's gap id answers 404 like a missing one
 GET  /api/portal/notifications                # in-portal notifications (+ mark-read / unread count)
 GET  /api/portal/widget                       # embed snippet + allowed origins
 /api/portal/knowledge/*                       # tenant knowledge files + protected manual Q&A
 ```
+
+The portal Overview renders the **value snapshot strip** (Milestone 2): four cards —
+instantly-answered share, gaps opened, gaps closed, hot leads for the month — from
+`GET /api/portal/value-snapshot` (session tenant only; a `?tenantId=` override is ignored),
+under the honest note "نسبة الإجابات الفورية من رسائل الذكاء الاصطناعي": the percentage is
+the tenant's in-month AI `messages` that did not become a knowledge gap (100 when there were
+no messages — never a fabricated number). The portal Knowledge section lists the tenant's
+open gaps under "أسئلة محتاج إجابتك" with an inline close form: answering a gap writes the
+answer into the tenant's manual Q&A file (searchable for that tenant only) and appends a
+sanitized case to the committed guardrail fixture. Every portal DOM update uses
+`textContent`/`createElement` only — no HTML sinks (pinned by the source-safety test).
 
 Portal accounts are managed by the platform admin from the admin dashboard's Clients →
 Accounts panel (Task 3 endpoints):

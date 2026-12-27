@@ -71,20 +71,30 @@ import {
   setTenantAccountStatusHandler,
 } from "../api/admin/accounts.js";
 import { adminMonthlyUsageHandler, adminOverviewHandler } from "../api/admin-usage.js";
+import {
+  adminKnowledgeGapsListHandler,
+  adminKnowledgeGapCloseHandler,
+} from "../api/admin-knowledge-gaps.js";
 import { llmUsageHandler } from "../api/llm-usage.js";
 import {
   listProviders,
+  listEvents as listProviderEvents,
   createProvider,
   updateProvider,
   deleteProvider,
   testConnection as testProviderConnection,
+  listPresets,
+  discoverModels,
+  batchCreateProviders,
 } from "../api/ai-providers.js";
+import { providerHealthCronHandler } from "../api/cron/provider-health.js";
 import { portalLeadDetailHandler, portalLeadsListHandler } from "../api/portal/leads.js";
 import { portalKnowledgeRouter } from "../api/portal/knowledge.js";
+import { portalGapsRouter } from "../api/portal/gaps.js";
 import { portalNotificationsRouter } from "../api/portal/notifications.js";
 import { portalWidgetHandler, portalOriginsUpdateHandler } from "../api/portal/widget.js";
 import { portalBrandingHandler } from "../api/portal/branding.js";
-import { portalAnalyticsHandler } from "../api/portal/analytics.js";
+import { portalAnalyticsHandler, portalValueSnapshotHandler } from "../api/portal/analytics.js";
 import {
   MAX_FOLLOWUP_SEQUENCE,
   serializeFollowup,
@@ -358,6 +368,11 @@ async function handleFollowupCron(req, res) {
 app.get("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 app.post("/api/cron/followups", leadsRateLimit, requireCron, handleFollowupCron);
 
+// Provider health probe cron: pings down/suspect providers, records
+// recovered/failed health transitions, returns { probed, restored, stillDown }.
+app.get("/api/cron/provider-health", requireCron, providerHealthCronHandler);
+app.post("/api/cron/provider-health", requireCron, providerHealthCronHandler);
+
 // Channel webhooks. Telegram verifies x-telegram-bot-api-secret-token; WhatsApp
 // uses the GET verify token plus an optional POST X-Hub-Signature-256. POSTs
 // share the chat rate limit (30 msgs/hr per IP, design §8.4) while the
@@ -385,6 +400,11 @@ app.get("/api/llm/usage", leadsRateLimit, requireAdmin, llmUsageHandler);
 
 // AI Provider management (admin only).
 app.get("/api/ai-providers", leadsRateLimit, requireAdmin, listProviders);
+app.get("/api/ai-providers/events", leadsRateLimit, requireAdmin, listProviderEvents);
+// Add-model flow (Task 5): preset list, stateless model discovery, batch create.
+app.get("/api/ai-providers/presets", leadsRateLimit, requireAdmin, listPresets);
+app.post("/api/ai-providers/discover", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.discover"), discoverModels);
+app.post("/api/ai-providers/batch", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.batch-create"), batchCreateProviders);
 app.post("/api/ai-providers", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.create"), createProvider);
 app.patch("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.update"), updateProvider);
 app.delete("/api/ai-providers/:id", leadsRateLimit, requireAdmin, auditAdmin("ai-provider.delete"), deleteProvider);
@@ -950,6 +970,19 @@ app.post(
 app.get("/api/admin/usage/monthly", leadsRateLimit, requireAdmin, adminMonthlyUsageHandler);
 app.get("/api/admin/overview", leadsRateLimit, requireAdmin, adminOverviewHandler);
 
+// Admin knowledge gaps (Task 10, design §5.7): cross-tenant listing with the
+// dashboard summary, and closing any tenant's gap — the tenantId comes from
+// the gap row, admin is not tenant-bound. The close writes the answer into
+// the answering tenant's manual Q&A file and is audited.
+app.get("/api/admin/knowledge-gaps", leadsRateLimit, requireAdmin, adminKnowledgeGapsListHandler);
+app.post(
+  "/api/admin/knowledge-gaps/:id/close",
+  leadsRateLimit,
+  requireAdmin,
+  auditAdmin("knowledge-gap.close"),
+  adminKnowledgeGapCloseHandler,
+);
+
 app.post("/api/widget/lead", leadRateLimit, sanitizeRequest, widgetLeadHandler);
 
 app.post("/api/admin/login", adminLoginRateLimit, async (req, res) => {
@@ -1056,6 +1089,12 @@ app.post("/api/portal/change-password", requireTenantUser, async (req, res) => {
 app.get("/api/portal/leads", requireTenantUser, portalLeadsListHandler);
 app.get("/api/portal/leads/:id", requireTenantUser, portalLeadDetailHandler);
 
+// Portal knowledge-gap manager (Task 10): the session tenant's ask-and-learn
+// gaps — list + close. Mounted under requireTenantUser before the knowledge
+// router; the tenantId comes from the session only (a ?tenantId= override is
+// ignored) and another tenant's gap id answers 404 exactly like a missing one
+// (Review Focus #5).
+app.use("/api/portal/knowledge/gaps", requireTenantUser, portalGapsRouter);
 // Portal knowledge manager + widget/origins (client portal). The knowledge
 // router mounts under requireTenantUser so every route resolves the tenant
 // from the session only; the manual Q&A file it manages is protected from
@@ -1074,6 +1113,11 @@ app.put("/api/portal/origins", requireTenantUser, portalOriginsUpdateHandler);
 // tenant — a tenantId in the query string is ignored by design.
 app.get("/api/portal/branding", requireTenantUser, portalBrandingHandler);
 app.get("/api/portal/analytics", requireTenantUser, portalAnalyticsHandler);
+// Portal learning-loop value snapshot (Task 11, spec §5.7): the session
+// tenant's monthly instantly-answered share, gaps opened/closed and hot
+// leads. Mounted under requireTenantUser — the tenantId comes from the
+// session only and a ?tenantId= override is ignored (Review Focus #5).
+app.get("/api/portal/value-snapshot", requireTenantUser, portalValueSnapshotHandler);
 
 // The portal page itself: the static SPA shell. It ships platform-branded
 // and login-first; tenant identity is applied client-side from

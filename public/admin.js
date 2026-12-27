@@ -20,12 +20,19 @@ const state = {
   knowledgePendingFile: null,
   aiUsage: null,
   aiProviders: [],
+  aiEvents: [],
   editingAIProviderId: "",
+  aiModelPresets: [],
+  aiDiscoveredModels: [],
   overview: null,
   usageMonthly: null,
   accounts: [],
   accountsTenantId: "",
   resetAccountId: "",
+  gaps: [],
+  gapsSummary: null,
+  gapsTenantId: "",
+  gapsAnswerGapId: "",
   systemHealth: null,
   auditEntries: [],
 };
@@ -173,6 +180,16 @@ const el = {
   aiProviderReset: document.getElementById("ysa-ai-provider-reset"),
   aiProvidersList: document.getElementById("ysa-ai-providers-list"),
   aiProvidersStatus: document.getElementById("ysa-ai-providers-status"),
+  aiEventsList: document.getElementById("ysa-ai-events-list"),
+  aiAddModelsForm: document.getElementById("ysa-ai-add-models-form"),
+  aiAddPreset: document.getElementById("ysa-ai-add-preset"),
+  aiAddName: document.getElementById("ysa-ai-add-name"),
+  aiAddApiKey: document.getElementById("ysa-ai-add-api-key"),
+  aiAddBaseUrlField: document.getElementById("ysa-ai-add-base-url-field"),
+  aiAddBaseUrl: document.getElementById("ysa-ai-add-base-url"),
+  aiAddDiscover: document.getElementById("ysa-ai-add-discover"),
+  aiDiscoveredList: document.getElementById("ysa-ai-discovered-list"),
+  aiAddSubmit: document.getElementById("ysa-ai-add-submit"),
   overviewStatus: document.getElementById("ysa-overview-status"),
   ovActiveTenants: document.getElementById("ysa-ov-active-tenants"),
   ovLeadsToday: document.getElementById("ysa-ov-leads-today"),
@@ -191,6 +208,16 @@ const el = {
   accountResetPassword: document.getElementById("ysa-account-reset-password"),
   accountResetSubmit: document.getElementById("ysa-account-reset-submit"),
   accountResetCancel: document.getElementById("ysa-account-reset-cancel"),
+  gapsTenant: document.getElementById("ysa-gaps-tenant"),
+  gapsStatus: document.getElementById("ysa-gaps-status"),
+  gapsOpen: document.getElementById("ysa-gaps-open"),
+  gapsClosed: document.getElementById("ysa-gaps-closed"),
+  gapsAvg: document.getElementById("ysa-gaps-avg"),
+  gapsList: document.getElementById("ysa-gaps-list"),
+  gapsCloseForm: document.getElementById("ysa-gaps-close-form"),
+  gapsCloseTarget: document.getElementById("ysa-gaps-close-target"),
+  gapsAnswer: document.getElementById("ysa-gaps-answer"),
+  gapsCloseSubmit: document.getElementById("ysa-gaps-close-submit"),
   sessionInput: document.getElementById("ysa-session-id"),
   sessionPause: document.getElementById("ysa-session-pause"),
   sessionResume: document.getElementById("ysa-session-resume"),
@@ -669,6 +696,7 @@ el.tenantSelect.addEventListener("change", () => {
   loadKnowledge();
   loadAIUsage();
   loadAIProviders();
+  loadAIEvents();
   // Keep the Clients accounts panel synced with the settings tenant selector.
   state.accountsTenantId = state.settingsTenantId;
   if (el.accountsTenant) el.accountsTenant.value = state.settingsTenantId;
@@ -1830,6 +1858,16 @@ const AI_PROVIDER_LABELS = {
   custom: "مخصص",
 };
 
+// Health dot per provider status (migration v7 `status` column): green /
+// amber / red / gray. The label is the dot's accessible name; lastError (when
+// present) rides along as the dot's title text.
+const AI_PROVIDER_HEALTH = {
+  healthy: { className: "ysa-health-healthy", labelKey: "admin.models.health.healthy", fallback: "سليم" },
+  suspect: { className: "ysa-health-suspect", labelKey: "admin.models.health.suspect", fallback: "مشكوك في صحته" },
+  down: { className: "ysa-health-down", labelKey: "admin.models.health.down", fallback: "متوقف" },
+  disabled: { className: "ysa-health-disabled", labelKey: "admin.models.health.disabled", fallback: "معطّل" },
+};
+
 function setAIProvidersStatus(text, tone) {
   if (!el.aiProvidersStatus) return;
   el.aiProvidersStatus.textContent = text || "";
@@ -1846,7 +1884,7 @@ function formatBudget(value) {
 function renderAIProviders() {
   if (!el.aiProvidersList) return;
   if (!state.aiProviders.length) {
-    el.aiProvidersList.innerHTML = '<tr><td colspan="10" class="ysa-knowledge-empty">لا يوجد مزودون مضافون بعد.</td></tr>';
+    el.aiProvidersList.innerHTML = '<tr><td colspan="11" class="ysa-knowledge-empty">لا يوجد مزودون مضافون بعد.</td></tr>';
     return;
   }
   el.aiProvidersList.innerHTML = state.aiProviders
@@ -1854,12 +1892,16 @@ function renderAIProviders() {
       const label = AI_PROVIDER_LABELS[provider.name] || provider.name;
       const statusLabel = provider.enabled ? "مفعّل" : "معطّل";
       const statusClass = provider.enabled ? "ysa-badge-cold" : "ysa-badge-unqualified";
+      const health = AI_PROVIDER_HEALTH[provider.status] || AI_PROVIDER_HEALTH.healthy;
+      const healthLabel = adminT(health.labelKey) || health.fallback;
+      const healthTitle = provider.lastError ? ` title="${escapeHtml(provider.lastError)}"` : "";
       return `<tr data-provider-id="${escapeHtml(provider.id)}">
         <td>${escapeHtml(label)}</td>
         <td dir="ltr">${escapeHtml(provider.baseUrl || "—")}</td>
         <td dir="ltr">${escapeHtml(provider.model || "—")}</td>
         <td dir="ltr"><code>********</code></td>
         <td><span class="ysa-badge ${statusClass}">${escapeHtml(statusLabel)}</span></td>
+        <td><span class="ysa-health-dot ${health.className}" role="img" aria-label="${escapeHtml(healthLabel)}"${healthTitle}></span></td>
         <td>${escapeHtml(String(provider.priority ?? "—"))}</td>
         <td>${escapeHtml(String(provider.rateLimitRpm ?? "—"))}</td>
         <td>${escapeHtml(String(provider.rateLimitTpm ?? "—"))}</td>
@@ -2115,6 +2157,50 @@ async function setAIProviderStatus(providerId, enabled) {
   }
 }
 
+// ---------- Recent model events (llm_events) ----------
+function renderAIEvents() {
+  if (!el.aiEventsList) return;
+  if (!state.aiEvents.length) {
+    el.aiEventsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.models.events.empty") || "مفيش أحداث مسجلة لسه")}</td></tr>`;
+    return;
+  }
+  el.aiEventsList.innerHTML = state.aiEvents
+    .map((event) => {
+      // Same time format as the audit log: ISO sliced, no milliseconds.
+      const when = event.createdAt ? String(event.createdAt).slice(0, 19).replace("T", " ") : "—";
+      return `<tr>
+        <td dir="ltr">${escapeHtml(when)}</td>
+        <td>${escapeHtml(event.providerName || "—")}</td>
+        <td dir="ltr">${escapeHtml(event.eventType || "—")}</td>
+        <td dir="ltr">${escapeHtml(event.detail || "—")}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function loadAIEvents() {
+  if (!el.aiEventsList) return;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) return;
+  try {
+    const res = await fetch(
+      `/api/ai-providers/events?limit=20&tenantId=${encodeURIComponent(tenantId)}`,
+      { credentials: "include", headers: authHeaders },
+    );
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("ai-events");
+    const body = await res.json();
+    state.aiEvents = Array.isArray(body.events) ? body.events : [];
+    renderAIEvents();
+  } catch {
+    state.aiEvents = [];
+    el.aiEventsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.models.events.error") || "تعذّر تحميل أحداث النماذج — حاول مرة أخرى")}</td></tr>`;
+  }
+}
+
 // ---------- AI Provider event listeners ----------
 el.aiProviderForm?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -2122,6 +2208,297 @@ el.aiProviderForm?.addEventListener("submit", (event) => {
 });
 el.aiProviderReset?.addEventListener("click", () => {
   resetAIProviderForm();
+});
+
+// ---------- Add-model flow: presets → discover → ticks → batch (Task 5) ----------
+//
+// One-flow add-model: pick a preset, type a group name + API key, discover
+// the provider's models, tick the ones to add (with an editable purpose per
+// row), then submit a single batch request. The API key is used for the
+// discover + batch calls only — it is cleared after a successful add and is
+// never rendered back into the page.
+
+// Static fallback preset ids (mirrors lib/ai/presets.js order) used when the
+// /api/ai-providers/presets endpoint is unavailable.
+const FALLBACK_AI_MODEL_PRESETS = ["nvidia", "deepseek", "google", "openai", "custom"];
+
+// Client mirror of lib/ai/presets.js (FAST_MODEL_HINTS checked before
+// STRONG_MODEL_HINTS) so each discovered row's purpose tag matches what the
+// batch endpoint stores when the admin doesn't override it. Keep both lists
+// in sync with the server module.
+const AI_FAST_PURPOSE_HINTS = ["mini", "nano", "flash", "lite", "small", "instant", "haiku", "8b", "7b", "6b", "4b", "3b", "1b"];
+const AI_STRONG_PURPOSE_HINTS = ["70b", "72b", "90b", "235b", "253b", "340b", "405b", "550b", "671b", "deepseek-r1", "deepseek-chat", "deepseek-v3", "gpt-4", "gpt-5", "o1", "o3", "ultra", "opus", "reasoning"];
+
+function aiModelPurposeHint(modelId) {
+  const id = String(modelId ?? "").toLowerCase();
+  if (!id) return "chat-fast";
+  if (AI_FAST_PURPOSE_HINTS.some((hint) => id.includes(hint))) return "chat-fast";
+  return AI_STRONG_PURPOSE_HINTS.some((hint) => id.includes(hint)) ? "chat-strong" : "chat-fast";
+}
+
+async function loadAIModelPresets() {
+  try {
+    const res = await fetch("/api/ai-providers/presets", { credentials: "include", headers: authHeaders });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("ai-presets");
+    const body = await res.json();
+    state.aiModelPresets = Array.isArray(body.presets) ? body.presets : [];
+  } catch {
+    // Keep the flow alive on the static fallback list.
+    state.aiModelPresets = [];
+  }
+  renderAIModelPresetOptions();
+}
+
+function renderAIModelPresetOptions() {
+  if (!el.aiAddPreset) return;
+  const ids = state.aiModelPresets.length
+    ? state.aiModelPresets.map((preset) => String(preset?.id ?? "")).filter(Boolean)
+    : FALLBACK_AI_MODEL_PRESETS;
+  const current = el.aiAddPreset.value;
+  el.aiAddPreset.innerHTML = ids
+    .map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`)
+    .join("");
+  // Default to nvidia when present, else the first preset; keep the current
+  // selection when it is still offered.
+  const preferred = ids.includes(current) ? current : ids.includes("nvidia") ? "nvidia" : ids[0];
+  el.aiAddPreset.value = preferred || "";
+  toggleAIAddBaseUrlField();
+}
+
+// True when the selected preset needs an owner-typed base URL (only custom).
+function aiAddPresetRequiresBaseUrl() {
+  const presetId = el.aiAddPreset?.value || "nvidia";
+  const known = state.aiModelPresets.find((preset) => preset?.id === presetId);
+  return known ? Boolean(known.requiresBaseUrl) : presetId === "custom";
+}
+
+function toggleAIAddBaseUrlField() {
+  if (!el.aiAddBaseUrlField) return;
+  el.aiAddBaseUrlField.hidden = !aiAddPresetRequiresBaseUrl();
+}
+
+async function discoverAIModels() {
+  if (!el.aiAddDiscover || el.aiAddDiscover.disabled) return false;
+  const preset = el.aiAddPreset.value || "nvidia";
+  const apiKey = el.aiAddApiKey.value;
+  const requiresBaseUrl = aiAddPresetRequiresBaseUrl();
+  const baseUrl = el.aiAddBaseUrl.value.trim();
+
+  if (!apiKey) {
+    setAIProvidersStatus(adminT("admin.models.add.keyRequired") || "مفتاح API مطلوب", "error");
+    el.aiAddApiKey.focus();
+    return false;
+  }
+  if (requiresBaseUrl && !baseUrl) {
+    setAIProvidersStatus(adminT("admin.models.add.baseUrlRequired") || "الرابط الأساسي مطلوب", "error");
+    el.aiAddBaseUrl.focus();
+    return false;
+  }
+
+  const discoverLabel = adminT("admin.models.add.discover") || "اكتشاف الموديلات";
+  const discoveringLabel = adminT("admin.models.add.discovering") || "جارٍ اكتشاف الموديلات…";
+  el.aiAddDiscover.disabled = true;
+  el.aiAddDiscover.textContent = discoveringLabel;
+  setAIProvidersStatus(discoveringLabel);
+  try {
+    const payload = { preset, apiKey };
+    if (requiresBaseUrl) payload.baseUrl = baseUrl;
+    const res = await fetch("/api/ai-providers/discover", {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setAIProvidersStatus(
+        body?.error?.message || adminT("admin.models.add.discoverError") || "تعذّر اكتشاف الموديلات — حاول مرة أخرى",
+        "error",
+      );
+      return false;
+    }
+    const models = Array.isArray(body.models) ? body.models : [];
+    state.aiDiscoveredModels = models
+      .map((model) => ({
+        id: String(model?.id ?? "").trim(),
+        purpose: aiModelPurposeHint(model?.id),
+        checked: true,
+      }))
+      .filter((model) => model.id);
+    renderAIDiscoveredModels();
+    setAIProvidersStatus("");
+    return true;
+  } catch {
+    setAIProvidersStatus(
+      adminT("admin.models.add.discoverError") || "تعذّر اكتشاف الموديلات — حاول مرة أخرى",
+      "error",
+    );
+    return false;
+  } finally {
+    if (el.aiAddDiscover) {
+      el.aiAddDiscover.disabled = false;
+      el.aiAddDiscover.textContent = discoverLabel;
+    }
+  }
+}
+
+function renderAIDiscoveredModels() {
+  if (!el.aiDiscoveredList) return;
+  if (!state.aiDiscoveredModels.length) {
+    el.aiDiscoveredList.innerHTML = `<p class="ysa-knowledge-empty">${escapeHtml(adminT("admin.models.add.discoveredEmpty") || "المزود مرجّعش موديلات")}</p>`;
+    el.aiDiscoveredList.hidden = false;
+    if (el.aiAddSubmit) el.aiAddSubmit.hidden = true;
+    return;
+  }
+  const fastLabel = adminT("admin.models.purpose.fast") || "سريع";
+  const strongLabel = adminT("admin.models.purpose.strong") || "قوي";
+  const purposeLabel = adminT("admin.models.add.purposeLabel") || "نوع الاستخدام";
+  el.aiDiscoveredList.innerHTML = state.aiDiscoveredModels
+    .map(
+      (model, index) => `<div class="ysa-discovered-row" data-ai-model-row="${index}">
+        <label class="ysa-discovered-check">
+          <input type="checkbox" data-ai-model-check="${index}"${model.checked ? " checked" : ""} />
+          <span dir="ltr">${escapeHtml(model.id)}</span>
+        </label>
+        <select class="ysa-select ysa-discovered-purpose" data-ai-model-purpose="${index}" aria-label="${escapeHtml(purposeLabel)}">
+          <option value="chat-fast"${model.purpose === "chat-fast" ? " selected" : ""}>${escapeHtml(fastLabel)}</option>
+          <option value="chat-strong"${model.purpose === "chat-strong" ? " selected" : ""}>${escapeHtml(strongLabel)}</option>
+        </select>
+      </div>`,
+    )
+    .join("");
+  el.aiDiscoveredList.hidden = false;
+  if (el.aiAddSubmit) el.aiAddSubmit.hidden = false;
+
+  // Wire the per-row controls back into state (real DOM only — the test
+  // harness's fake elements expose no children).
+  el.aiDiscoveredList.querySelectorAll("[data-ai-model-check]").forEach((input) => {
+    input.addEventListener("change", () => {
+      const index = Number(input.dataset.aiModelCheck);
+      if (state.aiDiscoveredModels[index]) state.aiDiscoveredModels[index].checked = input.checked;
+    });
+  });
+  el.aiDiscoveredList.querySelectorAll("[data-ai-model-purpose]").forEach((select) => {
+    select.addEventListener("change", () => {
+      const index = Number(select.dataset.aiModelPurpose);
+      if (state.aiDiscoveredModels[index]) state.aiDiscoveredModels[index].purpose = select.value;
+    });
+  });
+}
+
+async function submitAIModelsBatch() {
+  if (!el.aiAddSubmit || el.aiAddSubmit.disabled) return false;
+  const tenantId = state.settingsTenantId;
+  if (!tenantId) {
+    setAIProvidersStatus(adminT("admin.models.add.noTenant") || "اختر عميلاً أولاً", "error");
+    return false;
+  }
+  const preset = el.aiAddPreset.value || "nvidia";
+  const name = el.aiAddName.value.trim();
+  const apiKey = el.aiAddApiKey.value;
+  const requiresBaseUrl = aiAddPresetRequiresBaseUrl();
+  const baseUrl = el.aiAddBaseUrl.value.trim();
+  const selected = state.aiDiscoveredModels.filter((model) => model.checked !== false);
+
+  if (!name) {
+    setAIProvidersStatus(adminT("admin.models.add.nameRequired") || "اسم المجموعة مطلوب", "error");
+    el.aiAddName.focus();
+    return false;
+  }
+  if (!apiKey) {
+    setAIProvidersStatus(adminT("admin.models.add.keyRequired") || "مفتاح API مطلوب", "error");
+    el.aiAddApiKey.focus();
+    return false;
+  }
+  if (requiresBaseUrl && !baseUrl) {
+    setAIProvidersStatus(adminT("admin.models.add.baseUrlRequired") || "الرابط الأساسي مطلوب", "error");
+    el.aiAddBaseUrl.focus();
+    return false;
+  }
+  if (!selected.length) {
+    setAIProvidersStatus(adminT("admin.models.add.selectRequired") || "اختار موديل واحد على الأقل", "error");
+    return false;
+  }
+
+  const submitLabel = adminT("admin.models.add.submit") || "إضافة";
+  el.aiAddSubmit.disabled = true;
+  el.aiAddSubmit.textContent = adminT("admin.models.add.saving") || "جارٍ الإضافة…";
+  setAIProvidersStatus(adminT("admin.models.add.saving") || "جارٍ الإضافة…");
+  try {
+    const payload = {
+      tenantId,
+      preset,
+      apiKey,
+      name,
+      models: selected.map((model) => ({ id: model.id, purpose: model.purpose })),
+    };
+    if (requiresBaseUrl) payload.baseUrl = baseUrl;
+    const res = await fetch("/api/ai-providers/batch", {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      setAIProvidersStatus(
+        body?.error?.message || adminT("admin.models.add.error") || "تعذّرت إضافة الموديلات — حاول مرة أخرى",
+        "error",
+      );
+      return false;
+    }
+    const created = Array.isArray(body.providers) ? body.providers : [];
+    const failed = Array.isArray(body.failed) ? body.failed : [];
+    // Clear the used key and the discovered list, then refresh the providers.
+    el.aiAddApiKey.value = "";
+    state.aiDiscoveredModels = [];
+    renderAIDiscoveredModels();
+    await loadAIProviders();
+    let message = (adminT("admin.models.add.added") || "تمت إضافة {count} موديل ✅").replace(
+      "{count}",
+      String(created.length),
+    );
+    if (failed.length) {
+      const failedModels = failed.map((entry) => entry?.model).filter(Boolean).join("، ");
+      message += ` — ${adminT("admin.models.add.partialFailed") || "تعذّرت إضافة"}: ${failedModels}`;
+    }
+    setAIProvidersStatus(message, failed.length ? "error" : undefined);
+    return true;
+  } catch {
+    setAIProvidersStatus(
+      adminT("admin.models.add.error") || "تعذّرت إضافة الموديلات — حاول مرة أخرى",
+      "error",
+    );
+    return false;
+  } finally {
+    if (el.aiAddSubmit) {
+      el.aiAddSubmit.disabled = false;
+      el.aiAddSubmit.textContent = submitLabel;
+    }
+  }
+}
+
+el.aiAddModelsForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  discoverAIModels();
+});
+el.aiAddPreset?.addEventListener("change", () => {
+  toggleAIAddBaseUrlField();
+});
+el.aiAddSubmit?.addEventListener("click", () => {
+  submitAIModelsBatch();
 });
 
 // ---------- five-section navigation and support mode (Task 8) ----------
@@ -2220,7 +2597,7 @@ function renderUsageMonthly() {
   if (!el.usageBody) return;
   const rows = Array.isArray(state.usageMonthly?.tenants) ? state.usageMonthly.tenants : [];
   if (!rows.length) {
-    el.usageBody.innerHTML = `<tr><td colspan="6" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.usage.empty") || "مفيش استخدام مسجل للشهر ده")}</td></tr>`;
+    el.usageBody.innerHTML = `<tr><td colspan="7" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.usage.empty") || "مفيش استخدام مسجل للشهر ده")}</td></tr>`;
     return;
   }
   el.usageBody.innerHTML = rows
@@ -2230,6 +2607,9 @@ function renderUsageMonthly() {
         Object.entries(row.byProvider || {})
           .map(([provider, tokens]) => `${escapeHtml(provider)}: ${escapeHtml(String(tokens))}`)
           .join(" · ") || "—";
+      // Task 6 / Review Focus #4: how often the tenant hit its daily cap this
+      // month. Tenants without the field honestly report 0.
+      const rateLimited = escapeHtml(Number(row.rateLimitedEvents || 0).toLocaleString());
       return `<tr>
         <td>${escapeHtml(row.tenantName || "—")}</td>
         <td>${escapeHtml(Number(row.tokens || 0).toLocaleString())}</td>
@@ -2237,6 +2617,7 @@ function renderUsageMonthly() {
         <td>${escapeHtml(Number(row.cost || 0).toFixed(4))} $</td>
         <td>${byProvider}</td>
         <td>${escapeHtml(String(cap.tokensLimit ?? "—"))} / ${escapeHtml(String(cap.messagesLimit ?? "—"))}</td>
+        <td>${rateLimited}</td>
       </tr>`;
     })
     .join("");
@@ -2493,6 +2874,159 @@ el.accountCreateForm?.addEventListener("submit", (event) => {
 el.accountResetSubmit?.addEventListener("click", () => submitAccountReset());
 el.accountResetCancel?.addEventListener("click", () => cancelAccountReset());
 
+// ---------- knowledge gaps per client (Task 10 APIs, Task 11 UI) ----------
+// The ask-and-learn loop's admin surface: the selected tenant's knowledge
+// gaps (open/closed counts + avg time-to-answer from the summary), the gap
+// list, and an inline close form wired to POST /api/admin/knowledge-gaps/:id/close.
+
+function setGapsStatus(text, tone) {
+  setSectionStatus(el.gapsStatus, text, tone);
+}
+
+function renderGapsTenantOptions() {
+  if (!el.gapsTenant) return;
+  el.gapsTenant.innerHTML = state.tenants
+    .map(
+      (tenant) =>
+        `<option value="${escapeHtml(tenant.id)}">${escapeHtml(tenant.name)} (${escapeHtml(tenant.slug)})</option>`,
+    )
+    .join("");
+}
+
+// Human-readable avg time-to-answer from milliseconds — the two largest
+// non-zero units, never a raw millisecond dump. Zero (nothing closed yet)
+// renders as an em dash, not a fabricated number.
+function formatGapAvgTime(value) {
+  const totalMs = Math.max(Number(value) || 0, 0);
+  if (!totalMs) return "—";
+  const totalSeconds = Math.round(totalMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+  if (hours) parts.push(`${hours} ${adminT("admin.gaps.avgHours") || "ساعة"}`);
+  if (minutes) parts.push(`${minutes} ${adminT("admin.gaps.avgMinutes") || "دقيقة"}`);
+  if (!hours && seconds) parts.push(`${seconds} ${adminT("admin.gaps.avgSeconds") || "ثانية"}`);
+  return parts.join(" ") || "—";
+}
+
+function renderTenantGaps() {
+  if (!el.gapsList) return;
+  const summary = state.gapsSummary || {};
+  if (el.gapsOpen) el.gapsOpen.textContent = String(Number(summary.open) || 0);
+  if (el.gapsClosed) el.gapsClosed.textContent = String(Number(summary.closed) || 0);
+  if (el.gapsAvg) el.gapsAvg.textContent = formatGapAvgTime(summary.avgTimeToAnswerMs);
+
+  if (!state.gaps.length) {
+    el.gapsList.innerHTML = `<tr><td colspan="4" class="ysa-knowledge-empty">${escapeHtml(adminT("admin.gaps.empty") || "مفيش فجوات معرفية لسه")}</td></tr>`;
+    return;
+  }
+  el.gapsList.innerHTML = state.gaps
+    .map((gap) => {
+      const isOpen = gap.status === "open";
+      const statusLabel = isOpen
+        ? adminT("admin.gaps.statusOpen") || "مفتوح"
+        : adminT("admin.gaps.statusClosed") || "متجاوب عليه";
+      const answer = gap.answer ? String(gap.answer) : "—";
+      const action = isOpen
+        ? `<button type="button" class="ysa-action-btn" data-gap-answer="${escapeHtml(gap.id)}">${escapeHtml(adminT("admin.gaps.answerAction") || "أجب")}</button>`
+        : "";
+      return `<tr>
+        <td>${escapeHtml(gap.question || "—")}</td>
+        <td>${escapeHtml(answer)}</td>
+        <td><span class="ysa-badge ${isOpen ? "ysa-badge-warm" : "ysa-badge-cold"}">${escapeHtml(statusLabel)}</span></td>
+        <td class="ysa-actions">${action}</td>
+      </tr>`;
+    })
+    .join("");
+
+  el.gapsList.querySelectorAll("[data-gap-answer]").forEach((button) => {
+    button.addEventListener("click", () => startGapClose(button.dataset.gapAnswer));
+  });
+}
+
+function startGapClose(gapId) {
+  state.gapsAnswerGapId = String(gapId || "");
+  const gap = state.gaps.find((item) => item.id === state.gapsAnswerGapId);
+  if (el.gapsCloseTarget) el.gapsCloseTarget.textContent = gap?.question || state.gapsAnswerGapId;
+  el.gapsAnswer?.focus?.();
+}
+
+async function closeKnowledgeGapAnswer() {
+  const gapId = state.gapsAnswerGapId;
+  if (!gapId) {
+    setGapsStatus(adminT("admin.gaps.needGap") || "اختار سؤال من القائمة الأول", "error");
+    return false;
+  }
+  const answer = String(el.gapsAnswer?.value || "").trim();
+  if (!answer) {
+    setGapsStatus(adminT("admin.gaps.answerRequired") || "الإجابة مطلوبة", "error");
+    return false;
+  }
+  try {
+    const res = await fetch(`/api/admin/knowledge-gaps/${encodeURIComponent(gapId)}/close`, {
+      method: "POST",
+      credentials: "include",
+      headers: authHeaders,
+      body: JSON.stringify({ answer }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return false;
+    }
+    if (!res.ok) {
+      const message =
+        body?.error?.code === "GAP_NOT_FOUND"
+          ? adminT("admin.gaps.notFound") || "السؤال ده مش موجود"
+          : adminT("admin.gaps.closeError") || "تعذّر تسجيل الإجابة — حاول مرة أخرى";
+      setGapsStatus(message, "error");
+      return false;
+    }
+    if (el.gapsAnswer) el.gapsAnswer.value = "";
+    state.gapsAnswerGapId = "";
+    if (el.gapsCloseTarget) el.gapsCloseTarget.textContent = "";
+    await loadTenantGaps(state.gapsTenantId);
+    setGapsStatus(adminT("admin.gaps.closeDone") || "تم تسجيل الإجابة ✅");
+    return true;
+  } catch {
+    setGapsStatus(adminT("admin.gaps.closeError") || "تعذّر تسجيل الإجابة — حاول مرة أخرى", "error");
+    return false;
+  }
+}
+
+async function loadTenantGaps(tenantId) {
+  if (!el.gapsList) return;
+  const id = String(tenantId || el.gapsTenant?.value || state.gapsTenantId || "");
+  if (!id) return;
+  state.gapsTenantId = id;
+  setGapsStatus(adminT("admin.gaps.loading") || "جارٍ تحميل الفجوات…");
+  try {
+    const res = await fetch(`/api/admin/knowledge-gaps?tenantId=${encodeURIComponent(id)}`, {
+      credentials: "include",
+      headers: authHeaders,
+    });
+    if (res.status === 401) {
+      window.location.href = "/admin-login.html";
+      return;
+    }
+    if (!res.ok) throw new Error("gaps");
+    const body = await res.json();
+    state.gaps = Array.isArray(body.gaps) ? body.gaps : [];
+    state.gapsSummary = body.summary && typeof body.summary === "object" ? body.summary : null;
+    renderTenantGaps();
+    setGapsStatus("");
+  } catch {
+    setGapsStatus(adminT("admin.gaps.error") || "تعذّر تحميل الفجوات — حاول مرة أخرى", "error");
+  }
+}
+
+el.gapsTenant?.addEventListener("change", () => loadTenantGaps(el.gapsTenant.value));
+el.gapsCloseForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  closeKnowledgeGapAnswer();
+});
+
 // ---------- session pause/resume (human takeover, Task 8 UI) ----------
 function currentSessionTenantId() {
   return state.settingsTenantId || state.accountsTenantId || el.accountsTenant?.value || "";
@@ -2666,7 +3200,7 @@ el.logout.addEventListener("click", async () => {
 const authed = await ensureAuthed();
 if (authed) {
   await loadSettings();
-  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders()]);
+  await Promise.all([loadLeads(), loadAnalytics(), loadChannels(), loadKnowledge(), loadAIUsage(), loadAIProviders(), loadAIEvents(), loadAIModelPresets()]);
   // Task 8 five-section loaders. Every loader is guarded by element presence,
   // so a partially rendered page can never throw here.
   if (el.usageMonth && !el.usageMonth.value) el.usageMonth.value = new Date().toISOString().slice(0, 7);
@@ -2674,6 +3208,11 @@ if (authed) {
   renderAccountsTenantOptions();
   if (el.accountsTenant && state.accountsTenantId) el.accountsTenant.value = state.accountsTenantId;
   await loadTenantAccounts(state.accountsTenantId);
+  // Task 11 gaps panel: same selected tenant as the accounts panel by default.
+  state.gapsTenantId = state.accountsTenantId;
+  renderGapsTenantOptions();
+  if (el.gapsTenant && state.gapsTenantId) el.gapsTenant.value = state.gapsTenantId;
+  loadTenantGaps(state.gapsTenantId);
   loadOverview();
   loadUsageMonthly();
   loadSystemHealth();

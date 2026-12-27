@@ -1,10 +1,8 @@
 // Phase 2 real AI chat endpoint handler.
 
 import { createAiAdapter } from "../lib/ai/index.js";
-import { createProviderRegistry } from "../lib/ai/provider-registry.js";
-import { query } from "../lib/database.js";
-import { validateBaseUrl } from "./ai-providers.js";
-import { createSafeFetch } from "../lib/url-safety.js";
+import { checkProviderRateLimit, getProviderRateLimitStore } from "../lib/ai/provider-rate-limit.js";
+import { getSharedProviderRegistry } from "../lib/ai/shared-registry.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
 import {
@@ -21,17 +19,26 @@ import {
   maybeAnswerKnowledge,
 } from "../lib/knowledge/answer.js";
 import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
+import { recordKnowledgeGap } from "../lib/knowledge/gaps.js";
+import {
+  ASK_AND_LEARN_REPLY,
+  buildGuardrailSystemPrompt,
+  evaluateGuardrails,
+  injectTenantContext,
+  recordGuardrailViolation,
+} from "../lib/llm/guardrails.js";
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
-import { createProviderRateLimitStore } from "../lib/rate-limit-store.js";
 import {
   createNotification,
   getChannelSession,
+  insertLLMEvent,
   linkConversationsToLead,
   saveConversation,
   saveLead,
   upsertChannelSession,
 } from "../lib/db-service.js";
+import { checkRateLimit } from "../lib/llm/cost-tracking.js";
 import { validatePhone } from "../lib/phones.js";
 import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
@@ -42,58 +49,16 @@ import { sendLeadWebhook } from "../lib/webhook.js";
 // visitor id when present and by the embed clientId otherwise (design §7.1).
 const WEB_CHANNEL = "web";
 
-// Provider registry instance (lazy-initialized)
-let providerRegistry = null;
-let providerRegistryError = null;
-function getProviderRegistry() {
-  if (providerRegistry) return providerRegistry;
-  if (providerRegistryError) {
-    // Return a mock registry that returns empty chains
-    return {
-      generateReplyWithProviders: async () => null,
-    };
-  }
-  try {
-    const safeFetch = createSafeFetch();
-    providerRegistry = createProviderRegistry({
-      query,
-      validateBaseUrl,
-      fetchImpl: (...args) => safeFetch(...args),
-    });
-  } catch (err) {
-    // Database not configured or other error - use mock registry
-    providerRegistryError = err;
-    providerRegistry = {
-      generateReplyWithProviders: async () => null,
-    };
-  }
-  return providerRegistry;
-}
+// The provider registry is the shared singleton (lib/ai/shared-registry.js):
+// one instance process-wide, wired with the health-event sink and usage hook.
+// When the database wiring fails the accessor returns a mock registry that
+// yields no providers, and the chat falls back to the default adapter.
 
-// Shared provider rate limit store (uses Redis in production, memory in dev/test)
-let providerRateLimitStore = null;
-
-export function getProviderRateLimitStore() {
-  if (!providerRateLimitStore) {
-    providerRateLimitStore = createProviderRateLimitStore();
-  }
-  return providerRateLimitStore;
-}
-
-/**
- * Checks if a provider is rate limited based on its RPM limit.
- * Uses shared atomic store (Redis in production, memory in dev/test).
- * Key format: `provider:<tenantId>:<providerId>` - ensures tenant/provider isolation.
- * 
- * @param {Object} provider - Provider with id and rateLimitRpm
- * @param {string} tenantId - Tenant ID for isolation
- * @returns {Promise<{allowed: boolean, totalHits: number, resetTime: number, reason?: string}>}
- */
-export async function checkProviderRateLimit(provider, tenantId) {
-  const store = getProviderRateLimitStore();
-  const limit = provider.rateLimitRpm || 60;
-  return store.checkLimit(tenantId, provider.id, limit);
-}
+// Provider rate-limit helpers live in lib/ai/provider-rate-limit.js (shared
+// with the channel path, which must not import from api/); re-exported here
+// for backward compatibility with existing consumers (src/server.js and the
+// rate-limit isolation tests import them from this module).
+export { checkProviderRateLimit, getProviderRateLimitStore };
 
 /**
  * Resolve a tenant identifier (ID or slug) to its canonical tenant ID.
@@ -567,24 +532,114 @@ export async function chatHandler(req, res) {
     logError(error);
   }
 
-  // Try configured providers first (tenant-specific, then global)
-  const registry = getProviderRegistry();
-  const aiArgs = {
-    message,
-    quickReply,
-    state: engineState,
-    systemPrompt: buildSystemPrompt(template),
-    tools,
-    executeTool,
-  };
+  // Daily usage cap (Review Focus #3/#4): once the tenant crossed
+  // LLM_MAX_TOKENS/MESSAGES_PER_TENANT_PER_DAY no provider call happens for
+  // the rest of the day. The cap event is recorded best-effort and the turn
+  // falls through to the deterministic adapter exactly like the no-providers
+  // path — the customer never sees an error. A failing cap check is logged
+  // and never breaks the chat.
+  let aiResult = null;
+  let usageLimited = false;
+  try {
+    const limit = await checkRateLimit(canonicalTenantId);
+    usageLimited = Boolean(limit?.limited);
+    if (usageLimited) {
+      try {
+        await insertLLMEvent({
+          tenantId: canonicalTenantId,
+          eventType: "rate_limit_exceeded",
+          detail: limit.reason,
+        });
+      } catch (error) {
+        logError(error);
+      }
+    }
+  } catch (error) {
+    logError(error);
+  }
 
-  let aiResult = await registry.generateReplyWithProviders({
-    tenantId: canonicalTenantId,
-    args: aiArgs,
-    checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
-  });
+  if (!usageLimited) {
+    // Guardrail context for the provider path: the tenant's knowledge for
+    // this turn, injected into the strict system prompt. Best-effort — a
+    // failing search degrades to an empty context block (the prompt then says
+    // no context is available this turn), never breaks the chat.
+    let context = { block: "", matched: false, results: [] };
+    try {
+      context = await injectTenantContext({ tenantId: canonicalTenantId, query: promptText });
+    } catch (error) {
+      logError(error);
+    }
 
-  // Fall back to default adapter if no configured providers or all failed
+    // Try configured providers first (purpose-matched, health-filtered chain).
+    // The provider path runs the guardrail prompt contract (company identity +
+    // strict rules + the injected context); the deterministic adapter below
+    // keeps its own buildSystemPrompt behaviour.
+    const registry = getSharedProviderRegistry();
+    const aiArgs = {
+      message,
+      quickReply,
+      state: engineState,
+      systemPrompt: buildGuardrailSystemPrompt({
+        companyName: config.companyName || config.name,
+        industry: config.industry || template.industry,
+        contextBlock: context.block,
+      }),
+      tools,
+      executeTool,
+    };
+
+    aiResult = await registry.generateReplyWithProviders({
+      tenantId: canonicalTenantId,
+      args: aiArgs,
+      checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
+    });
+
+    // Post-checks on the registry (LLM) result only — the deterministic
+    // adapter path below is never gated.
+    if (aiResult) {
+      if (aiResult.cannotAnswer === true) {
+        // The model could not answer from the tenant's context: the customer
+        // gets the ask-and-learn reply and the question is recorded as a
+        // knowledge gap for the team (best-effort — a failing write never
+        // breaks the turn).
+        aiResult.reply = ASK_AND_LEARN_REPLY;
+        await recordKnowledgeGap({
+          tenantId: canonicalTenantId,
+          question: promptText,
+          channel: WEB_CHANNEL,
+          leadId: session?.leadId || null,
+        });
+      } else {
+        const verdict = evaluateGuardrails({ reply: aiResult.reply, contextText: context.block });
+        if (!verdict.ok) {
+          // Ungrounded / off-topic / non-Arabic output never reaches the
+          // customer: the deterministic adapter answers instead (same args as
+          // the no-provider fallback) and the violation is recorded
+          // best-effort.
+          const adapter = createAiAdapter();
+          aiResult = await adapter.generateReply({
+            message,
+            quickReply,
+            state: engineState,
+            systemPrompt: buildSystemPrompt(template),
+            tenantConfig: config,
+            template,
+            tools,
+            executeTool,
+          });
+          await recordGuardrailViolation({
+            tenantId: canonicalTenantId,
+            providerName: null,
+            model: null,
+            violations: verdict.violations,
+          });
+        }
+      }
+    }
+  }
+
+  // Fall back to default adapter if no configured providers, all failed, or
+  // the daily usage cap is hit
   if (!aiResult) {
     const adapter = createAiAdapter();
     aiResult = await adapter.generateReply({

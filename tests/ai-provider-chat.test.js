@@ -265,5 +265,55 @@ describe("ai-provider-chat fallback", () => {
       expect(capturedArgs.messages[1].role).toBe("user");
       expect(capturedArgs.messages[1].content).toBe("hello");
     });
+
+    it("builds the chat URL through the URL builder (chat gains its missing /v1)", async () => {
+      const provider = makeRow({
+        base_url: "https://integrate.api.nvidia.com",
+        preset: "nvidia",
+        model: "qwen/qwen3-235b-a22b",
+      });
+      mockQuery.mockResolvedValueOnce({ rows: [provider] });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      let calledUrl = null;
+      mockFetchImpl.mockImplementation(async (url) => {
+        calledUrl = url;
+        return { ok: true, json: async () => ({ choices: [{ message: { content: '{"reply": "ok"}' } }] }) };
+      });
+
+      const result = await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hello" },
+        checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
+      });
+
+      expect(result).not.toBeNull();
+      expect(calledUrl).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
+    });
+
+    it("builds the google chat URL with the /v1beta/openai prefix", async () => {
+      const provider = makeRow({
+        base_url: "https://generativelanguage.googleapis.com",
+        preset: "google",
+        model: "gemini-2.0-flash",
+      });
+      mockQuery.mockResolvedValueOnce({ rows: [provider] });
+      mockQuery.mockResolvedValueOnce({ rows: [] });
+
+      let calledUrl = null;
+      mockFetchImpl.mockImplementation(async (url) => {
+        calledUrl = url;
+        return { ok: true, json: async () => ({ choices: [{ message: { content: '{"reply": "ok"}' } }] }) };
+      });
+
+      const result = await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hello" },
+        checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }),
+      });
+
+      expect(result).not.toBeNull();
+      expect(calledUrl).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    });
   });
 });

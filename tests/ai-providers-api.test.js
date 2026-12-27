@@ -47,21 +47,46 @@ const ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef01234567
 const API_KEY_MASK = "********";
 
 let stored = [];
+let seededEvents = [];
 
 function resetStore() {
   stored = [];
+  seededEvents = [];
   query.mockImplementation(async (sql, params) => {
     const s = String(sql || "");
     const lower = s.toLowerCase().trim();
 
+    // SELECT ... FROM llm_events (admin events endpoint via listLLMEvents)
+    if (lower.includes("from llm_events")) {
+      let rows = [...seededEvents];
+      if (lower.includes("tenant_id is null or tenant_id = ''")) {
+        // Global bucket: NULL and '' tenant rows (constant SQL, no param).
+        rows = rows.filter((r) => r.tenant_id === null || r.tenant_id === "");
+      } else if (lower.includes("tenant_id = $1")) {
+        rows = rows.filter((r) => r.tenant_id === params[0]);
+      }
+      if (lower.includes("event_type = $")) {
+        const typeParam = lower.includes("tenant_id = $1") ? params[1] : params[0];
+        rows = rows.filter((r) => r.event_type === typeParam);
+      }
+      const limitParam = Number(params[params.length - 1]) || 50;
+      return { rows: rows.slice(0, limitParam) };
+    }
+
     // INSERT ... RETURNING
     if (lower.startsWith("insert into ai_providers")) {
-      const [id, tenantId, name, baseUrlVal, model, apiKeyEncrypted, enabled, priority, rateLimitRpm, rateLimitTpm, monthlyBudgetUsd, createdAt, updatedAt] = params;
+      const [id, tenantId, name, baseUrlVal, model, apiKeyEncrypted, enabled, priority, rateLimitRpm, rateLimitTpm, monthlyBudgetUsd, preset, purpose, createdAt, updatedAt] = params;
       const row = {
         id, tenant_id: tenantId, name, base_url: baseUrlVal, model,
         api_key_encrypted: apiKeyEncrypted, enabled, priority,
         rate_limit_rpm: rateLimitRpm, rate_limit_tpm: rateLimitTpm,
-        monthly_budget_usd: monthlyBudgetUsd, created_at: createdAt, updated_at: updatedAt,
+        monthly_budget_usd: monthlyBudgetUsd,
+        // Milestone-2 columns: preset/purpose are inserted; the health
+        // columns take their DB defaults (migration v7).
+        preset, purpose,
+        status: "healthy", last_error: null, consecutive_failures: 0,
+        last_checked_at: null, cooldown_until: null,
+        created_at: createdAt, updated_at: updatedAt,
       };
       stored.push(row);
       return { rows: [row] };
@@ -88,6 +113,8 @@ function resetStore() {
         else if (col === "base_url") row.base_url = value;
         else if (col === "api_key_encrypted") row.api_key_encrypted = value;
         else if (col === "model") row.model = value;
+        else if (col === "preset") row.preset = value;
+        else if (col === "purpose") row.purpose = value;
       });
       return { rows: [row] };
     }
@@ -170,6 +197,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function seedEvent(overrides = {}) {
+  const row = {
+    id: "evt-1",
+    tenant_id: "tenant-1",
+    provider_id: "prov-seed-1",
+    provider_name: "openai",
+    model: "gpt-4o-mini",
+    event_type: "provider_failure",
+    detail: "HTTP 500",
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+  seededEvents.push(row);
+  return row;
+}
+
 function seedProvider(overrides = {}) {
   const row = {
     id: "prov-seed-1",
@@ -183,6 +226,14 @@ function seedProvider(overrides = {}) {
     rate_limit_rpm: 60,
     rate_limit_tpm: 100000,
     monthly_budget_usd: 100,
+    // Milestone-2 columns (migration v7 defaults)
+    preset: "custom",
+    purpose: "chat-fast",
+    status: "healthy",
+    last_error: null,
+    consecutive_failures: 0,
+    last_checked_at: null,
+    cooldown_until: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     ...overrides,
@@ -224,6 +275,11 @@ describe("401 unauthenticated", () => {
     const { response } = await request("/api/ai-providers/prov-1/test", { method: "POST", auth: false });
     expect(response.status).toBe(401);
   });
+
+  it("GET /api/ai-providers/events requires admin", async () => {
+    const { response } = await request("/api/ai-providers/events", { auth: false });
+    expect(response.status).toBe(401);
+  });
 });
 
 describe("GET /api/ai-providers — masked list", () => {
@@ -245,6 +301,84 @@ describe("GET /api/ai-providers — masked list", () => {
     const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
     expect(response.status).toBe(200);
     expect(json.providers).toEqual([]);
+  });
+
+  it("exposes preset/purpose/status/health fields and never the key", async () => {
+    seedProvider({
+      preset: "nvidia",
+      purpose: "chat-strong",
+      status: "suspect",
+      last_error: "Connection failed",
+      consecutive_failures: 2,
+    });
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    const p = json.providers[0];
+    expect(p.preset).toBe("nvidia");
+    expect(p.purpose).toBe("chat-strong");
+    expect(p.status).toBe("suspect");
+    expect(p.lastError).toBe("Connection failed");
+    expect(p.consecutiveFailures).toBe(2);
+    expect(p.apiKey).toBeUndefined();
+    expect(p.api_key_encrypted).toBeUndefined();
+    expect(JSON.stringify(json)).not.toContain(MASK_KEY);
+  });
+});
+
+describe("GET /api/ai-providers/events — admin model events", () => {
+  it("returns events mapped from listLLMEvents with filters passed through", async () => {
+    seedEvent({ id: "evt-a", event_type: "provider_failure", detail: "HTTP 500" });
+    seedEvent({ id: "evt-b", event_type: "provider_down", detail: "HTTP 503" });
+    seedEvent({ id: "evt-c", tenant_id: "tenant-2", event_type: "provider_failure" });
+
+    const { response, json } = await request("/api/ai-providers/events?tenantId=tenant-1&type=provider_failure&limit=10");
+    expect(response.status).toBe(200);
+    expect(Array.isArray(json.events)).toBe(true);
+    expect(json.events).toHaveLength(1);
+    expect(json.events[0]).toMatchObject({
+      id: "evt-a",
+      tenantId: "tenant-1",
+      providerName: "openai",
+      eventType: "provider_failure",
+      detail: "HTTP 500",
+    });
+    // The events SELECT ran with the limit as the final parameter.
+    const eventsCall = query.mock.calls.find((call) => String(call[0]).includes("FROM llm_events"));
+    expect(eventsCall).toBeDefined();
+    expect(eventsCall[1][eventsCall[1].length - 1]).toBe(10);
+  });
+
+  it("defaults the limit and returns an empty list when nothing is recorded", async () => {
+    const { response, json } = await request("/api/ai-providers/events");
+    expect(response.status).toBe(200);
+    expect(json.events).toEqual([]);
+  });
+
+  it("distinguishes absent tenantId (all events), empty ?tenantId= (global bucket) and ?tenantId=x (exact match)", async () => {
+    seedEvent({ id: "evt-tenant", tenant_id: "tenant-1", event_type: "provider_failure", detail: "HTTP 500" });
+    seedEvent({ id: "evt-null-tenant", tenant_id: null, event_type: "provider_restored", detail: "Recovered via health probe" });
+    seedEvent({ id: "evt-empty-tenant", tenant_id: "", event_type: "provider_down", detail: "cooldown applied" });
+
+    // Absent parameter → no tenant filter → every event.
+    const all = await request("/api/ai-providers/events?limit=10");
+    expect(all.response.status).toBe(200);
+    expect(all.json.events).toHaveLength(3);
+
+    // Present but empty → the global bucket: NULL and '' tenant rows only —
+    // must NOT collapse into "no filter" and must match production rows
+    // (insertLLMEvent stores the no-tenant representation as NULL).
+    const globalOnly = await request("/api/ai-providers/events?tenantId=&limit=10");
+    expect(globalOnly.response.status).toBe(200);
+    expect(globalOnly.json.events).toHaveLength(2);
+    expect(globalOnly.json.events.map((event) => event.id).sort()).toEqual(["evt-empty-tenant", "evt-null-tenant"]);
+    expect(globalOnly.json.events.find((event) => event.id === "evt-null-tenant").tenantId).toBeNull();
+    expect(globalOnly.json.events.find((event) => event.id === "evt-empty-tenant").tenantId).toBe("");
+
+    // Present with a value → exact match.
+    const exact = await request("/api/ai-providers/events?tenantId=tenant-1&limit=10");
+    expect(exact.response.status).toBe(200);
+    expect(exact.json.events).toHaveLength(1);
+    expect(exact.json.events[0]).toMatchObject({ id: "evt-tenant", tenantId: "tenant-1" });
   });
 });
 
@@ -305,6 +439,46 @@ describe("POST /api/ai-providers — create", () => {
       body: { tenantId: "tenant-1", name: "x", baseUrl: "https://api.example.com", apiKey: "k" },
     });
     expect(noModel.response.status).toBe(400);
+  });
+
+  it("creates with a preset: normalizes the base URL and applies the purpose heuristic", async () => {
+    const { response, json } = await request("/api/ai-providers", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        name: "nvidia-qwen",
+        baseUrl: "https://integrate.api.nvidia.com/v1",
+        apiKey: MASK_KEY,
+        model: "qwen/qwen3-235b-a22b",
+        preset: "nvidia",
+      },
+    });
+    expect(response.status).toBe(201);
+    expect(json.provider).toMatchObject({
+      name: "nvidia-qwen",
+      baseUrl: "https://integrate.api.nvidia.com",
+      model: "qwen/qwen3-235b-a22b",
+      preset: "nvidia",
+      purpose: "chat-strong",
+      status: "healthy",
+    });
+    expect(json.provider.apiKey).toBeUndefined();
+    expect(JSON.stringify(json)).not.toContain(MASK_KEY);
+  });
+
+  it("rejects an unknown preset", async () => {
+    const { response } = await request("/api/ai-providers", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        name: "x",
+        baseUrl: "https://api.example.com",
+        apiKey: MASK_KEY,
+        model: "m",
+        preset: "nope",
+      },
+    });
+    expect(response.status).toBe(400);
   });
 });
 
@@ -378,6 +552,38 @@ describe("PATCH /api/ai-providers/:id — masked edit preserving the key", () =>
     expect(json.provider.enabled).toBe(false);
     const row = stored.find((r) => r.id === "prov-seed-1");
     expect(decryptSecret(row.api_key_encrypted)).toBe(MASK_KEY);
+  });
+
+  it("PATCH updates preset and purpose", async () => {
+    seedProvider();
+    const { response, json } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { preset: "openai", purpose: "chat-strong" },
+    });
+    expect(response.status).toBe(200);
+    expect(json.provider.preset).toBe("openai");
+    expect(json.provider.purpose).toBe("chat-strong");
+    const row = stored.find((r) => r.id === "prov-seed-1");
+    expect(row.preset).toBe("openai");
+    expect(row.purpose).toBe("chat-strong");
+  });
+
+  it("PATCH rejects an unknown preset", async () => {
+    seedProvider();
+    const { response } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { preset: "nope" },
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("PATCH rejects an invalid purpose", async () => {
+    seedProvider();
+    const { response } = await request("/api/ai-providers/prov-seed-1", {
+      method: "PATCH",
+      body: { purpose: "smart" },
+    });
+    expect(response.status).toBe(400);
   });
 });
 

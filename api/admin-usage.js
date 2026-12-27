@@ -11,7 +11,13 @@ import { isDatabaseConfigured, testConnection } from "../lib/database.js";
 import { getAppliedSchemaVersion } from "../lib/migrate.js";
 import { classifyScore } from "../lib/scoring.js";
 import { config } from "../lib/config.js";
-import { getLeads, getProviderCounts, listLLMUsageInRange, listTenants } from "../lib/db-service.js";
+import {
+  getLeads,
+  getProviderCounts,
+  listLLMEvents,
+  listLLMUsageInRange,
+  listTenants,
+} from "../lib/db-service.js";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const INTERNAL_ERROR = {
@@ -42,12 +48,14 @@ function monthBounds(monthKey) {
 /**
  * GET /api/admin/usage/monthly?month=YYYY-MM
  * → { month, tenants: [{ tenantId, tenantName, tokens, messages, cost,
- *    byProvider, dailyCap: { tokensLimit, messagesLimit } }] }
+ *    byProvider, rateLimitedEvents, dailyCap: { tokensLimit, messagesLimit } }] }
  *
  * Groups by the stored UTC date string inside the month; every tenant with at
  * least one in-month row appears (even when its sums are zero), sorted by
  * tenantId. A usage row whose tenant row is gone still renders with the
- * em-dash placeholder name.
+ * em-dash placeholder name. `rateLimitedEvents` counts the tenant's
+ * `rate_limit_exceeded` llm_events dated inside the month (Review Focus #4);
+ * tenants without events report 0.
  */
 export async function adminMonthlyUsageHandler(req, res) {
   try {
@@ -61,8 +69,25 @@ export async function adminMonthlyUsageHandler(req, res) {
       monthKey = candidate;
     }
     const { from, to } = monthBounds(monthKey);
-    const [rows, tenants] = await Promise.all([listLLMUsageInRange({ from, to }), listTenants()]);
+    const [rows, tenants, events] = await Promise.all([
+      listLLMUsageInRange({ from, to }),
+      listTenants(),
+      // Review Focus #4: how often each tenant hit its daily cap this month.
+      // Bounded at the 500-row listLLMEvents clamp; tenants without events
+      // simply report 0 below.
+      listLLMEvents({
+        eventType: "rate_limit_exceeded",
+        from: `${from}T00:00:00.000Z`,
+        to: `${to}T23:59:59.999Z`,
+        limit: 500,
+      }),
+    ]);
     const nameById = new Map(tenants.map((tenant) => [tenant.id, tenant.name]));
+    const rateLimitedByTenant = new Map();
+    for (const event of events) {
+      const tenantId = event?.tenantId ?? "";
+      rateLimitedByTenant.set(tenantId, (rateLimitedByTenant.get(tenantId) || 0) + 1);
+    }
 
     const byTenant = new Map();
     for (const row of rows) {
@@ -94,6 +119,7 @@ export async function adminMonthlyUsageHandler(req, res) {
         messages: entry.messages,
         cost: Number(entry.cost.toFixed(4)),
         byProvider: entry.byProvider,
+        rateLimitedEvents: rateLimitedByTenant.get(entry.tenantId) || 0,
         dailyCap,
       }));
     return res.json({ month: monthKey, tenants: tenantRows });
