@@ -31,7 +31,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 const {
   mockGetSharedProviderRegistry,
@@ -107,6 +107,10 @@ vi.mock("../lib/security.js", async (importOriginal) => {
 
 import { chatHandler } from "../api/chat.js";
 import { evaluateGuardrails } from "../lib/llm/guardrails.js";
+import { getRuleBasedResponse, hybridProcess } from "../lib/llm/hybrid-engine.js";
+import { getTemplate } from "../lib/templates/index.js";
+import { clearProviders, registerProvider, setFallbackChain } from "../lib/llm/registry.js";
+import { LLMProviderInterface } from "../lib/llm/provider-interface.js";
 import { normalizeArabicText } from "../lib/knowledge/search-terms.js";
 import {
   createKnowledgeFile,
@@ -128,6 +132,10 @@ const DETERMINISTIC_REPLY = "الرد الحتمي من المحرك";
 // Yields the search terms [شقه, التجمع] (بكام/في are stopwords), both present
 // in the seeded row's search text, so the real keyword search matches.
 const QUESTION = "بكام شقة في التجمع؟";
+// Matches an LLM_FALLBACK_TRIGGER (مترو / قريب من) and yields no rule-engine
+// extraction, so the hybrid engine consults the LLM sources — the env-pin
+// entry message (same as tests/hybrid-shared-pool.test.js).
+const TRIGGER_MESSAGE = "هل الشقة قريبة من المترو؟";
 
 // The four adversarial classes: each scripted model reply the §5.6 layer must
 // discard. `leak` is a distinctive substring of the reply that must never
@@ -360,6 +368,144 @@ describe("web chat path — four adversarial classes end-to-end (api/chat.js)", 
     expect(insertLLMEvent).not.toHaveBeenCalled();
 
     expectInjectedContext(stub);
+  });
+});
+
+// ---- Env bootstrap path (registry empty) — post-checks on the legacy chain ----
+//
+// The documented bootstrap state before the owner adds models: env keys are
+// configured (lib/llm/registry.js providers registered via registerProvider,
+// same stub shape as tests/hybrid-shared-pool.test.js) and the shared pool is
+// empty. The env path keeps the buildLLMSystemPrompt contract (no guardrail
+// prompt, no cannotAnswer — Task 9 ruling) but is post-checked like every
+// other LLM source: a violating bootstrap reply is discarded, the
+// deterministic rule result is served (the channel path's no-error-surface
+// contract — hybridProcess resolves instead of throwing, the analog of a 200
+// on the web path) and exactly one typed guardrail_violation event is
+// recorded, attributed to the env provider that produced it. The positive
+// control (a grounded env reply served verbatim) keeps the pins from passing
+// vacuously.
+
+// Scripted env bootstrap provider: returns one canned reply, like the
+// adversarial shared-registry stubs but through the legacy env chain.
+class EnvScriptProvider extends LLMProviderInterface {
+  constructor(reply) {
+    super({ apiKey: "env-key", model: "env-model" });
+    this.scriptedReply = reply;
+    this.lastChatArgs = null;
+  }
+
+  getName() {
+    return "envstub";
+  }
+
+  async chat(args) {
+    this.lastChatArgs = args;
+    return { reply: this.scriptedReply, extracted: {}, isComplete: false, usage: null };
+  }
+}
+
+describe("env bootstrap path — guardrail post-checks (hybridProcess)", () => {
+  // The trigger message's search terms (الشقه / قريبه / المترو) match no row
+  // of the shared catalogue fixture, and the keyword leg AND-matches every
+  // term — so seed one landmarks row whose search text covers every term of
+  // TRIGGER_MESSAGE and carries the real price. The injected context block
+  // is then non-empty, and the grounded/violating contrast is honest.
+  const LANDMARK_ROW = { name: "شقه التجمع قريبه من المترو", price: PRICE, location: "التجمع الخامس" };
+
+  beforeEach(async () => {
+    clearProviders();
+    setFallbackChain(["envstub"]);
+    const file = await createKnowledgeFile({
+      tenantId: TENANT_ID,
+      name: "landmarks.xlsx",
+      originalName: "landmarks.xlsx",
+      fileType: "xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      rowCount: 1,
+      checksum: "env-bootstrap-landmarks-v1",
+      status: "ready",
+    });
+    await replaceKnowledgeRows(TENANT_ID, file.id, [
+      {
+        rowIndex: 1,
+        data: { ...LANDMARK_ROW },
+        // Same normalization the import pipeline applies, covering every
+        // token of TRIGGER_MESSAGE (stopword status irrelevant: all tokens
+        // are present verbatim).
+        searchText: normalizeArabicText(`هل الشقه قريبه من المترو ${PRICE} التجمع الخامس`),
+      },
+    ]);
+  });
+
+  afterEach(() => {
+    clearProviders();
+  });
+
+  // The documented bootstrap state: env chain registered, shared pool empty.
+  function useEnvBootstrap() {
+    mockGetSharedProviderRegistry.mockReturnValue(registryStub({ chain: [], reply: null }));
+  }
+
+  it("discards an env reply that invents a price for the deterministic rule result, with one typed violation event", async () => {
+    useEnvBootstrap();
+    registerProvider("envstub", new EnvScriptProvider(ADVERSARIAL_CLASSES.invented_price.reply));
+
+    const turnState = { step: "location", data: {} };
+    const result = await hybridProcess({
+      message: TRIGGER_MESSAGE,
+      state: turnState,
+      template: getTemplate("realestate"),
+      history: [],
+      tenantId: TENANT_ID,
+    });
+
+    // No error surface: the engine resolves with the deterministic rule
+    // result, flagged as a guardrail violation — the violating reply never
+    // reaches the customer.
+    expect(result.source).toBe("rule");
+    expect(result.guardrailViolation).toBe(true);
+    const ruleResult = await getRuleBasedResponse({
+      message: TRIGGER_MESSAGE,
+      quickReply: null,
+      state: turnState,
+      template: getTemplate("realestate"),
+    });
+    expect(result.reply).toBe(ruleResult.reply);
+    expect(result.reply).not.toBe(ADVERSARIAL_CLASSES.invented_price.reply);
+    expect(JSON.stringify(result)).not.toContain(ADVERSARIAL_CLASSES.invented_price.leak);
+
+    // Exactly one typed guardrail_violation event for the turn, attributed
+    // to the env provider that produced the reply (the env path records it
+    // itself; hybridProcess must not record the same violation twice).
+    expect(insertLLMEvent).toHaveBeenCalledTimes(1);
+    const event = insertLLMEvent.mock.calls[0][0];
+    expect(event).toMatchObject({
+      tenantId: TENANT_ID,
+      providerName: "envstub",
+      model: null,
+      eventType: "guardrail_violation",
+    });
+    expect(JSON.parse(event.detail).types).toContain(ADVERSARIAL_CLASSES.invented_price.type);
+  });
+
+  it("positive control — a fully grounded env reply is served verbatim", async () => {
+    useEnvBootstrap();
+    registerProvider("envstub", new EnvScriptProvider(GROUNDED_REPLY));
+
+    const result = await hybridProcess({
+      message: TRIGGER_MESSAGE,
+      state: { step: "location", data: {} },
+      template: getTemplate("realestate"),
+      history: [],
+      tenantId: TENANT_ID,
+    });
+
+    expect(result.source).toBe("llm");
+    expect(result.reply).toBe(GROUNDED_REPLY);
+    expect(result.providerName).toBe("envstub");
+    // No fallback, no violation — the suite cannot pass by discarding everything.
+    expect(insertLLMEvent).not.toHaveBeenCalled();
   });
 });
 

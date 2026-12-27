@@ -13,7 +13,8 @@
 //     cannotAnswer is handed to the handler as the rule result + the
 //     question (no gap creation inside the engine); the tenant greeting
 //     override still wins on intro turns; the env bootstrap path keeps its
-//     own prompt and skips the post-checks.
+//     own prompt and is post-checked like the shared path (a grounded reply
+//     passes through ungated).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
@@ -410,7 +411,7 @@ describe("channel path — hybrid engine + handler guardrail wiring", () => {
     expect(call.args.systemPrompt).not.toContain("YS AI Solutions");
   });
 
-  it("keeps buildLLMSystemPrompt on the env bootstrap path (no guardrail prompt, no post-checks)", async () => {
+  it("keeps buildLLMSystemPrompt on the env bootstrap path (no guardrail prompt; the post-checks pass it through)", async () => {
     class EnvStubProvider extends LLMProviderInterface {
       constructor() {
         super({ apiKey: "env-key", model: "env-model" });
@@ -448,7 +449,9 @@ describe("channel path — hybrid engine + handler guardrail wiring", () => {
     expect(provider.lastChatArgs.messages[0]).toMatchObject({ role: "system" });
     expect(provider.lastChatArgs.messages[0].content).toContain("YS AI Solutions");
     expect(provider.lastChatArgs.messages[0].content).not.toContain("المساعد الرسمي لشركة");
-    // The env path is not guardrail-gated.
+    // The env path is post-checked like the shared path — this reply is
+    // fully grounded (no digits/dates/unit-ids, Arabic, on-topic), so it is
+    // served and no violation event is recorded.
     expect(insertLLMEvent).not.toHaveBeenCalled();
   });
 
