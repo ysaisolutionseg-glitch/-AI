@@ -1,12 +1,16 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import {
   isPrivateIp,
   validatePublicUrl,
   requestWithResolvedPublicUrl,
   createSafeFetch,
+  defaultHttpsRequest,
   BLOCKED_IPV4_RANGES,
   BLOCKED_IPV6_RANGES,
 } from "../lib/url-safety.js";
+import { readFileSync } from "node:fs";
+import https from "node:https";
+import path from "node:path";
 
 describe("lib/url-safety — comprehensive SSRF protection", () => {
   describe("isPrivateIp — IPv4 blocked ranges", () => {
@@ -623,5 +627,89 @@ describe("lib/url-safety — comprehensive SSRF protection", () => {
       await expect(validatePublicUrl("https://0x7f000001/")).rejects.toThrow();
       await expect(validatePublicUrl("https://017700000001/")).rejects.toThrow();
     });
+  });
+});
+
+// ============================================================================
+// Regression: the default HTTPS request path (real sockets, no requestImpl).
+// A controller production incident (2026-12-28) found this path dead: the
+// request implementation read an undefined `body` identifier — instant
+// ReferenceError for EVERY call — and the payload was never placed on the
+// request options. Both mocks-and-injected-impl tests hid it.
+// ============================================================================
+describe("lib/url-safety — default HTTPS request path (regression)", () => {
+  let server;
+  let serverPort;
+  const received = [];
+
+  const tlsOptions = {
+    key: readFileSync(path.join(process.cwd(), "tests/fixtures/test-selfsigned.key")),
+    cert: readFileSync(path.join(process.cwd(), "tests/fixtures/test-selfsigned.crt")),
+  };
+
+  beforeAll(async () => {
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    server = https.createServer(tlsOptions, (req, res) => {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => {
+        received.push({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString("utf8") });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, echo: Buffer.concat(chunks).toString("utf8") }));
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    serverPort = server.address().port;
+  });
+
+  afterAll(async () => {
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1";
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("serves a body-less GET through the default request implementation", async () => {
+    // defaultHttpsRequest is the production request path; validatePublicUrl is
+    // deliberately out of this call (it blocks loopback) — the 63 SSRF tests
+    // above own that check.
+    const response = await defaultHttpsRequest(
+      { hostname: "127.0.0.1", port: serverPort, path: "/get-ping", method: "GET", agent: false },
+      5000,
+    );
+    expect(response.statusCode).toBe(200);
+    expect(received.at(-1)).toMatchObject({ method: "GET", url: "/get-ping", body: "" });
+  });
+
+  it("delivers a string POST body through the default request implementation", async () => {
+    const payload = JSON.stringify({ message: "مرحبا", tokens: 42 });
+    const response = await defaultHttpsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: serverPort,
+        path: "/post-echo",
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        agent: false,
+      },
+      5000,
+    );
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body.toString("utf8")).echo).toBe(payload);
+    expect(received.at(-1)).toMatchObject({ method: "POST", url: "/post-echo", body: payload });
+  });
+
+  it("hands the normalized body to the request implementation on the request options", async () => {
+    const seen = [];
+    const spyImpl = async (options) => {
+      seen.push(options);
+      return { statusCode: 200, headers: {}, body: Buffer.from("{}") };
+    };
+    // lookupImpl pins DNS to a public (never-connected) address so the spy
+    // intercepts before any real socket opens.
+    await createSafeFetch({ requestImpl: spyImpl, lookupImpl: async () => ["93.184.216.34"] })(
+      "https://public.example.com/v1/chat/completions",
+      { method: "POST", body: { model: "x" } },
+    );
+    expect(seen[0].body).toBe(JSON.stringify({ model: "x" }));
   });
 });
