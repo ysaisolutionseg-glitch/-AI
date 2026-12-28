@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import {
   createProviderRegistry,
   PROVIDER_COOLDOWN_MS,
+  PROVIDER_TIMEOUT_MS,
   sanitizeProviderError,
 } from "../lib/ai/provider-registry.js";
 import { encryptSecret } from "../lib/ai/provider-secrets.js";
@@ -426,6 +427,34 @@ describe("provider-registry health (Task 4)", () => {
         model: "gpt-4o-mini",
         totalTokens: 42,
       });
+    });
+
+    it("carries a provider-grade request timeout on chat, tool-round and probe fetches", async () => {
+      // LLM generation routinely outlasts the SSRF-safe fetch's 5s default;
+      // provider calls must send their own (larger) timeoutMs.
+      rows.push(
+        makeRow({ id: "prov-t", name: "provider-t", base_url: "https://api.provider-t.com", priority: 10 }),
+      );
+      const seenOptions = [];
+      mockFetchImpl.mockImplementation(async (url, options) => {
+        seenOptions.push({ url, options });
+        return okResponse("من المزود", { totalTokens: 7 });
+      });
+
+      await registry.generateReplyWithProviders({
+        tenantId: "tenant-1",
+        args: { message: "hello", tools: undefined, executeTool: undefined },
+        checkRateLimit: allowRateLimit(),
+      });
+      const chatCalls = seenOptions.filter((c) => c.url.includes("/chat/completions"));
+      expect(chatCalls.length).toBe(1);
+      expect(chatCalls[0].options.timeoutMs).toBe(PROVIDER_TIMEOUT_MS);
+
+      seenOptions.length = 0;
+      await registry.probeProvider("prov-t");
+      const probeCalls = seenOptions.filter((c) => c.url.includes("/chat/completions"));
+      expect(probeCalls.length).toBe(1);
+      expect(probeCalls[0].options.timeoutMs).toBe(PROVIDER_TIMEOUT_MS);
     });
 
     it("records Connection failed for a thrown network error and still fails over", async () => {
