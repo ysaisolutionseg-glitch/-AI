@@ -711,5 +711,8 @@ describe("lib/url-safety — default HTTPS request path (regression)", () => {
       { method: "POST", body: { model: "x" } },
     );
     expect(seen[0].body).toBe(JSON.stringify({ model: "x" }));
+    // The bound lookup delivers the array-of-{address, family} shape Node's
+    // autoSelectFamily collector requires — the request must pin that mode.
+    expect(seen[0].autoSelectFamily).toBe(true);
   });
 });
