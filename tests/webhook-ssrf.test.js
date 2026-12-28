@@ -165,18 +165,18 @@ describe("lib/webhook — SSRF protection with shared url-safety", () => {
       // Verify the bound lookup only returns validated addresses
       if (boundLookup) {
         const addresses = [];
-        // Call multiple times to get all addresses (Node calls lookup repeatedly)
-        for (let i = 0; i < 3; i++) {
-          await new Promise((resolve, reject) => {
-            boundLookup("example.com", { family: 4 }, (err, address) => {
-              if (err) reject(err);
-              else {
-                addresses.push(address);
-                resolve(address);
-              }
-            });
+        // Call and collect: the lookup delivers Node's multi-address shape —
+        // an array of { address, family } — one call returns every validated
+        // address for the requested family.
+        await new Promise((resolve, reject) => {
+          boundLookup("example.com", { family: 4 }, (err, entries) => {
+            if (err) reject(err);
+            else {
+              addresses.push(...entries.map((entry) => entry.address));
+              resolve(entries);
+            }
           });
-        }
+        });
         // All returned addresses should be from the validated set
         expect(addresses.every(a => ["93.184.216.34", "8.8.8.8"].includes(a))).toBe(true);
         // Should not include private IPs (they were never in the validated set)
