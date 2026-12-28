@@ -1,13 +1,28 @@
 {
   "version": 2,
   "builds": [
-    { "src": "src/server.js", "use": "@vercel/node" },
-    { "src": "public/**", "use": "@vercel/static" }
+    {
+      "src": "src/server.js",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "public/**",
+      "use": "@vercel/static"
+    }
   ],
   "routes": [
-    { "src": "/api/(.*)", "dest": "src/server.js" },
-    { "src": "/health", "dest": "src/server.js" },
-    { "src": "/ping", "dest": "src/server.js" },
+    {
+      "src": "/api/(.*)",
+      "dest": "src/server.js"
+    },
+    {
+      "src": "/health",
+      "dest": "src/server.js"
+    },
+    {
+      "src": "/ping",
+      "dest": "src/server.js"
+    },
     {
       "src": "/admin",
       "dest": "public/admin.html",
@@ -82,7 +97,14 @@
     }
   ],
   "crons": [
-    { "path": "/api/cron/followups", "schedule": "0 7 * * *" }
+    {
+      "path": "/api/cron/followups",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/provider-health",
+      "schedule": "30 7 * * *"
+    }
   ],
   "env": {
     "NODE_ENV": "production"
