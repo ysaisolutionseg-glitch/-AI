@@ -72,6 +72,7 @@ vi.mock("../lib/prompt-guard.js", async (importOriginal) => {
 
 vi.mock("../lib/tenant.js", () => ({
   getTenantConfig: vi.fn(),
+  getTenantConfigCached: vi.fn(),
   getTenantByClientId: vi.fn(),
   getTenantById: vi.fn(),
   getTenantBySlug: vi.fn(),
@@ -105,7 +106,7 @@ import { recordLLMUsage, getUsageStats, resetUsageCache, usageCache } from "../l
 import { handleChannelMessage } from "../lib/conversation/handler.js";
 import { adminMonthlyUsageHandler } from "../api/admin-usage.js";
 import { chatHandler } from "../api/chat.js";
-import { getTenantConfig, getTenantById, getTenantBySlug } from "../lib/tenant.js";
+import { getTenantConfig, getTenantConfigCached, getTenantById, getTenantBySlug } from "../lib/tenant.js";
 import { getConversations, insertLLMEvent, resetMockDb } from "./helpers/mock-db.js";
 import { memoryStoreState } from "../lib/memory-store.js";
 
@@ -234,6 +235,53 @@ describe("lazy hydration (cold-start caps, Review Focus #3)", () => {
 
     expect(result).toEqual({ limited: false });
   });
+
+  it("re-hydrates from the DB after LRU eviction despite the hydration guard", async () => {
+    resetMockDb();
+    resetUsageCache();
+
+    const today = new Date().toISOString().slice(0, 10);
+    const todayKey = `tenant-evict:${today}`;
+
+    h.mockQuery.mockImplementation(async (sql, params) => {
+      const text = String(sql || "");
+      if (/FROM llm_usage/i.test(text) && /date = \$2/.test(text)) {
+        return { rows: [{ date: params[1], tokens: 999999, messages: 999, cost: 0, by_provider: { groq: 999999 } }] };
+      }
+      return { rows: [] };
+    });
+
+    const { checkRateLimit } = h.actualCostTracking;
+
+    // First read hydrates the tenant (cache populated + hydration guard set).
+    const first = await checkRateLimit("tenant-evict");
+    expect(first).toEqual({ limited: true, reason: "TOKEN_LIMIT_EXCEEDED" });
+    expect(usageCache.has(todayKey)).toBe(true);
+
+    // Flood the LRU with 5,000 other tenant-day entries so today's entry is
+    // evicted. The hydration guard stays set — this is the attack: the guard
+    // would wrongly suppress the re-hydration after eviction.
+    for (let i = 0; i < 5000; i += 1) {
+      const k = `flood-tenant-${i}:${today}`;
+      if (usageCache.size >= 5000) {
+        const oldest = usageCache.keys().next().value;
+        if (oldest !== undefined) usageCache.delete(oldest);
+      }
+      usageCache.set(k, { tenantId: `flood-tenant-${i}`, date: today, tokens: 0, messages: 0, cost: 0, byProvider: {} });
+    }
+    expect(usageCache.has(todayKey)).toBe(false);
+
+    // After eviction the cap must still be enforced: a cache miss re-queries
+    // today's row from the DB regardless of any past hydration flag.
+    const second = await checkRateLimit("tenant-evict");
+    expect(second).toEqual({ limited: true, reason: "TOKEN_LIMIT_EXCEEDED" });
+
+    // The re-hydration query ran once for the first read and once after eviction.
+    const hydrationCalls = h.mockQuery.mock.calls.filter(([sql]) =>
+      /FROM llm_usage/i.test(String(sql)) && /date = \$2/.test(String(sql)),
+    );
+    expect(hydrationCalls).toHaveLength(2);
+  });
 });
 
 describe("web path gate — api/chat.js (Review Focus #4)", () => {
@@ -272,6 +320,24 @@ describe("web path gate — api/chat.js (Review Focus #4)", () => {
     getTenantById.mockResolvedValue(testTenant);
     getTenantBySlug.mockResolvedValue(testTenant);
     getTenantConfig.mockResolvedValue({
+      clientId: "test-client",
+      tenantId: "test-client",
+      name: "Test Client",
+      primaryColor: "#14b8a6",
+      accentColor: "#f59e0b",
+      greeting: "",
+      logo: "",
+      phone: "",
+      email: "",
+      googleSheetId: "",
+      webhookUrl: "",
+      webhookSecret: "",
+      status: "active",
+      subscription: "trial",
+      templateId: "realestate",
+      industry: "real-estate",
+    });
+    getTenantConfigCached.mockResolvedValue({
       clientId: "test-client",
       tenantId: "test-client",
       name: "Test Client",

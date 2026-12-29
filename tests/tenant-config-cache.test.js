@@ -62,9 +62,8 @@ describe("lib/tenant — getTenantConfigCached", () => {
     expect(dbGetTenantConfig).toHaveBeenCalledTimes(1);
   });
 
-  it("uses a 30-60s TTL and expires entries after it", async () => {
-    expect(TENANT_CONFIG_CACHE_TTL_MS).toBeGreaterThanOrEqual(30_000);
-    expect(TENANT_CONFIG_CACHE_TTL_MS).toBeLessThanOrEqual(60_000);
+  it("uses a 5s TTL and expires entries after it", async () => {
+    expect(TENANT_CONFIG_CACHE_TTL_MS).toBe(5_000);
 
     vi.useFakeTimers();
     await getTenantConfigCached("demo");

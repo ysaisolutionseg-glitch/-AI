@@ -65,7 +65,6 @@ export async function leadHandler(req, res) {
       message: "مفتاح الطلب مش صالح.",
     });
   }
-
   // Tenant resolution: clientId → tenant (widget parity). When no clientId is
   // provided the generic lead endpoint falls back to the default tenant.
   let tenantId = DEFAULT_TENANT_ID;
@@ -78,6 +77,11 @@ export async function leadHandler(req, res) {
     }
     tenantId = tenantConfig.tenantId;
   }
+
+  // Scope the idempotency key to the resolved tenant so tenant B replaying
+  // tenant A's Idempotency-Key receives its own processing, not tenant A's
+  // cached result. The tenant is resolved before the idempotency lookup.
+  const idempotencyCacheKey = idempotencyKey ? `${tenantId}:${idempotencyKey}` : null;
 
   // Origin check parity with /api/chat (design §7.2): a browser submission must
   // come from the platform itself or from an origin this tenant registered for
@@ -113,8 +117,8 @@ export async function leadHandler(req, res) {
   if (idempotencyKey) attributes.idempotency_key = idempotencyKey;
 
   // Idempotency replay: return the original result and never re-run side effects.
-  if (idempotencyKey) {
-    const cached = idempotencyGet(idempotencyKey);
+  if (idempotencyCacheKey) {
+    const cached = idempotencyGet(idempotencyCacheKey);
     if (cached) {
       return res.status(201).json(cached);
     }
@@ -165,8 +169,8 @@ export async function leadHandler(req, res) {
     logError(error);
   }
 
-  if (idempotencyKey) {
-    idempotencySet(idempotencyKey, result);
+  if (idempotencyCacheKey) {
+    idempotencySet(idempotencyCacheKey, result);
   }
 
   return res.status(201).json(result);

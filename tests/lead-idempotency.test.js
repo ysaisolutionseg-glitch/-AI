@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 
 import { app } from "../src/server.js";
+import { createTenant } from "../lib/tenant.js";
+import { resetMemoryStore } from "../lib/memory-store.js";
 
 let server;
 let baseUrl;
@@ -84,5 +86,49 @@ describe("api/lead — widget parity", () => {
     const foreign = await postLead(fullLead, { Origin: "https://evil.example.com" });
     expect(foreign.status).toBe(403);
     expect((await foreign.json()).error.code).toBe("ORIGIN_FORBIDDEN");
+  });
+});
+
+describe("api/lead — cross-tenant idempotency scoping", () => {
+  beforeEach(async () => {
+    resetMemoryStore();
+    await createTenant({ id: "tenant-a", slug: "tenant-a", name: "فرع أ" });
+    await createTenant({ id: "tenant-b", slug: "tenant-b", name: "فرع ب" });
+  });
+
+  it("two tenants sharing an Idempotency-Key each get their own processing (no cross-tenant leak)", async () => {
+    const r1 = await postLead(
+      { ...fullLead, clientId: "tenant-a" },
+      { "Idempotency-Key": "shared-lead-key-1" },
+    );
+    expect(r1.status).toBe(201);
+    const b1 = await r1.json();
+
+    const r2 = await postLead(
+      { ...fullLead, clientId: "tenant-b" },
+      { "Idempotency-Key": "shared-lead-key-1" },
+    );
+    expect(r2.status).toBe(201);
+    const b2 = await r2.json();
+
+    expect(b2.lead.id).not.toBe(b1.lead.id);
+  });
+
+  it("same tenant same key twice returns the cached result (no duplicate lead)", async () => {
+    const r1 = await postLead(
+      { ...fullLead, clientId: "tenant-a" },
+      { "Idempotency-Key": "cached-lead-key-1" },
+    );
+    expect(r1.status).toBe(201);
+    const b1 = await r1.json();
+
+    const r2 = await postLead(
+      { ...fullLead, clientId: "tenant-a" },
+      { "Idempotency-Key": "cached-lead-key-1" },
+    );
+    expect(r2.status).toBe(201);
+    const b2 = await r2.json();
+
+    expect(b2.lead.id).toBe(b1.lead.id);
   });
 });
