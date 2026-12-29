@@ -20,7 +20,7 @@ import {
   hashPassword as hashPortalPassword,
 } from "../lib/portal-auth.js";
 import { auditAdmin } from "../lib/audit.js";
-import { securityMiddleware, isOriginAllowedAsync, clearOriginCache } from "../lib/security.js";
+import { securityMiddleware, isOriginAllowedAsync, isPlatformOrigin, clearOriginCache } from "../lib/security.js";
 import { isWebhookUrlSafe } from "../lib/webhook.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
 import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
@@ -162,7 +162,14 @@ async function ensureBootstrap() {
 }
 
 // Early bootstrap middleware - runs before any route handler
+//
+// Liveness endpoints stay responsive even when bootstrap (schema / DB / Redis)
+// is degraded: the heavy bootstrap never runs for /health and /ping.
+const LIVENESS_PATHS = new Set(["/health", "/ping"]);
 app.use(async (req, res, next) => {
+  if (LIVENESS_PATHS.has(req.path)) {
+    return next();
+  }
   try {
     await ensureBootstrap();
     next();
@@ -172,17 +179,64 @@ app.use(async (req, res, next) => {
 });
 
 app.use(securityMiddleware());
+// Split CORS policy:
+// - Public widget/chat/lead endpoints (/api/chat, /api/widget/*, /api/lead):
+//   platform origins AND tenant-registered allowed_origins, WITHOUT credentials
+//   for cross-origin tenants (no auth cookie is cross-origin-sendable there).
+// - Every other (admin/platform) endpoint: platform origins only, WITH
+//   credentials so same-site admin/platform clients keep working.
+// A single cors() middleware with a per-request options delegate keeps the
+// header computation in one place (no two cors layers overwriting each other).
 app.use(
-  cors({
-    origin: (origin, callback) => {
-      isOriginAllowedAsync(origin)
-        .then((allowed) => callback(null, allowed))
-        .catch(() => callback(null, false));
-    },
-    methods: ["GET", "POST", "PATCH", "DELETE"],
-    credentials: true,
+  cors((req, cb) => {
+    const isPublicPath =
+      req.path === "/api/chat" || req.path === "/api/lead" || req.path.startsWith("/api/widget/");
+    cb(null, {
+      origin: (origin, originCb) => {
+        const check = isPublicPath ? isOriginAllowedAsync : isPlatformOrigin;
+        const done = (allowed) => originCb(null, allowed);
+        if (isPublicPath) {
+          check(origin).then(done).catch(() => done(false));
+        } else {
+          done(check(origin));
+        }
+      },
+      methods: ["GET", "POST", "PATCH", "DELETE"],
+      // Cross-origin tenants must not get Access-Control-Allow-Credentials on
+      // public endpoints; admin/platform surfaces need it.
+      credentials: !isPublicPath,
+    });
   }),
 );
+
+/**
+ * CSRF-origin verification for state-changing admin/platform routes.
+ * Rejects (403) when an Origin header is present and is not a platform
+ * origin. An absent Origin (curl / server-to-server integrations) is still
+ * allowed so existing integrations keep working.
+ */
+function adminOriginCheck(req, res, next) {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    return next();
+  }
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  if (!isPlatformOrigin(origin)) {
+    return res.status(403).json({
+      error: { code: "ORIGIN_FORBIDDEN", message: "مصدر الطلب غير مسموح" },
+    });
+  }
+  return next();
+}
+
+// Apply the origin check to every state-changing admin/platform surface.
+app.use("/api/admin", adminOriginCheck);
+app.use("/api/portal", adminOriginCheck);
+app.use("/api/tenants", adminOriginCheck);
+app.use("/api/knowledge", adminOriginCheck);
+app.use("/api/ai-providers", adminOriginCheck);
+app.use("/api/leads", adminOriginCheck);
+app.use("/api/llm", adminOriginCheck);
 app.use(
   express.json({
     limit: "16kb",
