@@ -2,7 +2,20 @@ import { describe, it, expect, beforeAll, afterAll, vi, beforeEach } from "vites
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
+vi.mock("../lib/rate-limit-store.js", () => ({
+  createRateLimitStore: vi.fn(() => ({
+    localKeys: true,
+    increment: vi.fn(async () => ({ totalHits: 1, resetTime: new Date() })),
+    decrement: vi.fn(async () => 0),
+    resetKey: vi.fn(async () => {}),
+    assertReady: vi.fn(async () => {}),
+  })),
+  getSharedRedisClient: vi.fn(() => null),
+  validateProductionRedisConfig: vi.fn(),
+}));
+
 import { app } from "../src/server.js";
+import { getSharedRedisClient } from "../lib/rate-limit-store.js";
 
 let server;
 let baseUrl;
@@ -22,7 +35,6 @@ afterAll(async () => {
 
 describe("public /health endpoint", () => {
   it("answers without touching the database", async () => {
-    // Spy on the database module
     const dbModule = await import("../lib/database.js");
     const testConnectionSpy = vi.spyOn(dbModule, "testConnection");
 
@@ -35,11 +47,9 @@ describe("public /health endpoint", () => {
     expect(body).toHaveProperty("timestamp");
     expect(body).toHaveProperty("version");
 
-    // Should not have database, tenants, etc.
     expect(body).not.toHaveProperty("database");
     expect(body).not.toHaveProperty("tenants");
 
-    // testConnection should not have been called
     expect(testConnectionSpy).not.toHaveBeenCalled();
 
     testConnectionSpy.mockRestore();
@@ -56,7 +66,9 @@ describe("admin-protected /api/admin/health endpoint", () => {
   let adminCookie;
 
   beforeEach(async () => {
-    // Login as admin
+    // Default: Redis is not configured in the test environment.
+    getSharedRedisClient.mockReturnValue(null);
+
     const res = await fetch(`${baseUrl}/api/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -85,5 +97,45 @@ describe("admin-protected /api/admin/health endpoint", () => {
     expect(body).toHaveProperty("schemaVersion");
     expect(body).toHaveProperty("uptime");
     expect(body).toHaveProperty("version");
+  });
+
+  it("reports redis connected when the shared client pings", async () => {
+    getSharedRedisClient.mockReturnValue({ ping: async () => "PONG" });
+
+    const res = await fetch(`${baseUrl}/api/admin/health`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json();
+    expect(body.redis).toBe("connected");
+  });
+
+  it("reports redis disconnected when the ping fails", async () => {
+    getSharedRedisClient.mockReturnValue({
+      ping: async () => {
+        throw new Error("redis is down");
+      },
+    });
+
+    const res = await fetch(`${baseUrl}/api/admin/health`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json();
+    expect(body.redis).toBe("disconnected");
+  });
+
+  it("reports not configured when no Redis client is initialized", async () => {
+    getSharedRedisClient.mockReturnValue(null);
+
+    const res = await fetch(`${baseUrl}/api/admin/health`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(res.status).toBe(200);
+
+    const body = await res.json();
+    expect(body.redis).toBe("not configured");
   });
 });

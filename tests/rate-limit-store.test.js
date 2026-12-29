@@ -8,13 +8,15 @@ function createFakeRedis() {
   const fakeRedis = {
     store,
     scripts,
-    eval: vi.fn(async (script, numKeys, key, ...args) => {
-      // Simulate atomic INCR + PEXPIRE
+    eval: vi.fn(async (script, keys, args) => {
+      // Real @upstash/redis contract: eval(script, keys[], args[]).
+      // keys is an array of key names; args is an array of script arguments.
+      const key = Array.isArray(keys) ? keys[0] : keys;
+      const ttlMs = Array.isArray(args) && args[0] != null ? parseInt(String(args[0]), 10) : 60000;
       const existing = store.get(key) || { count: 0, ttl: 0 };
       const newCount = existing.count + 1;
-      const ttl = args[1] ? parseInt(args[1], 10) : 60000; // PEXPIRE value in ms
-      store.set(key, { count: newCount, ttl });
-      return [newCount, ttl];
+      store.set(key, { count: newCount, ttl: ttlMs });
+      return [newCount, ttlMs];
     }),
     incr: vi.fn(async (key) => {
       const existing = store.get(key) || { count: 0, ttl: 0 };
@@ -192,10 +194,12 @@ describe("rate-limit-store factory", () => {
     expect(result.resetTime.getTime()).toBeGreaterThan(Date.now());
     expect(result.resetTime.getTime()).toBeLessThanOrEqual(Date.now() + 3600000 + 1000); // ~1h window + buffer
     
-    // Verify the Redis eval was called with the correct windowMs
+    // Verify the Redis eval was called with the real Upstash contract:
+    // eval(script, [fullKey], [windowMsAsString]).
     expect(sharedFakeRedis.eval).toHaveBeenCalled();
     const evalCall = sharedFakeRedis.eval.mock.calls[0];
-    expect(evalCall[3]).toBe("3600000"); // 4th arg is windowMs as string
+    expect(evalCall[1]).toEqual(["rl:test:key-with-ttl"]);
+    expect(evalCall[2]).toEqual(["3600000"]);
   });
 
   it("different windows produce different TTL args", async () => {
@@ -210,9 +214,11 @@ describe("rate-limit-store factory", () => {
     await store1.increment("key1");
     await store2.increment("key2");
 
-    // First call should have 60000, second should have 3600000
-    expect(sharedFakeRedis.eval.mock.calls[0][3]).toBe("60000");
-    expect(sharedFakeRedis.eval.mock.calls[1][3]).toBe("3600000");
+    // First call should have [key], [60000]; second should have [key], [3600000]
+    expect(sharedFakeRedis.eval.mock.calls[0][1]).toEqual(["rl:test:key1"]);
+    expect(sharedFakeRedis.eval.mock.calls[0][2]).toEqual(["60000"]);
+    expect(sharedFakeRedis.eval.mock.calls[1][1]).toEqual(["rl:test:key2"]);
+    expect(sharedFakeRedis.eval.mock.calls[1][2]).toEqual(["3600000"]);
   });
 
   it("in-memory store uses custom windowMs", async () => {
@@ -305,5 +311,83 @@ describe("rate-limit-store factory", () => {
     consoleSpy.mockRestore();
     consoleWarnSpy.mockRestore();
     consoleErrorSpy.mockRestore();
+  });
+
+  it("logs a structured warning (never silent) and falls back when eval throws", async () => {
+    process.env.RATE_LIMIT_REDIS_URL = "https://fake-redis.upstash.io";
+    process.env.RATE_LIMIT_REDIS_TOKEN = "fake-token";
+    process.env.NODE_ENV = "production";
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    sharedFakeRedis.eval.mockRejectedValue(new Error("upstream eval error"));
+
+    const { createRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store = createRateLimitStore("warn-test");
+
+    const result = await store.increment("warn-key");
+    expect(result.totalHits).toBe(1);
+
+    expect(warnSpy).toHaveBeenCalled();
+    const warnCall = warnSpy.mock.calls[0];
+    expect(String(warnCall[0])).toContain("[ys-ai] rate-limit-store:");
+    expect(String(warnCall[0])).toContain("falling back");
+    // The fallback still ran incr/pexpire against the fake.
+    expect(sharedFakeRedis.incr).toHaveBeenCalledWith("rl:warn-test:warn-key");
+    expect(sharedFakeRedis.pexpire).toHaveBeenCalled();
+
+    warnSpy.mockRestore();
+  });
+
+  it("provider store uses the real eval contract (script, [key], [arg])", async () => {
+    process.env.RATE_LIMIT_REDIS_URL = "https://fake-redis.upstash.io";
+    process.env.RATE_LIMIT_REDIS_TOKEN = "fake-token";
+    process.env.NODE_ENV = "production";
+
+    const { createProviderRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store = createProviderRateLimitStore(60000);
+
+    await store.checkLimit("tenant-p", "prov-p", 10);
+
+    expect(sharedFakeRedis.eval).toHaveBeenCalled();
+    const call = sharedFakeRedis.eval.mock.calls[0];
+    expect(call[1]).toEqual(["rl:provider:tenant-p:prov-p"]);
+    expect(call[2]).toEqual(["60000"]);
+  });
+
+  it("provider store logs a structured warning and falls back when eval throws", async () => {
+    process.env.RATE_LIMIT_REDIS_URL = "https://fake-redis.upstash.io";
+    process.env.RATE_LIMIT_REDIS_TOKEN = "fake-token";
+    process.env.NODE_ENV = "production";
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    sharedFakeRedis.eval.mockRejectedValue(new Error("provider eval error"));
+
+    const { createProviderRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store = createProviderRateLimitStore(60000);
+
+    const result = await store.checkLimit("tenant-p2", "prov-p2", 10);
+    expect(result.allowed).toBe(true);
+    expect(warnSpy).toHaveBeenCalled();
+    expect(String(warnSpy.mock.calls[0][0])).toContain("[ys-ai] rate-limit-store:");
+
+    warnSpy.mockRestore();
+  });
+
+  it("MemoryRateLimitStore bounds keys and evicts the oldest", async () => {
+    const { MemoryRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store = new MemoryRateLimitStore("bounded", 60000);
+    store.maxKeys = 3;
+
+    await store.increment("a");
+    await store.increment("b");
+    await store.increment("c");
+    expect(store.store.size).toBe(3);
+
+    // Inserting a fourth key evicts the oldest ("bounded:a").
+    await store.increment("d");
+    expect(store.store.size).toBe(3);
+    expect(store.store.has("bounded:a")).toBe(false);
+    expect(store.store.has("bounded:d")).toBe(true);
+    expect(store.store.has("bounded:b")).toBe(true);
   });
 });
