@@ -57,8 +57,10 @@ vi.mock("../lib/ai/index.js", () => ({
 
 vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
+// The chat path resolves tenant config through the 5s-TTL cached export
+// (getTenantConfigCached), not the uncached getTenantConfig.
 vi.mock("../lib/tenant.js", () => ({
-  getTenantConfig: vi.fn(),
+  getTenantConfigCached: vi.fn(),
   getTenantByClientId: vi.fn(),
   getTenantById: vi.fn(),
   getTenantBySlug: vi.fn(),
@@ -119,7 +121,7 @@ import {
   resetMockDb,
 } from "./helpers/mock-db.js";
 import { insertLLMEvent } from "../lib/db-service.js";
-import { getTenantConfig, getTenantById, getTenantBySlug } from "../lib/tenant.js";
+import { getTenantConfigCached, getTenantById, getTenantBySlug } from "../lib/tenant.js";
 
 // ---- Fixtures -----------------------------------------------------------------
 
@@ -210,7 +212,7 @@ function mockWebTenant() {
   };
   getTenantById.mockResolvedValue(tenant);
   getTenantBySlug.mockResolvedValue(tenant);
-  getTenantConfig.mockResolvedValue({
+  getTenantConfigCached.mockResolvedValue({
     clientId: TENANT_ID,
     tenantId: TENANT_ID,
     name: COMPANY_NAME,
