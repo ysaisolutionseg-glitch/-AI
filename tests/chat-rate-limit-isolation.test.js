@@ -6,11 +6,16 @@ function createFakeRedis() {
   
   const fakeRedis = {
     store,
-    eval: vi.fn(async (script, numKeys, key, ...args) => {
-      // Simulate atomic INCR + PEXPIRE for provider rate limits
+    eval: vi.fn(async (script, keys, args) => {
+      // Real @upstash/redis contract: eval(script, keys[], args[]).
+      // Assert the exact argument arrays the store is wired with.
+      expect(Array.isArray(keys)).toBe(true);
+      expect(Array.isArray(args)).toBe(true);
+      const key = keys?.[0];
+      const ttlArg = args?.[0];
       const existing = store.get(key) || { count: 0, ttl: 0 };
       const newCount = existing.count + 1;
-      const ttl = args[1] ? parseInt(args[1], 10) : 60000;
+      const ttl = ttlArg ? parseInt(String(ttlArg), 10) : 60000;
       store.set(key, { count: newCount, ttl });
       return [newCount, ttl];
     }),
@@ -147,6 +152,18 @@ describe("chat provider rate limit isolation", () => {
     const result5 = await checkProviderRateLimit(provider, tenantId);
     expect(result5.allowed).toBe(false);
     expect(result5.reason).toBe("rate_limit_exceeded");
+
+    // The real Upstash contract: eval(script, [key], [arg]) with exact arrays,
+    // and no silent non-atomic fallback while eval works.
+    const evalCalls = fakeRedis.eval.mock.calls;
+    expect(evalCalls.length).toBe(5);
+    for (const [, keys, args] of evalCalls) {
+      expect(keys).toEqual(["rl:provider:tenant-1:provider-1"]);
+      expect(args).toEqual(["60000"]);
+    }
+    expect(fakeRedis.incr).not.toHaveBeenCalled();
+    expect(fakeRedis.pexpire).not.toHaveBeenCalled();
+    expect(fakeRedis.pttl).not.toHaveBeenCalled();
   });
 
   it("provider B is not blocked when provider A hits limit", async () => {
@@ -165,6 +182,16 @@ describe("chat provider rate limit isolation", () => {
     // Provider B should still work
     const resultB = await checkProviderRateLimit(providerB, tenantId);
     expect(resultB.allowed).toBe(true);
+
+    // Each provider+tenant combo is a distinct key+args array.
+    const keys = fakeRedis.eval.mock.calls.map(([, k]) => k);
+    expect(keys).toEqual([
+      ["rl:provider:tenant-1:provider-A"],
+      ["rl:provider:tenant-1:provider-A"],
+      ["rl:provider:tenant-1:provider-A"],
+      ["rl:provider:tenant-1:provider-B"],
+    ]);
+    expect(fakeRedis.eval.mock.calls.every(([, , args]) => args && args[0] === "60000")).toBe(true);
   });
 
   it("another tenant is not blocked when tenant A hits limit", async () => {
@@ -181,6 +208,14 @@ describe("chat provider rate limit isolation", () => {
     // Tenant-2 should still work
     const resultTenant2 = await checkProviderRateLimit(provider, "tenant-2");
     expect(resultTenant2.allowed).toBe(true);
+
+    const keys = fakeRedis.eval.mock.calls.map(([, k]) => k);
+    expect(keys).toEqual([
+      ["rl:provider:tenant-1:provider-1"],
+      ["rl:provider:tenant-1:provider-1"],
+      ["rl:provider:tenant-1:provider-1"],
+      ["rl:provider:tenant-2:provider-1"],
+    ]);
   });
 
   it("different tenant+provider combinations are isolated", async () => {

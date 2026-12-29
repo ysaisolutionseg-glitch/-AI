@@ -48,6 +48,7 @@ vi.mock("../lib/prompt-guard.js", () => ({
 
 vi.mock("../lib/tenant.js", () => ({
   getTenantConfig: vi.fn(),
+  getTenantConfigCached: vi.fn(),
   getTenantByClientId: vi.fn(),
   getTenantById: vi.fn(),
   getTenantBySlug: vi.fn(),
@@ -102,7 +103,7 @@ import { chatHandler } from "../api/chat.js";
 import { createAiAdapter } from "../lib/ai/index.js";
 import { createProviderRegistry } from "../lib/ai/provider-registry.js";
 import { encryptSecret } from "../lib/ai/provider-secrets.js";
-import { getTenantConfig, getTenantByClientId, getTenantById, getTenantBySlug } from "../lib/tenant.js";
+import { getTenantConfig, getTenantConfigCached, getTenantByClientId, getTenantById, getTenantBySlug } from "../lib/tenant.js";
 import { resetMemoryStore } from "../lib/memory-store.js";
 
 describe("chatHandler fallback to createAiAdapter", () => {
@@ -157,6 +158,24 @@ describe("chatHandler fallback to createAiAdapter", () => {
     
     // Mock tenant config for test-client
     getTenantConfig.mockResolvedValue({
+      clientId: "test-client",
+      tenantId: "test-client",
+      name: "Test Client",
+      primaryColor: "#14b8a6",
+      accentColor: "#f59e0b",
+      greeting: "",
+      logo: "",
+      phone: "",
+      email: "",
+      googleSheetId: "",
+      webhookUrl: "",
+      webhookSecret: "",
+      status: "active",
+      subscription: "trial",
+      templateId: "realestate",
+      industry: "real-estate",
+    });
+    getTenantConfigCached.mockResolvedValue({
       clientId: "test-client",
       tenantId: "test-client",
       name: "Test Client",
@@ -267,6 +286,24 @@ describe("chatHandler provider failover through the shared registry (Review Focu
     getTenantById.mockResolvedValue(testTenant);
     getTenantBySlug.mockResolvedValue(testTenant);
     getTenantConfig.mockResolvedValue({
+      clientId: "test-client",
+      tenantId: "test-client",
+      name: "Test Client",
+      primaryColor: "#14b8a6",
+      accentColor: "#f59e0b",
+      greeting: "",
+      logo: "",
+      phone: "",
+      email: "",
+      googleSheetId: "",
+      webhookUrl: "",
+      webhookSecret: "",
+      status: "active",
+      subscription: "trial",
+      templateId: "realestate",
+      industry: "real-estate",
+    });
+    getTenantConfigCached.mockResolvedValue({
       clientId: "test-client",
       tenantId: "test-client",
       name: "Test Client",

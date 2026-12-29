@@ -26,7 +26,7 @@ import { sanitizeRequest } from "../lib/sanitize.js";
 import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
 import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
-import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
+import { getFunnelStats } from "../lib/analytics.js";
 import { verifySchemaVersion } from "../lib/migrate.js";
 import { safeEqual } from "../lib/secure-compare.js";
 import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant, getTenantUserByEmail, getTenantUserById, updateTenantUserPassword, touchTenantUserLogin } from "../lib/db-service.js";
@@ -49,6 +49,8 @@ import {
   buildConversionFunnel,
   buildDailySeries,
   buildSourceBreakdown,
+  buildStatusTotals,
+  buildTopLocations,
 } from "../lib/analytics-report.js";
 import { buildLeadsCSV } from "../public/csv.js";
 import { processDueFollowups } from "../lib/followup-runner.js";
@@ -467,7 +469,25 @@ app.post("/api/ai-providers/:id/test", leadsRateLimit, requireAdmin, auditAdmin(
 async function handleLeadsList(req, res) {
   const { classification, status, from, to, search } = req.query || {};
   const tenantId = String(req.query?.tenantId || "").trim();
-  const { leads, count } = await getLeads(tenantId ? { tenantId } : {});
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  const page = Math.max(Number(req.query.page) || 1, 1);
+
+  // Push every supported filter into the data layer: SQL push-down on the
+  // Postgres backend (counted totals + indexed filters, no 100-row cap) with
+  // identical filter semantics on the memory fallback. The JS-side filters
+  // below stay as defense in depth: the response must never leak another
+  // tenant's leads.
+  const filters = {};
+  if (tenantId) filters.tenantId = tenantId;
+  if (classification) filters.classification = classification;
+  if (status) filters.status = status;
+  if (from) filters.from = from;
+  if (to) filters.to = to;
+  if (search) filters.search = search;
+  if (req.query.limit !== undefined) filters.limit = limit;
+  if (req.query.page !== undefined) filters.offset = (page - 1) * limit;
+
+  const { leads, count } = await getLeads(filters);
   let filtered = leads;
   if (tenantId) {
     // Defense in depth: the store already filters by tenantId, but the
@@ -500,7 +520,7 @@ async function handleLeadsList(req, res) {
       return hay.includes(q);
     });
   }
-  return res.json({ leads: filtered, count: filtered.length, filteredCount: filtered.length });
+  return res.json({ leads: filtered, count, filteredCount: filtered.length });
 }
 
 app.get("/api/leads", leadsRateLimit, requireAdmin, (req, res) =>
@@ -508,15 +528,28 @@ app.get("/api/leads", leadsRateLimit, requireAdmin, (req, res) =>
 
 async function handleAnalyticsOverview(req, res) {
   const tenantId = String(req.query?.tenantId || "").trim();
+  const range = analyticsRange(req.query);
   const { leads, count } = await getLeads(tenantId ? { tenantId } : {});
   const scoped = tenantId
     ? leads.filter((lead) => String(lead?.tenantId ?? "") === tenantId)
     : leads;
-  const bySource = getLeadsBySource(scoped);
-  const byDay = getLeadsByDay(scoped, 7);
-  const funnel = getFunnelStats(scoped);
-  const topLocations = getTopLocations(scoped, 5);
-  return res.json({ leads: scoped, count, analytics: { bySource, byDay, funnel, topLocations } });
+  // Aggregated path: the numbers come from SQL GROUP BY rows (no 100-row cap)
+  // through the same count-weighted report builders as the other analytics
+  // endpoints, so stats stay correct past 100 leads (hidden bug #4). The
+  // response schema (leads / count / analytics.{bySource, byDay, funnel,
+  // topLocations}) is unchanged.
+  const rows = await getLeadsForAnalytics({ tenantId: range.tenantId, from: range.from, to: range.to });
+  const totals = buildStatusTotals(rows);
+  return res.json({
+    leads: scoped,
+    count,
+    analytics: {
+      bySource: totals.bySource,
+      byDay: buildDailySeries(rows, range.days),
+      funnel: getFunnelStats(scoped),
+      topLocations: buildTopLocations(rows, 5),
+    },
+  });
 }
 
 app.get("/api/analytics", leadsRateLimit, requireAdmin, (req, res) =>
@@ -553,13 +586,13 @@ app.get("/api/analytics/leads-by-day", leadsRateLimit, requireAdmin, async (req,
 app.get("/api/analytics/leads-by-source", leadsRateLimit, requireAdmin, async (req, res) => {
   const range = analyticsRange(req.query);
   const rows = await getLeadsForAnalytics(range);
-  return res.json({ total: rows.length, sources: buildSourceBreakdown(rows) });
+  return res.json({ total: rows.reduce((sum, row) => sum + (Number(row.count) || 1), 0), sources: buildSourceBreakdown(rows) });
 });
 
 app.get("/api/analytics/conversion-funnel", leadsRateLimit, requireAdmin, async (req, res) => {
   const range = analyticsRange(req.query);
   const rows = await getLeadsForAnalytics(range);
-  return res.json({ total: rows.length, funnel: buildConversionFunnel(rows) });
+  return res.json({ total: rows.reduce((sum, row) => sum + (Number(row.count) || 1), 0), funnel: buildConversionFunnel(rows) });
 });
 
 app.get("/api/analytics/export", leadsRateLimit, requireAdmin, async (req, res) => {
@@ -580,7 +613,7 @@ app.get("/api/analytics/export", leadsRateLimit, requireAdmin, async (req, res) 
   return res.send(csv);
 });
 app.get("/api/templates", templatesHandler);
-app.get("/api/widget/:clientId", (req, res) => {
+app.get("/api/widget/:clientId", landingRateLimit, (req, res) => {
   return widgetConfigHandler(req, res);
 });
 

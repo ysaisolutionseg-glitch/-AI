@@ -21,6 +21,18 @@ import { validatePublicUrl, createSafeFetch } from "../lib/url-safety.js";
 // stored key; only a real, non-mask value replaces it.
 const API_KEY_MASK = "********";
 
+// Provider names are rendered in the admin dashboard (public/admin.js), so
+// they must not carry HTML-special characters and must stay bounded — defense
+// in depth complementary to the client-side escaping (see finding #8).
+const PROVIDER_NAME_MAX_LENGTH = 80;
+const PROVIDER_NAME_UNSAFE_CHARS = /[<>"'&]/;
+const PROVIDER_NAME_INVALID_MESSAGE =
+  "اسم المزود غير صالح — تجنب الرموز الخاصة (<, >, \", ', &) ولا تزيد عن 80 حرف.";
+
+function invalidProviderName(name) {
+  return !name || name.length > PROVIDER_NAME_MAX_LENGTH || PROVIDER_NAME_UNSAFE_CHARS.test(name);
+}
+
 // The one shared provider registry instance process-wide (see
 // lib/ai/shared-registry.js); the SSRF guard and safe fetch are wired there.
 function getRegistry() {
@@ -66,6 +78,9 @@ export async function listProvidersHandler(req, res) {
 
 export async function createProviderHandler(req, res) {
   const input = providerBody(req);
+  if (invalidProviderName(input.name)) {
+    return res.status(400).json({ error: { code: "VALIDATION_FAILED", message: PROVIDER_NAME_INVALID_MESSAGE } });
+  }
   try {
     const provider = await getRegistry().create(input);
     return res.status(201).json({ provider });
@@ -315,6 +330,9 @@ export async function batchCreateProvidersHandler(req, res) {
   }
   if (!name) {
     return validationFailed("اسم المجموعة مطلوب");
+  }
+  if (invalidProviderName(name)) {
+    return validationFailed(PROVIDER_NAME_INVALID_MESSAGE);
   }
   if (!Array.isArray(body.models) || body.models.length === 0) {
     return validationFailed("اختار موديل واحد على الأقل");

@@ -12,8 +12,8 @@ import { KnowledgeError, sanitizeFilename } from "../lib/knowledge/parse.js";
 
 // Effective upload cap: 4 MiB by default, overridable via MAX_UPLOAD_BYTES.
 // Multer enforces this before the handler runs (Vercel's body limit is ~4.5 MiB).
-// lib/knowledge/parse.js keeps its own 10 MiB validation for the portal path;
-// multer is the first enforcement point here, so the effective cap is this value.
+// lib/knowledge/parse.js validates the same cap for the portal path and emits
+// the matching Arabic message; multer is the first enforcement point here.
 const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 4 * 1024 * 1024);
 import {
   deleteKnowledgeFileForTenant,

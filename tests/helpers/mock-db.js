@@ -99,6 +99,7 @@ export const searchKnowledgeRows = vi.fn(async (tenantId, options) =>
 );
 
 export const countKnowledgeFiles = vi.fn(async (tenantId) => memory.countKnowledgeFiles(tenantId));
+export const countKnowledgeFilesCached = vi.fn(async (tenantId) => memory.countKnowledgeFiles(tenantId));
 
 export const getKnowledgeFileData = vi.fn(async (tenantId, id) => memory.getKnowledgeFileData(tenantId, id));
 
