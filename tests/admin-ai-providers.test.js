@@ -13,6 +13,8 @@ const executableAdminSource = adminSource.replace(
     render,
     loadAIProviders: typeof loadAIProviders === "function" ? loadAIProviders : undefined,
     renderAIProviders: typeof renderAIProviders === "function" ? renderAIProviders : undefined,
+    loadAIUsage: typeof loadAIUsage === "function" ? loadAIUsage : undefined,
+    renderAIUsage: typeof renderAIUsage === "function" ? renderAIUsage : undefined,
     editAIProvider: typeof editAIProvider === "function" ? editAIProvider : undefined,
     submitAIProviderForm: typeof submitAIProviderForm === "function" ? submitAIProviderForm : undefined,
     resetAIProviderForm: typeof resetAIProviderForm === "function" ? resetAIProviderForm : undefined,
@@ -1098,5 +1100,39 @@ describe("Task 5 add-model flow — preset + discover + batch", () => {
     expect(api.state.aiDiscoveredModels).toEqual([]);
     expect(api.el.aiDiscoveredList.innerHTML).toContain("المزود مرجّعش موديلات");
     expect(api.el.aiAddSubmit.hidden).toBe(true);
+  });
+});
+
+describe("admin AI usage — provider cell escaping (XSS pin)", () => {
+  it("escapes an XSS provider name instead of interpolating it raw", async () => {
+    const xssProvider = '<img src=x onerror=alert(1)>';
+    const { api, fetchMock } = createAdminHarness(async (url) => {
+      if (url.startsWith("/api/llm/usage")) {
+        return jsonResponse({
+          today: {
+            tokens: 1000,
+            messages: 5,
+            cost: 0.03,
+            byProvider: { [xssProvider]: 500, openai: 300 },
+          },
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    api.state.settingsTenantId = "tenant-1";
+    await api.loadAIUsage();
+
+    const html = api.el.aiProvidersBody.innerHTML;
+    // The provider name must be escaped, never interpolated raw into a <td>.
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain(`<td>${xssProvider}</td>`);
+    // A normal provider still renders.
+    expect(html).toContain("openai");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/llm/usage?tenantId=tenant-1",
+      expect.objectContaining({ credentials: "include" }),
+    );
   });
 });

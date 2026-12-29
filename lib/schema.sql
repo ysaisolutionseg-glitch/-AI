@@ -457,3 +457,16 @@ CREATE TABLE IF NOT EXISTS llm_events (
 
 CREATE INDEX IF NOT EXISTS idx_llm_events_created ON llm_events (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_llm_events_tenant_type ON llm_events (tenant_id, event_type, created_at DESC);
+
+-- Leads search/filter performance. Mirrors migration version 8 in lib/migrate.js.
+-- The admin leads list filters by tenant + status/date and searches text
+-- columns with ILIKE '%term%'; without these indexes every filter is a
+-- sequential scan.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE INDEX IF NOT EXISTS idx_leads_name_trgm ON leads USING GIN (name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_leads_phone_trgm ON leads USING GIN (phone gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_leads_location_trgm ON leads USING GIN (location gin_trgm_ops);
+
+CREATE INDEX IF NOT EXISTS idx_leads_tenant_created ON leads (tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_leads_status_lower ON leads (lower(status));

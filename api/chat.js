@@ -6,7 +6,7 @@ import { getSharedProviderRegistry } from "../lib/ai/shared-registry.js";
 import { buildSystemPrompt } from "../lib/conversation/system-prompt.js";
 import { evaluatePrompt, INJECTION_REPLY } from "../lib/prompt-guard.js";
 import {
-  getTenantConfig,
+  getTenantConfigCached,
   getTenantByClientId,
   getTenantById,
   getTenantBySlug,
@@ -18,7 +18,6 @@ import {
   executeKnowledgeTool,
   maybeAnswerKnowledge,
 } from "../lib/knowledge/answer.js";
-import { countKnowledgeFilesForTenant } from "../lib/knowledge/service.js";
 import { recordKnowledgeGap } from "../lib/knowledge/gaps.js";
 import {
   ASK_AND_LEARN_REPLY,
@@ -30,6 +29,7 @@ import {
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
 import {
+  countKnowledgeFilesCached,
   createNotification,
   getChannelSession,
   insertLLMEvent,
@@ -109,7 +109,7 @@ async function resolveTenantConfig(clientId, bodyTenantId) {
   const canonicalTenantId = canonicalClientId || canonicalBodyTenantId || DEFAULT_TENANT_ID;
 
   // Get config for the canonical tenant
-  const config = await getTenantConfig(canonicalTenantId);
+  const config = await getTenantConfigCached(canonicalTenantId);
   if (!config) {
     throw { status: 404, error: "TENANT_NOT_FOUND" };
   }
@@ -518,7 +518,7 @@ export async function chatHandler(req, res) {
   let tools;
   let executeTool;
   try {
-    const knowledgeCount = await countKnowledgeFilesForTenant(canonicalTenantId);
+    const knowledgeCount = await countKnowledgeFilesCached(canonicalTenantId);
     if (knowledgeCount > 0) {
       tools = [KNOWLEDGE_TOOL];
       executeTool = async (name, args) => {

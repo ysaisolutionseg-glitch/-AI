@@ -1593,11 +1593,13 @@ function renderAIUsage() {
   // Render providers table
   if (el.aiProvidersBody) {
     const byProvider = today.byProvider || {};
+    const costRates = usage.costRates || {};
     el.aiProvidersBody.innerHTML = Object.entries(byProvider)
       .map(([provider, tokens]) => {
-        const cost = tokens > 0 ? (tokens / 1000) * (provider === "openai" ? 0.03 : 0) : 0;
+        const rate = costRates[provider] ?? 0;
+        const cost = tokens > 0 ? (tokens / 1000) * rate : 0;
         return `<tr>
-          <td>${provider}</td>
+          <td>${escapeHtml(provider)}</td>
           <td>${today.messages ? Math.round(today.messages * (tokens / (today.tokens || 1))) : 0}</td>
           <td>${Number(tokens).toLocaleString()}</td>
           <td>${cost.toFixed(4)} $</td>

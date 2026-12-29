@@ -641,6 +641,8 @@ describe("lib/url-safety — default HTTPS request path (regression)", () => {
   let server;
   let serverPort;
   const received = [];
+  let oversizedSent = false;
+  let clientSocketClosed = false;
 
   const tlsOptions = {
     key: readFileSync(path.join(process.cwd(), "tests/fixtures/test-selfsigned.key")),
@@ -649,11 +651,27 @@ describe("lib/url-safety — default HTTPS request path (regression)", () => {
 
   beforeAll(async () => {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    oversizedSent = false;
+    clientSocketClosed = false;
     server = https.createServer(tlsOptions, (req, res) => {
       const chunks = [];
       req.on("data", (chunk) => chunks.push(chunk));
       req.on("end", () => {
         received.push({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString("utf8") });
+        if (req.url === "/oversized") {
+          oversizedSent = true;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          // A body far larger than any sane maxBytes so the client must destroy.
+          res.end(Buffer.alloc(4 * 1024 * 1024, 0x61));
+          return;
+        }
+        if (req.url === "/hang") {
+          // Never respond: used to assert abort mid-flight destroys the request.
+          res.on("close", () => {
+            clientSocketClosed = true;
+          });
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, echo: Buffer.concat(chunks).toString("utf8") }));
       });
@@ -714,5 +732,44 @@ describe("lib/url-safety — default HTTPS request path (regression)", () => {
     // The bound lookup delivers the array-of-{address, family} shape Node's
     // autoSelectFamily collector requires — the request must pin that mode.
     expect(seen[0].autoSelectFamily).toBe(true);
+  });
+
+  it("rejects an oversized response and destroys the request", async () => {
+    await expect(
+      defaultHttpsRequest(
+        {
+          hostname: "127.0.0.1",
+          port: serverPort,
+          path: "/oversized",
+          method: "GET",
+          agent: false,
+          // A tiny cap so the 4 MiB response is rejected almost immediately.
+          maxBytes: 100,
+        },
+        5000,
+      ),
+    ).rejects.toThrow(/exceeds/);
+    expect(oversizedSent).toBe(true);
+  });
+
+  it("abort mid-flight destroys the request (socket closed on the server)", async () => {
+    const controller = new AbortController();
+    const promise = defaultHttpsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: serverPort,
+        path: "/hang",
+        method: "GET",
+        agent: false,
+        signal: controller.signal,
+      },
+      5000,
+    );
+    // Abort before the (never-coming) response: the socket must be destroyed.
+    setTimeout(() => controller.abort(), 50);
+    await expect(promise).rejects.toThrow(/abort/);
+    // Give the server a tick to observe the client-initiated socket close.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(clientSocketClosed).toBe(true);
   });
 });

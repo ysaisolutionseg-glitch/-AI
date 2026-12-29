@@ -292,11 +292,11 @@ describe("lib/migrate — versioned migrations", () => {
     expect(indexStmt).toContain("WHERE external_message_id IS NOT NULL");
   });
 
-  it("increments SCHEMA_VERSION to 7", async () => {
+  it("increments SCHEMA_VERSION to 8", async () => {
     const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6] });
     const migrate = await loadMigrate(fake);
 
-    expect(migrate.SCHEMA_VERSION).toBe(7);
+    expect(migrate.SCHEMA_VERSION).toBe(8);
   });
 
   // --- Version 5 (portal auth) tests ---
@@ -539,5 +539,64 @@ describe("lib/migrate — versioned migrations", () => {
     expect(tenantTypeIndex).toContain(
       "ON llm_events (tenant_id, event_type, created_at DESC)",
     );
+  });
+
+  // --- Version 8 (leads search/filter performance) tests ---
+
+  it("applies all migrations and reports the applied schema version as at least 8", async () => {
+    const fake = createFakeDatabase();
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+    const version = await migrate.getAppliedSchemaVersion();
+
+    expect(version).toBeGreaterThanOrEqual(8);
+  });
+
+  it("adds trigram GIN indexes for the leads search columns", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6, 7] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    // The extension is (re)declared idempotently by the version that needs it.
+    const extension = normalized.find((sql) => sql.includes("pg_trgm"));
+    expect(extension).toBeTruthy();
+    expect(extension).toContain("CREATE EXTENSION IF NOT EXISTS pg_trgm");
+    for (const column of ["name", "phone", "location"]) {
+      const indexStatements = normalized.filter((sql) =>
+        sql.includes(`idx_leads_${column}_trgm`),
+      );
+      expect(indexStatements, `missing trgm index for ${column}`).toHaveLength(1);
+      const ddl = indexStatements[0];
+      // Idempotent DDL: re-running the migration must not fail.
+      expect(ddl).toContain("CREATE INDEX IF NOT EXISTS");
+      expect(ddl).toContain(`ON leads USING GIN (${column} gin_trgm_ops)`);
+    }
+  });
+
+  it("adds composite indexes for the tenant-scoped leads list and status filters", async () => {
+    const fake = createFakeDatabase({ appliedVersions: [1, 2, 3, 4, 5, 6, 7] });
+    const migrate = await loadMigrate(fake);
+
+    await migrate.run();
+
+    const normalized = fake.state.statements.map((sql) => sql.replace(/\s+/g, " "));
+    // The admin leads list filters by tenant and orders by created_at DESC.
+    const tenantCreated = normalized.filter((sql) =>
+      sql.includes("idx_leads_tenant_created"),
+    );
+    expect(tenantCreated).toHaveLength(1);
+    expect(tenantCreated[0]).toContain("CREATE INDEX IF NOT EXISTS");
+    expect(tenantCreated[0]).toContain("ON leads (tenant_id, created_at DESC)");
+    // Status filtering goes through lower(status) = ANY(...) — an expression
+    // index on lower(status) serves it (the plain status btree does not).
+    const statusLower = normalized.filter((sql) =>
+      sql.includes("idx_leads_status_lower"),
+    );
+    expect(statusLower).toHaveLength(1);
+    expect(statusLower[0]).toContain("CREATE INDEX IF NOT EXISTS");
+    expect(statusLower[0]).toContain("ON leads (lower(status))");
   });
 });

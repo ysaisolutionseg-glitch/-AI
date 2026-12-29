@@ -8,7 +8,13 @@ import express from "express";
 import multer from "multer";
 import { getTenantById } from "../lib/db-service.js";
 import { DEFAULT_TENANT_ID } from "../lib/tenant-defaults.js";
-import { KnowledgeError, MAX_UPLOAD_BYTES, sanitizeFilename } from "../lib/knowledge/parse.js";
+import { KnowledgeError, sanitizeFilename } from "../lib/knowledge/parse.js";
+
+// Effective upload cap: 4 MiB by default, overridable via MAX_UPLOAD_BYTES.
+// Multer enforces this before the handler runs (Vercel's body limit is ~4.5 MiB).
+// lib/knowledge/parse.js validates the same cap for the portal path and emits
+// the matching Arabic message; multer is the first enforcement point here.
+const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 4 * 1024 * 1024);
 import {
   deleteKnowledgeFileForTenant,
   getKnowledgeFileForTenant,
@@ -89,8 +95,12 @@ export function parseUpload(req, res, next) {
     if (!error) return next();
     if (error instanceof multer.MulterError) {
       if (error.code === "LIMIT_FILE_SIZE") {
+        const maxMb = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024));
         return res.status(413).json({
-          error: { code: "TOO_LARGE", message: "حجم الملف أكبر من 10 ميجا." },
+          error: {
+            code: "TOO_LARGE",
+            message: `الملف أكبر من الحد المسموح (${maxMb} ميجا) — قسّمه أو ارفعه لاحقًا من نظام التخزين`,
+          },
         });
       }
       return res.status(400).json({

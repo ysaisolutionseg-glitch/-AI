@@ -325,6 +325,51 @@ describe("GET /api/ai-providers — masked list", () => {
   });
 });
 
+describe("GET /api/ai-providers — read-side name sanitization (legacy rows)", () => {
+  it("returns a sanitized name for a legacy row carrying HTML-special characters", async () => {
+    seedProvider({ id: "prov-legacy-html", name: "<script>evil</script>" });
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    expect(json.providers).toHaveLength(1);
+    expect(json.providers[0].name).not.toContain("<");
+    expect(json.providers[0].name).not.toContain(">");
+    expect(json.providers[0].name).not.toContain("&");
+  });
+
+  it("strips a javascript: scheme prefix from a legacy name (case-insensitive)", async () => {
+    seedProvider({ id: "prov-legacy-js", name: "JAVASCRIPT:alert(1)" });
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    expect(json.providers).toHaveLength(1);
+    expect(json.providers[0].name).toBe("alert(1)");
+  });
+
+  it("strips a data: scheme prefix from a legacy name", async () => {
+    seedProvider({ id: "prov-legacy-data", name: "data:text/html,<script>alert(1)</script>" });
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    expect(json.providers).toHaveLength(1);
+    expect(json.providers[0].name).not.toContain("data:");
+    expect(json.providers[0].name).not.toContain("<");
+  });
+
+  it("collapses whitespace and caps a long legacy name at 80 chars on read", async () => {
+    seedProvider({ id: "prov-legacy-long", name: "  ".repeat(5) + "a".repeat(90) });
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    expect(json.providers).toHaveLength(1);
+    expect(json.providers[0].name).toHaveLength(80);
+    expect(json.providers[0].name).toBe("a".repeat(80));
+  });
+
+  it("leaves a normal provider name unchanged on read", async () => {
+    seedProvider();
+    const { response, json } = await request("/api/ai-providers?tenantId=tenant-1");
+    expect(response.status).toBe(200);
+    expect(json.providers[0].name).toBe("openai");
+  });
+});
+
 describe("GET /api/ai-providers/events — admin model events", () => {
   it("returns events mapped from listLLMEvents with filters passed through", async () => {
     seedEvent({ id: "evt-a", event_type: "provider_failure", detail: "HTTP 500" });
@@ -479,6 +524,66 @@ describe("POST /api/ai-providers — create", () => {
       },
     });
     expect(response.status).toBe(400);
+  });
+});
+
+describe("POST /api/ai-providers — provider name validation (XSS defense in depth)", () => {
+  const longName = "x".repeat(81);
+  const maxName = "x".repeat(80);
+
+  it.each([
+    ["name with <script>", "x<script>y"],
+    ["name with double quote", 'x"y'],
+    ["name with single quote", "x'y"],
+    ["name with ampersand", "x&y"],
+    ["name with angle brackets", "x<y>z"],
+    ["name longer than 80 chars", longName],
+  ])("rejects %s with 400", async (_label, name) => {
+    const { response, json } = await request("/api/ai-providers", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        name,
+        baseUrl: "https://api.example.com",
+        apiKey: MASK_KEY,
+        model: "m",
+      },
+    });
+    expect(response.status).toBe(400);
+    expect(json.error.code).toBe("VALIDATION_FAILED");
+    expect(json.error.message).toContain("اسم المزود غير صالح");
+    // Nothing reached the database.
+    const insertCall = query.mock.calls.find((call) => String(call[0]).includes("INSERT INTO ai_providers"));
+    expect(insertCall).toBeUndefined();
+  });
+
+  it("accepts a name of exactly 80 characters", async () => {
+    const { response } = await request("/api/ai-providers", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        name: maxName,
+        baseUrl: "https://api.example.com",
+        apiKey: MASK_KEY,
+        model: "m",
+      },
+    });
+    expect(response.status).toBe(201);
+  });
+
+  it("rejects an unsafe name in batch create", async () => {
+    const { response, json } = await request("/api/ai-providers/batch", {
+      method: "POST",
+      body: {
+        tenantId: "tenant-1",
+        preset: "openai",
+        name: "bad<name",
+        apiKey: MASK_KEY,
+        models: ["gpt-4o-mini"],
+      },
+    });
+    expect(response.status).toBe(400);
+    expect(json.error.code).toBe("VALIDATION_FAILED");
   });
 });
 

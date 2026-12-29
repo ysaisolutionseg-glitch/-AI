@@ -1,7 +1,7 @@
 // LLM Usage API — returns token usage, cost, and rate limit info per tenant.
 
 import { requireAdmin } from "../lib/admin.js";
-import { getUsageStats, checkRateLimit } from "../lib/llm/cost-tracking.js";
+import { getUsageStats, checkRateLimit, COST_PER_1K_TOKENS } from "../lib/llm/cost-tracking.js";
 import { getTenantById } from "../lib/db-service.js";
 
 /**
@@ -30,6 +30,7 @@ export async function llmUsageHandler(req, res) {
       ...stats,
       rateLimited: rateLimit.limited,
       rateLimitReason: rateLimit.reason,
+      costRates: COST_PER_1K_TOKENS,
     });
   } catch (error) {
     console.error("LLM usage error:", error);

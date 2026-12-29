@@ -44,6 +44,7 @@ vi.mock("../lib/db-service.js", () => import("./helpers/mock-db.js"));
 
 vi.mock("../lib/tenant.js", () => ({
   getTenantConfig: vi.fn(),
+  getTenantConfigCached: vi.fn(),
   getTenantByClientId: vi.fn(),
   getTenantById: vi.fn(),
   getTenantBySlug: vi.fn(),
@@ -102,7 +103,7 @@ import {
   resetMockDb,
   upsertChannelSession,
 } from "./helpers/mock-db.js";
-import { getTenantConfig, getTenantById, getTenantBySlug } from "../lib/tenant.js";
+import { getTenantConfig, getTenantConfigCached, getTenantById, getTenantBySlug } from "../lib/tenant.js";
 
 const template = getTemplate("realestate");
 // Matches an LLM_FALLBACK_TRIGGER (مترو / قريب من) and yields no rule-engine
@@ -166,6 +167,16 @@ function mockWebTenant() {
   getTenantById.mockResolvedValue(tenant);
   getTenantBySlug.mockResolvedValue(tenant);
   getTenantConfig.mockResolvedValue({
+    clientId: "test-client",
+    tenantId: "test-client",
+    name: "Test Client",
+    greeting: "",
+    status: "active",
+    subscription: "trial",
+    templateId: "realestate",
+    industry: "real-estate",
+  });
+  getTenantConfigCached.mockResolvedValue({
     clientId: "test-client",
     tenantId: "test-client",
     name: "Test Client",

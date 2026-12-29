@@ -131,38 +131,33 @@ describe("production bootstrap", () => {
     vi.resetModules();
   });
 
-  it("Vercel default-export bootstrap runs validation + migration exactly once", async () => {
+  it("health stays live without blocking on bootstrap (degraded-but-200)", async () => {
     const { default: app } = await import("../src/server.js");
-    
-    // Make a request to trigger the bootstrap middleware via app's request handler
-    const req = {
-      method: "GET",
-      path: "/health",
-      url: "/health",
-      headers: {},
-      ip: "127.0.0.1",
-      originalUrl: "/health",
-      query: {},
-      params: {},
-      body: {},
-    };
-    const res = {
-      statusCode: 200,
-      setHeader: vi.fn(),
-      json: vi.fn(),
-      status: vi.fn(function(code) { this.statusCode = code; return this; }),
-      on: vi.fn((event, cb) => {
-        if (event === "finish") cb();
-      }),
-      end: vi.fn(),
-    };
-    const next = vi.fn();
+    const { base, close } = await startServer(app);
+    try {
+      const res = await fetch(`${base}/health`);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.status).toBe("ok");
+      // /health is a liveness path: bootstrap (env validation, migration,
+      // DB and Redis checks) must NOT run for it — it stays responsive
+      // even when bootstrap is degraded.
+      expect(mockValidateEnv).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
+  });
 
-    // Call the app's request handler directly (this triggers all middleware including bootstrap)
-    await app(req, res, next);
-    
-    // validateEnv should have been called once
-    expect(mockValidateEnv).toHaveBeenCalledTimes(1);
+  it("ping stays live without blocking on bootstrap", async () => {
+    const { default: app } = await import("../src/server.js");
+    const { base, close } = await startServer(app);
+    try {
+      const res = await fetch(`${base}/ping`);
+      expect(res.status).toBe(200);
+      expect(mockValidateEnv).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
   });
 
   it("direct start() shares the same ensureBootstrap promise", async () => {
@@ -517,18 +512,14 @@ describe("production bootstrap", () => {
       return { ok: true, warnings: [] };
     });
 
-    const { default: app } = await import("../src/server.js");
-    const { base, close } = await startServer(app);
-    try {
-      const first = await fetch(`${base}/health`);
-      expect(first.status).toBe(500);
+    const { start } = await import("../src/server.js");
 
-      const second = await fetch(`${base}/health`);
-      expect(second.status).toBe(200);
-      expect(attempts).toBe(2);
-    } finally {
-      await close();
-    }
+    // First start fails closed...
+    await expect(start()).rejects.toThrow("Transient database failure");
+    // ...and the failure is not cached: the next start retries and succeeds.
+    const server = await start();
+    expect(attempts).toBe(2);
+    await new Promise((resolve) => server.close(resolve));
   });
 
   it("never runs migrations in the request path", async () => {
@@ -549,23 +540,16 @@ describe("production bootstrap", () => {
     }
   });
 
-  it("refuses to serve in production when the schema version is behind", async () => {
+  it("refuses to start in production when the schema version is behind", async () => {
     vi.doMock("../lib/migrate.js", () => ({
       run: vi.fn(),
       verifySchemaVersion: vi.fn().mockResolvedValue({ ok: false, applied: 0, expected: 2 }),
     }));
-    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const { default: app } = await import("../src/server.js");
-    const { base, close } = await startServer(app);
-    try {
-      const res = await fetch(`${base}/health`);
-      expect(res.status).toBe(500);
-      const logged = consoleErrorSpy.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
-      expect(logged).toContain("npm run migrate");
-    } finally {
-      await close();
-      consoleErrorSpy.mockRestore();
-    }
+    const { start } = await import("../src/server.js");
+
+    // Schema-behind must fail closed at start; /health stays up regardless.
+    await expect(start()).rejects.toThrow(/Schema version mismatch/);
+    await expect(start()).rejects.toThrow(/npm run migrate/);
   });
 });

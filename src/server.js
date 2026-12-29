@@ -20,13 +20,13 @@ import {
   hashPassword as hashPortalPassword,
 } from "../lib/portal-auth.js";
 import { auditAdmin } from "../lib/audit.js";
-import { securityMiddleware, isOriginAllowedAsync, clearOriginCache } from "../lib/security.js";
+import { securityMiddleware, isOriginAllowedAsync, isPlatformOrigin, clearOriginCache } from "../lib/security.js";
 import { isWebhookUrlSafe } from "../lib/webhook.js";
 import { sanitizeRequest } from "../lib/sanitize.js";
 import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
 import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
-import { getLeadsBySource, getLeadsByDay, getFunnelStats, getTopLocations } from "../lib/analytics.js";
+import { getFunnelStats } from "../lib/analytics.js";
 import { verifySchemaVersion } from "../lib/migrate.js";
 import { safeEqual } from "../lib/secure-compare.js";
 import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant, getTenantUserByEmail, getTenantUserById, updateTenantUserPassword, touchTenantUserLogin } from "../lib/db-service.js";
@@ -49,6 +49,8 @@ import {
   buildConversionFunnel,
   buildDailySeries,
   buildSourceBreakdown,
+  buildStatusTotals,
+  buildTopLocations,
 } from "../lib/analytics-report.js";
 import { buildLeadsCSV } from "../public/csv.js";
 import { processDueFollowups } from "../lib/followup-runner.js";
@@ -162,7 +164,14 @@ async function ensureBootstrap() {
 }
 
 // Early bootstrap middleware - runs before any route handler
+//
+// Liveness endpoints stay responsive even when bootstrap (schema / DB / Redis)
+// is degraded: the heavy bootstrap never runs for /health and /ping.
+const LIVENESS_PATHS = new Set(["/health", "/ping"]);
 app.use(async (req, res, next) => {
+  if (LIVENESS_PATHS.has(req.path)) {
+    return next();
+  }
   try {
     await ensureBootstrap();
     next();
@@ -172,17 +181,64 @@ app.use(async (req, res, next) => {
 });
 
 app.use(securityMiddleware());
+// Split CORS policy:
+// - Public widget/chat/lead endpoints (/api/chat, /api/widget/*, /api/lead):
+//   platform origins AND tenant-registered allowed_origins, WITHOUT credentials
+//   for cross-origin tenants (no auth cookie is cross-origin-sendable there).
+// - Every other (admin/platform) endpoint: platform origins only, WITH
+//   credentials so same-site admin/platform clients keep working.
+// A single cors() middleware with a per-request options delegate keeps the
+// header computation in one place (no two cors layers overwriting each other).
 app.use(
-  cors({
-    origin: (origin, callback) => {
-      isOriginAllowedAsync(origin)
-        .then((allowed) => callback(null, allowed))
-        .catch(() => callback(null, false));
-    },
-    methods: ["GET", "POST", "PATCH", "DELETE"],
-    credentials: true,
+  cors((req, cb) => {
+    const isPublicPath =
+      req.path === "/api/chat" || req.path === "/api/lead" || req.path.startsWith("/api/widget/");
+    cb(null, {
+      origin: (origin, originCb) => {
+        const check = isPublicPath ? isOriginAllowedAsync : isPlatformOrigin;
+        const done = (allowed) => originCb(null, allowed);
+        if (isPublicPath) {
+          check(origin).then(done).catch(() => done(false));
+        } else {
+          done(check(origin));
+        }
+      },
+      methods: ["GET", "POST", "PATCH", "DELETE"],
+      // Cross-origin tenants must not get Access-Control-Allow-Credentials on
+      // public endpoints; admin/platform surfaces need it.
+      credentials: !isPublicPath,
+    });
   }),
 );
+
+/**
+ * CSRF-origin verification for state-changing admin/platform routes.
+ * Rejects (403) when an Origin header is present and is not a platform
+ * origin. An absent Origin (curl / server-to-server integrations) is still
+ * allowed so existing integrations keep working.
+ */
+function adminOriginCheck(req, res, next) {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    return next();
+  }
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  if (!isPlatformOrigin(origin)) {
+    return res.status(403).json({
+      error: { code: "ORIGIN_FORBIDDEN", message: "مصدر الطلب غير مسموح" },
+    });
+  }
+  return next();
+}
+
+// Apply the origin check to every state-changing admin/platform surface.
+app.use("/api/admin", adminOriginCheck);
+app.use("/api/portal", adminOriginCheck);
+app.use("/api/tenants", adminOriginCheck);
+app.use("/api/knowledge", adminOriginCheck);
+app.use("/api/ai-providers", adminOriginCheck);
+app.use("/api/leads", adminOriginCheck);
+app.use("/api/llm", adminOriginCheck);
 app.use(
   express.json({
     limit: "16kb",
@@ -413,7 +469,25 @@ app.post("/api/ai-providers/:id/test", leadsRateLimit, requireAdmin, auditAdmin(
 async function handleLeadsList(req, res) {
   const { classification, status, from, to, search } = req.query || {};
   const tenantId = String(req.query?.tenantId || "").trim();
-  const { leads, count } = await getLeads(tenantId ? { tenantId } : {});
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  const page = Math.max(Number(req.query.page) || 1, 1);
+
+  // Push every supported filter into the data layer: SQL push-down on the
+  // Postgres backend (counted totals + indexed filters, no 100-row cap) with
+  // identical filter semantics on the memory fallback. The JS-side filters
+  // below stay as defense in depth: the response must never leak another
+  // tenant's leads.
+  const filters = {};
+  if (tenantId) filters.tenantId = tenantId;
+  if (classification) filters.classification = classification;
+  if (status) filters.status = status;
+  if (from) filters.from = from;
+  if (to) filters.to = to;
+  if (search) filters.search = search;
+  if (req.query.limit !== undefined) filters.limit = limit;
+  if (req.query.page !== undefined) filters.offset = (page - 1) * limit;
+
+  const { leads, count } = await getLeads(filters);
   let filtered = leads;
   if (tenantId) {
     // Defense in depth: the store already filters by tenantId, but the
@@ -446,7 +520,7 @@ async function handleLeadsList(req, res) {
       return hay.includes(q);
     });
   }
-  return res.json({ leads: filtered, count: filtered.length, filteredCount: filtered.length });
+  return res.json({ leads: filtered, count, filteredCount: filtered.length });
 }
 
 app.get("/api/leads", leadsRateLimit, requireAdmin, (req, res) =>
@@ -454,15 +528,28 @@ app.get("/api/leads", leadsRateLimit, requireAdmin, (req, res) =>
 
 async function handleAnalyticsOverview(req, res) {
   const tenantId = String(req.query?.tenantId || "").trim();
+  const range = analyticsRange(req.query);
   const { leads, count } = await getLeads(tenantId ? { tenantId } : {});
   const scoped = tenantId
     ? leads.filter((lead) => String(lead?.tenantId ?? "") === tenantId)
     : leads;
-  const bySource = getLeadsBySource(scoped);
-  const byDay = getLeadsByDay(scoped, 7);
-  const funnel = getFunnelStats(scoped);
-  const topLocations = getTopLocations(scoped, 5);
-  return res.json({ leads: scoped, count, analytics: { bySource, byDay, funnel, topLocations } });
+  // Aggregated path: the numbers come from SQL GROUP BY rows (no 100-row cap)
+  // through the same count-weighted report builders as the other analytics
+  // endpoints, so stats stay correct past 100 leads (hidden bug #4). The
+  // response schema (leads / count / analytics.{bySource, byDay, funnel,
+  // topLocations}) is unchanged.
+  const rows = await getLeadsForAnalytics({ tenantId: range.tenantId, from: range.from, to: range.to });
+  const totals = buildStatusTotals(rows);
+  return res.json({
+    leads: scoped,
+    count,
+    analytics: {
+      bySource: totals.bySource,
+      byDay: buildDailySeries(rows, range.days),
+      funnel: getFunnelStats(scoped),
+      topLocations: buildTopLocations(rows, 5),
+    },
+  });
 }
 
 app.get("/api/analytics", leadsRateLimit, requireAdmin, (req, res) =>
@@ -499,13 +586,13 @@ app.get("/api/analytics/leads-by-day", leadsRateLimit, requireAdmin, async (req,
 app.get("/api/analytics/leads-by-source", leadsRateLimit, requireAdmin, async (req, res) => {
   const range = analyticsRange(req.query);
   const rows = await getLeadsForAnalytics(range);
-  return res.json({ total: rows.length, sources: buildSourceBreakdown(rows) });
+  return res.json({ total: rows.reduce((sum, row) => sum + (Number(row.count) || 1), 0), sources: buildSourceBreakdown(rows) });
 });
 
 app.get("/api/analytics/conversion-funnel", leadsRateLimit, requireAdmin, async (req, res) => {
   const range = analyticsRange(req.query);
   const rows = await getLeadsForAnalytics(range);
-  return res.json({ total: rows.length, funnel: buildConversionFunnel(rows) });
+  return res.json({ total: rows.reduce((sum, row) => sum + (Number(row.count) || 1), 0), funnel: buildConversionFunnel(rows) });
 });
 
 app.get("/api/analytics/export", leadsRateLimit, requireAdmin, async (req, res) => {
@@ -526,7 +613,7 @@ app.get("/api/analytics/export", leadsRateLimit, requireAdmin, async (req, res) 
   return res.send(csv);
 });
 app.get("/api/templates", templatesHandler);
-app.get("/api/widget/:clientId", (req, res) => {
+app.get("/api/widget/:clientId", landingRateLimit, (req, res) => {
   return widgetConfigHandler(req, res);
 });
 

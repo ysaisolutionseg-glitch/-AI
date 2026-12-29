@@ -81,7 +81,7 @@ describe("lib/admin — session cookie and version", () => {
     };
   }
 
-  it("clears the admin cookie with production attributes (Secure, SameSite=None, HttpOnly, Path=/)", async () => {
+  it("clears the admin cookie with production attributes (Secure, SameSite=Lax, HttpOnly, Path=/)", async () => {
     // The delete Set-Cookie must mirror setSessionCookie: browsers reject a
     // Set-Cookie without Secure for __Host- prefixed names, which would make
     // the deletion (logout/expiry clearing) silently fail.
@@ -104,7 +104,7 @@ describe("lib/admin — session cookie and version", () => {
     for (const entry of [current, legacy]) {
       expect(entry.options.httpOnly).toBe(true);
       expect(entry.options.secure).toBe(true);
-      expect(entry.options.sameSite).toBe("none");
+      expect(entry.options.sameSite).toBe("lax");
       expect(entry.options.path).toBe("/");
     }
   });
