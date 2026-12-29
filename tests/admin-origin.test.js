@@ -59,4 +59,31 @@ describe("admin CSRF / split-CORS origin check", () => {
     expect(res.status).not.toBe(403);
     expect(res.headers.get("access-control-allow-credentials")).toBe("true");
   });
+
+  // /api/channels is a state-changing admin surface (channel test POST), so
+  // it runs through adminOriginCheck like /api/admin, /api/portal, etc.
+  it("rejects a cross-origin POST on /api/channels (403 ORIGIN_FORBIDDEN)", async () => {
+    const res = await fetch(`${baseUrl}/api/channels/telegram/test`, {
+      method: "POST",
+      headers: {
+        cookie: adminCookie,
+        origin: "https://evil.example.com",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error.code).toBe("ORIGIN_FORBIDDEN");
+  });
+
+  it("GET /api/channels still succeeds even with a foreign Origin", async () => {
+    // Safe-method GETs skip the origin check (read-only registry listing).
+    const res = await fetch(`${baseUrl}/api/channels`, {
+      headers: { cookie: adminCookie, origin: "https://evil.example.com" },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(Array.isArray(body.channels)).toBe(true);
+  });
 });

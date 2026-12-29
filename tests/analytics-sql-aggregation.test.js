@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as db from "../lib/db-service.js";
 import * as report from "../lib/analytics-report.js";
+import { getFunnelStatsFromRows } from "../lib/analytics.js";
 import { resetMemoryStore } from "../lib/memory-store.js";
 
 // ---------------------------------------------------------------------------
@@ -60,6 +61,10 @@ describe("#12 getLeadsForAnalytics — SQL aggregation (mocked pg)", () => {
     expect(sql).toContain("tenant_id = $1");
     expect(sql).toContain("created_at >= $2::date");
     expect(sql).toContain("created_at < ($3::date + INTERVAL '1 day')");
+    // Phone-presence aggregation keeps the /api/analytics funnel accurate
+    // past the admin page cap (intentional extra row field, API schemas
+    // unchanged).
+    expect(sql).toContain("COUNT(*) FILTER (WHERE phone IS NOT NULL AND btrim(phone) <> '')::int AS phone_count");
     // The old unbounded full-row projection is gone.
     expect(sql).not.toContain("ORDER BY created_at ASC");
     expect(statements[0].params).toEqual(["t1", "2026-12-01", "2026-12-28"]);
@@ -90,6 +95,7 @@ describe("#12 getLeadsForAnalytics — SQL aggregation (mocked pg)", () => {
           source: "chat",
           location: "التجمع",
           count: 4,
+          phone_count: 3,
         },
       ],
       rowCount: 1,
@@ -97,6 +103,8 @@ describe("#12 getLeadsForAnalytics — SQL aggregation (mocked pg)", () => {
 
     const rows = await mocked.getLeadsForAnalytics({ tenantId: "t1" });
 
+    // Intentional extra field: phone_count (phone-presence aggregation for
+    // the uncapped /api/analytics funnel). API response schemas unchanged.
     expect(rows).toEqual([
       {
         created_at: "2026-12-27",
@@ -105,6 +113,7 @@ describe("#12 getLeadsForAnalytics — SQL aggregation (mocked pg)", () => {
         source: "chat",
         location: "التجمع",
         count: 4,
+        phone_count: 3,
       },
     ]);
     // The integration contract (tests/integration/neon.test.js) reads raw
@@ -112,6 +121,43 @@ describe("#12 getLeadsForAnalytics — SQL aggregation (mocked pg)", () => {
     expect(Array.isArray(rows)).toBe(true);
     expect(rows[0].source).toBe("chat");
     expect(rows[0].status).toBe("new");
+
+    await cleanup();
+  });
+
+  it("weights the funnel by count and phone_count over SQL-shaped rows", async () => {
+    const { mocked, cleanup } = await loadDbServiceWithMockPg(() => ({
+      rows: [
+        {
+          day: "2026-12-27",
+          status: "new",
+          classification: "Hot",
+          source: "chat",
+          location: "التجمع",
+          count: 4,
+          phone_count: 3,
+        },
+        {
+          day: "2026-12-27",
+          status: "new",
+          classification: "Hot",
+          source: "",
+          location: "—",
+          count: 2,
+          phone_count: 0,
+        },
+      ],
+      rowCount: 2,
+    }));
+
+    const rows = await mocked.getLeadsForAnalytics({ tenantId: "t1" });
+    // 6 leads total, 4 with a source, 3 with a phone — past any page cap.
+    expect(getFunnelStatsFromRows(rows)).toEqual({
+      visitors: 4,
+      startedChat: 4,
+      completed: 3,
+      saved: 6,
+    });
 
     await cleanup();
   });
@@ -282,5 +328,41 @@ describe("#12 getLeadsForAnalytics — memory backend", () => {
     expect(overview.totals.won).toBe(1);
     expect(overview.bySource).toEqual({ chat: 1, widget: 1 });
     expect(overview.funnel.find((stage) => stage.stage === "leads").count).toBe(2);
+  });
+
+  it("carries a phone-presence count per lead (memory/SQL funnel parity)", async () => {
+    await db.saveLead({
+      tenantId: "demo",
+      name: "With Phone",
+      phone: "01000000009",
+      classification: "Hot",
+      status: "new",
+      source: "chat",
+      location: "A",
+    });
+    await db.saveLead({
+      tenantId: "demo",
+      name: "No Phone",
+      phone: "   ", // whitespace trims to empty -> no phone
+      classification: "Hot",
+      status: "new",
+      source: "widget",
+      location: "B",
+    });
+
+    const rows = await db.getLeadsForAnalytics({ tenantId: "demo" });
+    expect(rows).toHaveLength(2);
+    const chatRow = rows.find((row) => row.source === "chat");
+    const widgetRow = rows.find((row) => row.source === "widget");
+    expect(chatRow.phone_count).toBe(1);
+    expect(widgetRow.phone_count).toBe(0);
+
+    // The weighted funnel over memory rows matches the SQL-weighted shape.
+    expect(getFunnelStatsFromRows(rows)).toEqual({
+      visitors: 2,
+      startedChat: 2,
+      completed: 1,
+      saved: 2,
+    });
   });
 });

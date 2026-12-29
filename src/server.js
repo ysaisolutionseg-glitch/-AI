@@ -26,7 +26,7 @@ import { sanitizeRequest } from "../lib/sanitize.js";
 import { getPing, logError, logSlowRequest } from "../lib/monitoring.js";
 import { testConnection } from "../lib/database.js";
 import { createBackup, restoreBackup, resolveBackupFilePath } from "../lib/backup.js";
-import { getFunnelStats } from "../lib/analytics.js";
+import { getFunnelStatsFromRows } from "../lib/analytics.js";
 import { verifySchemaVersion } from "../lib/migrate.js";
 import { safeEqual } from "../lib/secure-compare.js";
 import { getLeads, getLead, getLeadsForAnalytics, updateLead, listTenants, getTenantById, getTenantBySlug, updateTenant, createTenant, getTenantUserByEmail, getTenantUserById, updateTenantUserPassword, touchTenantUserLogin } from "../lib/db-service.js";
@@ -103,7 +103,7 @@ import {
   validateFollowupSequence,
   validateQuietHours,
 } from "../lib/followup.js";
-import { createRateLimitStore } from "../lib/rate-limit-store.js";
+import { createRateLimitStore, assertSharedRedisReady } from "../lib/rate-limit-store.js";
 
 import { ipKeyGenerator } from "express-rate-limit";
 import { metric } from "@vercel/functions";
@@ -141,17 +141,10 @@ async function ensureBootstrap() {
       if (!dbHealth.connected) {
         throw new Error(`Database unreachable: ${dbHealth.reason || "unknown"}`);
       }
-      // Also verify Redis connectivity for rate limit stores
-      await chatStore.assertReady();
-      await leadStore.assertReady();
-      await leadsStore.assertReady();
-      await adminLoginStore.assertReady();
-      await portalLoginStore.assertReady();
-      await landingStore.assertReady();
-      // Verify provider rate limit store
-      const { getProviderRateLimitStore } = await import("../api/chat.js");
-      const providerStore = getProviderRateLimitStore();
-      await providerStore.assertReady();
+      // Verify Redis connectivity for the rate limit stores. Every store
+      // shares ONE Redis client, so one config validation + ping covers all
+      // of them (previously 7 sequential pings, one per store).
+      await assertSharedRedisReady();
     }
   })();
 
@@ -239,6 +232,7 @@ app.use("/api/knowledge", adminOriginCheck);
 app.use("/api/ai-providers", adminOriginCheck);
 app.use("/api/leads", adminOriginCheck);
 app.use("/api/llm", adminOriginCheck);
+app.use("/api/channels", adminOriginCheck);
 app.use(
   express.json({
     limit: "16kb",
@@ -536,8 +530,10 @@ async function handleAnalyticsOverview(req, res) {
   // Aggregated path: the numbers come from SQL GROUP BY rows (no 100-row cap)
   // through the same count-weighted report builders as the other analytics
   // endpoints, so stats stay correct past 100 leads (hidden bug #4). The
-  // response schema (leads / count / analytics.{bySource, byDay, funnel,
-  // topLocations}) is unchanged.
+  // funnel is count-weighted from the SAME aggregated rows (with phone-
+  // presence counts) instead of the capped getLeads page. The response schema
+  // (leads / count / analytics.{bySource, byDay, funnel, topLocations}) is
+  // unchanged: funnel stays { visitors, startedChat, completed, saved }.
   const rows = await getLeadsForAnalytics({ tenantId: range.tenantId, from: range.from, to: range.to });
   const totals = buildStatusTotals(rows);
   return res.json({
@@ -546,7 +542,7 @@ async function handleAnalyticsOverview(req, res) {
     analytics: {
       bySource: totals.bySource,
       byDay: buildDailySeries(rows, range.days),
-      funnel: getFunnelStats(scoped),
+      funnel: getFunnelStatsFromRows(rows),
       topLocations: buildTopLocations(rows, 5),
     },
   });

@@ -151,6 +151,15 @@ export async function leadHandler(req, res) {
 
   const saved = await saveLead({ ...savedLead, Timestamp: new Date().toISOString() });
 
+  // A replayed Idempotency-Key means the lead already exists: answer 409
+  // with an error object and never run the side effects twice — and never
+  // cache a fake 201 for the duplicate (widget parity: api/widget.js).
+  if (saved?.duplicate) {
+    return res.status(409).json({
+      error: { code: "DUPLICATE_LEAD", message: "الطلب اتسجل قبل كده." },
+    });
+  }
+
   const result = {
     lead: { ...savedLead, id: saved.lead?.id || saved.id || null },
     score: scoreResult.score,

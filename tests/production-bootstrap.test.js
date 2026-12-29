@@ -174,6 +174,18 @@ describe("production bootstrap", () => {
     // migration run should be called once (from migrate.js cache)
   });
 
+  it("bootstrap pings the shared Redis client exactly once (not once per store)", async () => {
+    const { start } = await import("../src/server.js");
+    const server = await start();
+
+    // Every rate-limit store shares ONE Redis client, so the production
+    // bootstrap validates the config and pings it a single time — not 7×
+    // (one per store).
+    expect(fakeRedis.ping).toHaveBeenCalledTimes(1);
+
+    await new Promise((resolve) => server.close(resolve));
+  });
+
   it("production missing DATABASE_URL rejects (fail closed)", async () => {
     delete process.env.DATABASE_URL;
     
@@ -455,11 +467,11 @@ describe("production bootstrap", () => {
 
     const { start } = await import("../src/server.js");
     
-    // start() should throw when Redis ping fails
+    // start() should throw when Redis ping fails (fail closed)
     await expect(start()).rejects.toThrow("Redis connection refused");
-    
-    // Verify ping was called on the failing Redis
-    expect(failingRedis.ping).toHaveBeenCalled();
+
+    // The single shared ping ran exactly once against the failing Redis.
+    expect(failingRedis.ping).toHaveBeenCalledTimes(1);
   });
 
   function makeReq() {

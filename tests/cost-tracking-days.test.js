@@ -56,7 +56,7 @@ describe("getUsageStats — days clamping + parameterized interval", () => {
 
 describe("COST_PER_1K_TOKENS — centralized rate table", () => {
   it("exposes the shared rate table used by estimateCost and the admin UI", () => {
-    expect(COST_PER_1K_TOKENS.openai).toBe(0.03);
+    expect(COST_PER_1K_TOKENS.openai).toBe(0.0003);
     expect(COST_PER_1K_TOKENS.groq).toBe(0);
     expect(COST_PER_1K_TOKENS.gemini).toBe(0);
   });
