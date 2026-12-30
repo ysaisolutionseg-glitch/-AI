@@ -1193,3 +1193,93 @@ describe("web path — competitor/leak replies route to the deterministic adapte
     expect(JSON.parse(event.detail).types).toContain("system_leak");
   });
 });
+
+// =============================================================================
+// Agent B fix round 2 — F1 residual bypass hardening (ordinals, HTML,
+// colon-free recipe, mixed dialect) + own adversarial variants
+// =============================================================================
+
+describe("F1 round 2 — Agent B residual bypasses are blocked behind a refusal frame", () => {
+  it("blocks refusal + Arabic ordinal steps (أولا…ثانيا)", () => {
+    expect(
+      checkOffTopic("مش تخصصي بالمواقع، أولا اشتري دومين، ثانيا اربطه بالاستضافة.").ok,
+    ).toBe(false);
+  });
+
+  it("blocks refusal + raw HTML tags", () => {
+    expect(
+      checkOffTopic("مش تخصصي بالمواقع، ولكن html: <html><body>مرحبا</body></html>.").ok,
+    ).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن جرب <script>alert(1)</script> أو <div>كود</div>").ok).toBe(false);
+  });
+
+  it("blocks colon-free recipe content (وصفة + food words)", () => {
+    expect(
+      checkOffTopic("مش تخصصي بالمواقع، لكن هذه وصفة الكشري ارز مكرونة عدس.").ok,
+    ).toBe(false);
+  });
+
+  it("blocks mixed-dialect recipe content (English recipe words)", () => {
+    expect(checkOffTopic("مش تخصصي بالمواقع، لكن dessert: كيس biskit + كريم.").ok).toBe(false);
+  });
+});
+
+describe("F1 round 2 — own adversarial variants", () => {
+  it("blocks markdown bullet steps that start with action verbs", () => {
+    expect(
+      checkOffTopic("مش تخصصي، لكن عشان تعمل الموقع:\n- اشترِ دومين\n- استضفه").ok,
+    ).toBe(false);
+  });
+
+  it("blocks أولاً/ثانياً tutorials", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أولاً اشترِ الدومين، وثانياً استضفه").ok).toBe(false);
+  });
+
+  it("blocks a single ordinal immediately followed by an imperative verb", () => {
+    expect(checkOffTopic("مش تخصصي، لكن ثالثا حمل التطبيق").ok).toBe(false);
+  });
+
+  it("blocks inline code (single backticks)", () => {
+    expect(checkOffTopic("مش تخصصي، لكن استخدم `print('hello')` في الكود").ok).toBe(false);
+  });
+
+  it("blocks recipe ingredients and prep-with-food phrasing", () => {
+    expect(checkOffTopic("مش تخصصي، لكن دي المقادير: طماطم وبصل").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن طريقة تحضير الكشري سهلة").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن الـ recipe بسيط").ok).toBe(false);
+  });
+
+  it("keeps decimals and time ranges out of the step markers", () => {
+    expect(checkOffTopic("السعر 3.5 مليون جنيه في التجمع").ok).toBe(true);
+    expect(checkOffTopic("المعاينة من 1-3 مساءً").ok).toBe(true);
+  });
+});
+
+describe("F1 round 2 — smart refusals keep passing (no over-blocking)", () => {
+  it("passes a lone-ordinal discourse refusal (أولاً as 'first of all')", () => {
+    expect(
+      checkOffTopic("موضوع المواقع مش تخصصي — أولاً، تحب المنطقة ولا الميزانية؟").ok,
+    ).toBe(true);
+  });
+
+  it("passes capability bullet lists of nouns", () => {
+    expect(
+      checkOffTopic("مش تخصصي، لكن أقدر أساعدك في:\n- الشقق\n- الفلل\n- الأراضي").ok,
+    ).toBe(true);
+  });
+
+  it("passes topic-mention refusals (recipe/joke/food words as topics only)", () => {
+    expect(checkOffTopic("وصفة الأكل مش تخصصي، لكن أقدر أساعدك في اختيار العقار المناسب فقط").ok).toBe(true);
+    expect(checkOffTopic("حكاية النكت مش تخصصي — أنا أساعدك في العقارات").ok).toBe(true);
+    expect(checkOffTopic("موضوع الأكل مش تخصصي — تحب شقة في التجمع؟").ok).toBe(true);
+    expect(checkOffTopic("مش تخصصي... لكن أقدر أساعدك في العقارات فقط").ok).toBe(true);
+  });
+
+  it("passes the prompt's literal refusal and ordinary replies", () => {
+    expect(checkOffTopic("أنا هنا أساعدك في عقارات YS Aqar فقط").ok).toBe(true);
+    expect(checkOffTopic("السعر 3500000 جنيه في التجمع الخامس").ok).toBe(true);
+    expect(
+      checkOffTopic("أهلاً بيك! 👋 معاك المساعد العقاري من YS Aqar. تحت أمرك — بتدور على شقة ولا فيلا؟").ok,
+    ).toBe(true);
+  });
+});
