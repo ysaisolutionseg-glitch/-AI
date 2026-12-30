@@ -144,7 +144,7 @@ describe("catalog tools", () => {
 
     it("returns numbers only, never prose", async () => {
       const { paymentCalc } = await import("../lib/catalog/tools.js");
-      
+
       const result = paymentCalc({
         price: 3000000,
         downPaymentPct: 20,
@@ -157,7 +157,57 @@ describe("catalog tools", () => {
       expect(typeof result.total).toBe("number");
       expect(typeof result.financed).toBe("number");
       expect(typeof result.downPayment).toBe("number");
-      expect(Object.keys(result)).toEqual(["monthly", "total", "financed", "downPayment"]);
+      expect(typeof result.annualRate).toBe("number");
+      // annualRate is now returned so replies can state the assumed rate
+      // transparently instead of hiding the 18% inside the formula.
+      expect(Object.keys(result)).toEqual(["monthly", "total", "financed", "downPayment", "annualRate"]);
+    });
+
+    it("defaults annualRate to 0.18 (backward compatible)", async () => {
+      const { paymentCalc } = await import("../lib/catalog/tools.js");
+
+      const result = paymentCalc({
+        price: 1000000,
+        downPaymentPct: 20,
+        years: 7,
+        frequency: "monthly",
+      });
+
+      expect(result.annualRate).toBe(0.18);
+      // Verified annuity values unchanged: the default rate math is untouched.
+      expect(result.monthly).toBe(16814.27);
+      expect(result.total).toBe(1412398.71);
+    });
+
+    it("computes exact zero-interest division for developer 0% plans (annualRate: 0)", async () => {
+      const { paymentCalc } = await import("../lib/catalog/tools.js");
+
+      // price = 1,000,000, downPaymentPct = 20 → financed = 800,000
+      // years = 7 monthly → 84 periods; 0% → 800000 / 84 = 9523.8095… → 9523.81
+      // total uses the unrounded period payment: (800000/84) × 84 = 800,000.
+      const result = paymentCalc({
+        price: 1000000,
+        downPaymentPct: 20,
+        years: 7,
+        frequency: "monthly",
+        annualRate: 0,
+      });
+
+      expect(result.annualRate).toBe(0);
+      expect(result.monthly).toBe(9523.81);
+      expect(result.total).toBe(800000);
+      expect(result.financed).toBe(800000);
+      expect(result.downPayment).toBe(200000);
+    });
+
+    it("throws on an invalid annualRate", async () => {
+      const { paymentCalc } = await import("../lib/catalog/tools.js");
+      const base = { price: 1000000, downPaymentPct: 20, years: 7, frequency: "monthly" };
+
+      expect(() => paymentCalc({ ...base, annualRate: NaN })).toThrow();
+      expect(() => paymentCalc({ ...base, annualRate: Infinity })).toThrow();
+      expect(() => paymentCalc({ ...base, annualRate: -0.05 })).toThrow();
+      expect(() => paymentCalc({ ...base, annualRate: "0.18" })).toThrow();
     });
 
     it("throws on invalid inputs", async () => {

@@ -92,3 +92,50 @@ describe("lib/budget — Arabic budget parsing", () => {
     expect(parseBudget("50000")).toMatchObject({ ready: true, amount: 50_000 });
   });
 });
+
+describe("lib/budget — Egyptian quarter qualifiers", () => {
+  it.each([
+    ["أربعة مليون وربع", 4_250_000],
+    ["4 مليون وربع", 4_250_000],
+    ["اربعه مليون وربع", 4_250_000],
+    ["مليون وربع", 1_250_000],
+    ["4 مليون إلا ربع", 3_750_000],
+    ["4 مليون الا ربع", 3_750_000],
+    ["مليون إلا ربع", 750_000],
+  ])("parses the quarter qualifier in %s", (input, amount) => {
+    expect(parseBudget(input)).toMatchObject({ ready: true, amount, min: amount, max: amount });
+  });
+
+  it("keeps the half qualifier working next to the quarter ones", () => {
+    expect(parseBudget("3 مليون ونص")).toMatchObject({ ready: true, amount: 3_500_000 });
+  });
+});
+
+describe("lib/budget — upper and lower bounds", () => {
+  it.each([
+    ["مش أكتر من 2 مليون", 2_000_000],
+    ["ما يزيد عن 2 مليون", 2_000_000],
+    ["لا يزيد عن 2 مليون", 2_000_000],
+    ["حد أقصى 2 مليون", 2_000_000],
+    ["تحت 3 مليون", 3_000_000],
+    ["أقل من 3 مليون", 3_000_000],
+    ["مش عايز أكتر من 2 مليون", 2_000_000],
+  ])("reads %s as an upper bound (max only)", (input, max) => {
+    expect(parseBudget(input)).toMatchObject({ ready: true, min: null, max, amount: max });
+  });
+
+  it.each([
+    ["فوق الـ 4 مليون", 4_000_000],
+    ["أكتر من 4 مليون", 4_000_000],
+    ["اعلي من 4 مليون", 4_000_000],
+    ["عندي أكتر من 2 مليون", 2_000_000],
+  ])("reads %s as a lower bound (min only)", (input, min) => {
+    expect(parseBudget(input)).toMatchObject({ ready: true, min, max: null, amount: min });
+  });
+
+  it("does not let a bound phrase revive a declined budget", () => {
+    // Negation without a bound still means "no budget".
+    expect(parseBudget("مش معايا فلوس")).toMatchObject({ ready: false });
+    expect(parseBudget("مش عايز أعدي 5")).toMatchObject({ ready: false });
+  });
+});
