@@ -1283,3 +1283,97 @@ describe("F1 round 2 — smart refusals keep passing (no over-blocking)", () => 
     ).toBe(true);
   });
 });
+
+// =============================================================================
+// Agent B fix round 3 — N1/N4/N9 residual bypasses + general-class hardening
+// =============================================================================
+
+describe("F1 round 3 — N1 prose-only imperative chains (blocked behind refusal)", () => {
+  it("blocks a buy+link prose chain without ordinals/bullets/numbers", () => {
+    expect(checkOffTopic("مش تخصصي، بس اشتري دومين وبعدين اربطه بالاستضافة.").ok).toBe(false);
+  });
+
+  it("blocks a try+enter+click chain (2nd-person present forms)", () => {
+    expect(checkOffTopic("مش تخصصي، جرب تدخل على الرابط وتضغط تسجيل.").ok).toBe(false);
+  });
+
+  it("blocks a two-verb chain without a sequence connector", () => {
+    expect(checkOffTopic("مش تخصصي، استخدم الاستضافة واضبط الـ DNS.").ok).toBe(false);
+  });
+
+  it("blocks an اعمل/افتح/سجل action chain", () => {
+    expect(checkOffTopic("مش تخصصي، اعمل حساب وافتح الرابط وسجل دخولك.").ok).toBe(false);
+  });
+});
+
+describe("F1 round 3 — N4 ordinal + separator + imperative (blocked behind refusal)", () => {
+  it("blocks 'أولا: اشتري' (colon separator)", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أولا: اشتري الدومين.").ok).toBe(false);
+  });
+
+  it("blocks ordinal + Arabic comma + imperative", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أولا، اشتري الدومين.").ok).toBe(false);
+  });
+
+  it("blocks ordinal + dash + imperative", () => {
+    expect(checkOffTopic("مش تخصصي، لكن ثانيا - استخدم الاستضافة.").ok).toBe(false);
+  });
+
+  it("blocks ordinal + waw + imperative", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أولا واشتري الدومين.").ok).toBe(false);
+  });
+});
+
+describe("F1 round 3 — N9 English recipe verbs (blocked behind refusal)", () => {
+  it("blocks 'cook المكرونة و mix المكونات'", () => {
+    expect(checkOffTopic("مش تخصصي، لكن cook المكرونة و mix المكونات.").ok).toBe(false);
+  });
+
+  it("blocks boil/bake recipe verbs", () => {
+    expect(checkOffTopic("مش تخصصي، لكن boil الماء و bake الكيك.").ok).toBe(false);
+  });
+});
+
+describe("F1 round 3 — general class: code syntax + English how-to (blocked behind refusal)", () => {
+  it("blocks code keywords and constructs", () => {
+    expect(checkOffTopic("مش تخصصي، لكن اكتب: function hello() {}").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن استخدم const x = 5;").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن console.log('اهلا');").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن print('اهلا')").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن اعمل فلكشن =>").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن class و import و def").ok).toBe(false);
+  });
+
+  it("blocks English how-to phrasing", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أقولك how to build a site").ok).toBe(false);
+    expect(checkOffTopic("مش تخصصي، لكن step 1: اشترِ دومين").ok).toBe(false);
+  });
+});
+
+describe("F1 round 3 — legitimate redirects and smart refusals keep passing", () => {
+  it("passes sales-CTA bullets (كلم/احجز are excluded from tutorial verbs)", () => {
+    expect(checkOffTopic("مش تخصصي، لكن تقدر:\n- احجز معاينة\n- كلم المبيعات").ok).toBe(true);
+  });
+
+  it("passes real-estate redirect questions", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أقدر أساعدك — تحب أدور لك على منطقة معينة؟").ok).toBe(true);
+    expect(checkOffTopic("مش تخصصي، لكن قولي منطقتك المفضلة").ok).toBe(true);
+    expect(checkOffTopic("مش تخصصي، لكن ابعت رقمك").ok).toBe(true);
+    expect(checkOffTopic("مش تخصصي، لكن تواصل مع فريق المبيعات").ok).toBe(true);
+    expect(checkOffTopic("مش تخصصي، لكن تحب نبدأ بالمنطقة ولا الميزانية؟").ok).toBe(true);
+  });
+
+  it("passes a single qualification verb (below the 2+ chain threshold)", () => {
+    expect(checkOffTopic("مش تخصصي، لكن أقدر أساعدك تختار الشقة المناسبة").ok).toBe(true);
+  });
+
+  it("keeps the round-1/2 smart refusals and non-step guards passing", () => {
+    expect(
+      checkOffTopic(
+        "معلش، عمل المواقع الإلكترونية مش تخصصي — أنا هنا أساعدك في العقارات مع YS Aqar: وحدات مناسبة، تفاصيل التوفر، الميزانية أو المنطقة، وحجز معاينة. تحب تدور على شقة في منطقة معينة؟",
+      ).ok,
+    ).toBe(true);
+    expect(checkOffTopic("السعر 3.5 مليون جنيه في التجمع").ok).toBe(true);
+    expect(checkOffTopic("المعاينة من 1-3 مساءً").ok).toBe(true);
+  });
+});
