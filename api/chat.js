@@ -302,11 +302,39 @@ function validateLlmSlotValue(key, value, template) {
   }
 }
 
+// A merged slot counts as filled only when it carries a real value (the
+// budget's explicit "skipped" marker and null placeholders are missing).
+function hasMergedSlotValue(value) {
+  if (value === undefined || value === null || value === "") return false;
+  if (typeof value === "object") {
+    if (value.skipped === true) return false;
+    if (Object.prototype.hasOwnProperty.call(value, "ready")) return value.ready === true;
+  }
+  return true;
+}
+
+/**
+ * Whether every required lead field of the resolved template is filled with a
+ * real (validated) value. Used as the deterministic safety net for completion:
+ * the smart path never depends on the model's `isComplete` mood alone.
+ */
+export function isQualificationComplete({ data, template } = {}) {
+  const required =
+    Array.isArray(template?.requiredLeadFields) && template.requiredLeadFields.length > 0
+      ? template.requiredLeadFields
+      : ["name", "propertyType", "phone"];
+  const slots = data && typeof data === "object" ? data : {};
+  return required.every((key) => hasMergedSlotValue(slots[key]));
+}
+
 /**
  * Merge LLM-extracted slots into the engine state with validated parsers.
  * Returns a NEW state (the input is never mutated) plus the accumulated
  * extractedData — the same shape the deterministic engine returns, so the
- * widget and the lead creation see validated values only.
+ * widget and the lead creation see validated values only. When new slots are
+ * merged, the engine step advances to the first still-missing step (or
+ * summary when the required fields are complete) so a later deterministic
+ * fallback never resumes from a stale step and drops the customer's input.
  *
  * @param {object} input
  * @param {object} [input.state] - current engine state ({ step, data, extractedData })
@@ -321,14 +349,26 @@ export function mergeLlmExtracted({ state, extracted, template } = {}) {
     ...(base.extractedData && typeof base.extractedData === "object" ? base.extractedData : {}),
   };
   const raw = extracted && typeof extracted === "object" ? extracted : {};
+  let changed = false;
   for (const key of LLM_SLOT_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
     const value = validateLlmSlotValue(key, raw[key], template);
     if (value === undefined) continue;
     data[key] = value;
     extractedData[key] = value;
+    changed = true;
   }
-  return { state: { ...base, data, extractedData }, extracted: extractedData };
+  let step = base.step;
+  if (changed) {
+    const steps = Array.isArray(template?.steps) ? template.steps : [];
+    if (isQualificationComplete({ data, template })) {
+      step = "summary";
+    } else if (steps.length > 0) {
+      const next = steps.find((item) => item?.key && !hasMergedSlotValue(data[item.key]));
+      step = next?.key || "summary";
+    }
+  }
+  return { state: { ...base, step, data, extractedData }, extracted: extractedData };
 }
 
 /**
@@ -841,7 +881,11 @@ export async function chatHandler(req, res) {
           });
         }
       } else {
-        const verdict = evaluateGuardrails({ reply: aiResult.reply, contextText: context.block });
+        const verdict = evaluateGuardrails({
+          reply: aiResult.reply,
+          contextText: context.block,
+          userText: promptText,
+        });
         if (!verdict.ok) {
           // Ungrounded / off-topic / non-Arabic output never reaches the
           // customer: the deterministic adapter answers instead (same args as
@@ -868,7 +912,9 @@ export async function chatHandler(req, res) {
           // Grounded LLM reply: merge the model's extracted slots into the
           // engine state through the validated parsers, so qualification
           // progress survives across turns and the lead is created from
-          // validated values only.
+          // validated values only. Completion is enforced deterministically
+          // from the validated required fields (name, propertyType, phone) so
+          // a model that forgets isComplete never loses a qualified lead.
           const merged = mergeLlmExtracted({
             state: engineState,
             extracted: aiResult.extracted,
@@ -876,6 +922,12 @@ export async function chatHandler(req, res) {
           });
           aiResult.state = merged.state;
           aiResult.extracted = merged.extracted;
+          if (
+            !aiResult.isComplete &&
+            isQualificationComplete({ data: merged.state.data, template })
+          ) {
+            aiResult.isComplete = true;
+          }
         }
       }
     }

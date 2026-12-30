@@ -99,7 +99,7 @@ vi.mock("../lib/security.js", async (importOriginal) => {
   };
 });
 
-import { chatHandler, mergeLlmExtracted } from "../api/chat.js";
+import { chatHandler, isQualificationComplete, mergeLlmExtracted } from "../api/chat.js";
 import { handleChannelMessage } from "../lib/conversation/handler.js";
 import { getLLMResponse } from "../lib/llm/hybrid-engine.js";
 import { selectChatPurpose } from "../lib/llm/purpose.js";
@@ -799,6 +799,22 @@ describe("describeQualificationSlots", () => {
     expect(prompt).toContain("الموبايل");
     expect(prompt).toContain("أنواع العقارات مثل");
   });
+
+  it("carries the explicit extracted slot keys and the isComplete contract", () => {
+    const prompt = buildGuardrailSystemPrompt({
+      companyName: COMPANY,
+      contextBlock: "",
+      state: { step: "intro", data: {}, extractedData: {} },
+      template,
+    });
+    // Live regression: the generic `extracted: { ... }` schema let the model
+    // invent/omit keys, so purpose and phone silently never merged.
+    for (const key of ["name", "propertyType", "purpose", "budget", "location", "phone", "email"]) {
+      expect(prompt).toContain(`"${key}": null`);
+    }
+    expect(prompt).toContain("isComplete: true");
+    expect(prompt).toContain("الاسم، نوع العقار، الموبايل");
+  });
 });
 
 describe("mergeLlmExtracted — validated parsers only", () => {
@@ -879,6 +895,167 @@ describe("mergeLlmExtracted — validated parsers only", () => {
       template,
     });
     expect(within.data.budget).toMatchObject({ ready: true, amount: 500_000_000 });
+  });
+
+  it("advances the engine step past merged slots and lands on summary when required fields are complete", () => {
+    const afterName = mergeLlmExtracted({
+      state: { step: "name", data: {}, extractedData: {} },
+      extracted: { name: "أحمد", purpose: "سكني" },
+      template,
+    });
+    // propertyType is the first still-missing template step — never the stale "name".
+    expect(afterName.state.step).toBe("propertyType");
+    expect(isQualificationComplete({ data: afterName.state.data, template })).toBe(false);
+
+    const complete = mergeLlmExtracted({
+      state: {
+        step: "name",
+        data: { name: "أحمد", propertyType: "شقة" },
+        extractedData: { name: "أحمد", propertyType: "شقة" },
+      },
+      extracted: { phone: "01001234567" },
+      template,
+    });
+    expect(isQualificationComplete({ data: complete.state.data, template })).toBe(true);
+    expect(complete.state.step).toBe("summary");
+  });
+
+  it("isQualificationComplete requires the template's required lead fields to be real values", () => {
+    expect(
+      isQualificationComplete({
+        data: { name: "أحمد", propertyType: "شقة", budget: { skipped: true, ready: false } },
+        template,
+      }),
+    ).toBe(false);
+    expect(
+      isQualificationComplete({
+        data: { name: "أحمد", propertyType: "شقة", phone: "01001234567" },
+        template,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("web path — live LLM merge + completion safety net", () => {
+  it("serves a reply echoing the customer's phone, merges it, and completes even when the model returns isComplete:false", async () => {
+    const reply = "تمام يا أحمد، سجلت رقمك 01001234567 — فريق المبيعات هيتواصل معاك.";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: {
+          reply,
+          extracted: { phone: "01001234567" },
+          quickReplies: [],
+          state: null,
+          isComplete: false,
+          cannotAnswer: false,
+        },
+      }),
+    );
+    const res = makeWebRes();
+    await chatHandler(
+      webRequest("01001234567", {
+        state: {
+          step: "purpose",
+          data: {
+            name: "أحمد",
+            propertyType: "شقة",
+            purpose: "سكني",
+            budget: { ready: true, amount: 6000000 },
+            location: "التجمع الخامس",
+          },
+          extractedData: {
+            name: "أحمد",
+            propertyType: "شقة",
+            purpose: "سكني",
+            budget: { ready: true, amount: 6000000 },
+            location: "التجمع الخامس",
+          },
+        },
+      }),
+      res,
+    );
+
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.reply).toBe(reply);
+    expect(payload.extracted.phone).toBe("01001234567");
+    expect(payload.state.data.phone).toBe("01001234567");
+    expect(payload.state.step).toBe("summary");
+    expect(payload.isComplete).toBe(true);
+    expect(payload.leadId).toBeTruthy();
+    // The live LLM reply was served, not swapped for the deterministic fallback.
+    expect(mockGenerateReply).not.toHaveBeenCalled();
+    expect(insertLLMEvent).not.toHaveBeenCalled();
+  });
+
+  it("keeps the LLM reply when it confirms a budget the customer just stated", async () => {
+    const reply = "تمام، سجلت ميزانيتك 6 مليون — تحب نكمل على منطقة معينة؟";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: {
+          reply,
+          extracted: { budget: "6 مليون" },
+          quickReplies: [],
+          state: null,
+          isComplete: false,
+          cannotAnswer: false,
+        },
+      }),
+    );
+    const res = makeWebRes();
+    await chatHandler(webRequest("ميزانيتي 6 مليون"), res);
+
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.reply).toBe(reply);
+    expect(payload.extracted.budget).toMatchObject({ ready: true, amount: 6000000 });
+    expect(mockGenerateReply).not.toHaveBeenCalled();
+    expect(insertLLMEvent).not.toHaveBeenCalled();
+  });
+
+  it("completes the stateless public page flow (no clientId) so the widget can submit the lead", async () => {
+    const reply = "تمام يا أحمد، سجلت رقمك 01001234567 — فريق المبيعات هيتواصل معاك.";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: {
+          reply,
+          extracted: { phone: "01001234567" },
+          quickReplies: [],
+          state: null,
+          isComplete: false,
+          cannotAnswer: false,
+        },
+      }),
+    );
+    const req = webRequest("01001234567", {
+      state: {
+        step: "purpose",
+        data: {
+          name: "أحمد",
+          propertyType: "شقة",
+          purpose: "سكني",
+          budget: { ready: true, amount: 6000000 },
+          location: "التجمع الخامس",
+        },
+        extractedData: {
+          name: "أحمد",
+          propertyType: "شقة",
+          purpose: "سكني",
+          budget: { ready: true, amount: 6000000 },
+          location: "التجمع الخامس",
+        },
+      },
+    });
+    delete req.body.clientId;
+    delete req.body.visitorId;
+    const res = makeWebRes();
+    await chatHandler(req, res);
+
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.reply).toBe(reply);
+    expect(payload.state.data.phone).toBe("01001234567");
+    expect(payload.state.step).toBe("summary");
+    expect(payload.isComplete).toBe(true);
+    expect(payload.leadId).toBeNull();
+    expect(mockGenerateReply).not.toHaveBeenCalled();
   });
 });
 
@@ -985,6 +1162,27 @@ describe("channel path — mirrors the smart brain, no regressions", () => {
     expect(prompt).toContain("الاسم: أحمد");
     expect(prompt).toContain("تحية / كلام عام");
     expect(prompt).not.toContain("الإجابة الوحيدة الممكنة والصادقة هي");
+  });
+
+  it("the shared path grounds echoed customer numbers against the user message", async () => {
+    // Empty tenant context: echoing the budget the customer just stated must
+    // not be treated as an invented price.
+    const reply = "تمام، سجلت ميزانيتك 6 مليون — تحب نكمل على منطقة معينة؟";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({ reply: { reply, extracted: {}, isComplete: false } }),
+    );
+
+    const result = await getLLMResponse({
+      message: "ميزانيتي 6 مليون",
+      state: { step: "budget", data: {}, extractedData: {} },
+      template,
+      history: [],
+      tenantId: "demo",
+      companyName: "شركة التجريب",
+      industry: "real-estate",
+    });
+
+    expect(result.reply).toBe(reply);
   });
 });
 // =============================================================================
@@ -1132,6 +1330,33 @@ describe("F4 — Arabic word-form number grounding", () => {
     expect(checkGrounding({ reply: "واحد من أفضل الوحدات", contextText: "" }).ok).toBe(true);
     expect(checkGrounding({ reply: "أهلاً بيك، تحت أمرك", contextText: "" }).ok).toBe(true);
     expect(checkGrounding({ reply: "نص الشقة الاتنين غرف", contextText: "" }).ok).toBe(true);
+  });
+
+  it("accepts numbers the customer just stated in userText (echoing budget/phone)", () => {
+    // Live regression: guardrails rejected "سجلت ميزانية 6 مليون" and phone
+    // confirmations because only the tenant KB counted as grounding.
+    expect(
+      checkGrounding({
+        reply: "تمام، ميزانية 6 مليون",
+        contextText: "",
+        userText: "ميزانيتي 6 مليون",
+      }).ok,
+    ).toBe(true);
+    expect(
+      checkGrounding({
+        reply: "تمام يا أحمد، سجلت رقمك 01001234567",
+        contextText: "",
+        userText: "01001234567",
+      }).ok,
+    ).toBe(true);
+    // A different invented number is still blocked.
+    expect(
+      checkGrounding({
+        reply: "السعر 5,500,000 جنيه",
+        contextText: "",
+        userText: "ميزانيتي 6 مليون",
+      }).ok,
+    ).toBe(false);
   });
 
   it("extractArabicNumberValues normalizes the required forms", () => {
