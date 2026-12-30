@@ -43,7 +43,7 @@ import {
 } from "../lib/db-service.js";
 import { checkRateLimit } from "../lib/llm/cost-tracking.js";
 import { validatePhone } from "../lib/phones.js";
-import { parseBudget } from "../lib/budget.js";
+import { MAX_BUDGET_AMOUNT, parseBudget } from "../lib/budget.js";
 import { NON_LOCATION_PATTERN } from "../lib/conversation/engine.js";
 import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
@@ -264,10 +264,13 @@ function validateLlmSlotValue(key, value, template) {
     }
     case "budget": {
       if (typeof value === "object") {
-        // The model may echo a parsed budget object; keep only real amounts.
+        // The model may echo a parsed budget object; keep only real amounts,
+        // within the documented ceiling (F5 — same single source as the
+        // deterministic engine's parseBudget).
         const amount = Number(value.amount ?? value.min ?? value.max);
         if (value.skipped === true) return undefined;
         if (!Number.isFinite(amount) || amount <= 0) return undefined;
+        if (amount > MAX_BUDGET_AMOUNT) return undefined;
         return { ready: true, amount, min: Number(value.min) || amount, max: Number(value.max) || amount };
       }
       const budget = parseBudget(String(value));

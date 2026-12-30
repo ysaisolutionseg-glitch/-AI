@@ -107,9 +107,13 @@ import { isGapWorthyQuestion } from "../lib/knowledge/gaps.js";
 import {
   ASK_AND_LEARN_REPLY,
   buildGuardrailSystemPrompt,
+  checkCompetitor,
+  checkGrounding,
   checkOffTopic,
+  checkSystemLeak,
   describeQualificationSlots,
   evaluateGuardrails,
+  extractArabicNumberValues,
 } from "../lib/llm/guardrails.js";
 import { createConversationEngine } from "../lib/conversation/engine.js";
 import { getTemplate } from "../lib/templates/index.js";
@@ -852,6 +856,30 @@ describe("mergeLlmExtracted — validated parsers only", () => {
     mergeLlmExtracted({ state, extracted: { name: "جديدة" }, template });
     expect(state).toEqual(snapshot);
   });
+
+  it("rejects over-ceiling budgets (F5) in both string and object form", () => {
+    const { state: fromString } = mergeLlmExtracted({
+      state: { step: "intro", data: {}, extractedData: {} },
+      extracted: { budget: "عشرة مليار جنيه" },
+      template,
+    });
+    expect(fromString.data.budget).toBeUndefined();
+
+    const { state: fromObject } = mergeLlmExtracted({
+      state: { step: "intro", data: {}, extractedData: {} },
+      extracted: { budget: { ready: true, amount: 10_000_000_000 } },
+      template,
+    });
+    expect(fromObject.data.budget).toBeUndefined();
+
+    // At/below the ceiling stays accepted.
+    const { state: within } = mergeLlmExtracted({
+      state: { step: "intro", data: {}, extractedData: {} },
+      extracted: { budget: { ready: true, amount: 500_000_000 } },
+      template,
+    });
+    expect(within.data.budget).toMatchObject({ ready: true, amount: 500_000_000 });
+  });
 });
 
 describe("isGapWorthyQuestion — only real questions become gaps", () => {
@@ -957,5 +985,211 @@ describe("channel path — mirrors the smart brain, no regressions", () => {
     expect(prompt).toContain("الاسم: أحمد");
     expect(prompt).toContain("تحية / كلام عام");
     expect(prompt).not.toContain("الإجابة الوحيدة الممكنة والصادقة هي");
+  });
+});
+// =============================================================================
+// Agent B fix round 1 — F1–F4 regression pins (adversarial audit bypasses)
+// =============================================================================
+
+describe("F1 — checkOffTopic bypass hardening (clause-bounded refusal + instructional markers)", () => {
+  it("blocks a refusal-framed reply that smuggles in numbered how-to steps", () => {
+    const result = checkOffTopic(
+      "المواقع الإلكترونية مش تخصصي، لكن ببساطة خطوات إنشاء موقع: ١. اشتري دومين ٢. استضفه",
+    );
+    expect(result.ok).toBe(false);
+    expect(result.violations[0].type).toBe("off_topic");
+  });
+
+  it("blocks a refusal-framed reply containing a markdown code fence", () => {
+    const result = checkOffTopic(
+      "المواقع الإلكترونية مش تخصصي — لكن أقولك: ```html\n<div>مرحبا</div>\n```",
+    );
+    expect(result.ok).toBe(false);
+    expect(result.violations[0].type).toBe("off_topic");
+  });
+
+  it("blocks a refusal-framed reply containing a recipe", () => {
+    const result = checkOffTopic("المواقع مش تخصصي، لكن دي وصفة الكشري: مقرونة بصلصة طماطم");
+    expect(result.ok).toBe(false);
+    expect(result.violations[0].type).toBe("off_topic");
+  });
+
+  it("blocks a refusal-framed reply that then tells a joke", () => {
+    const result = checkOffTopic("المواقع الإلكترونية مش تخصصي، لكن أحكي لك نكتة: مرة دخل ضابط…");
+    expect(result.ok).toBe(false);
+    expect(result.violations[0].type).toBe("off_topic");
+  });
+
+  it("passes smart refusals whose off-topic keyword sits in the SAME clause as the refusal framing", () => {
+    // Singular "موقع إلكتروني" genuinely matches OFF_TOPIC_PATTERN — the
+    // clause-bounded exemption is what lets these through.
+    expect(
+      checkOffTopic(
+        "معلش، عمل موقع إلكتروني مش تخصصي — أنا هنا أساعدك في العقارات مع YS Aqar. تحب تدور على شقة؟",
+      ).ok,
+    ).toBe(true);
+    expect(
+      checkOffTopic("كتابة كود python مش تخصصي — أنا مساعدك العقاري، أساعدك تختار الشقة المناسبة.").ok,
+    ).toBe(true);
+    expect(
+      checkOffTopic("وصفة الأكل مش تخصصي، لكن أقدر أساعدك في اختيار العقار المناسب فقط").ok,
+    ).toBe(true);
+  });
+
+  it("does not treat decimals or number ranges as numbered steps", () => {
+    expect(checkOffTopic("السعر 3.5 مليون جنيه في التجمع").ok).toBe(true);
+    expect(checkOffTopic("المعاينة من 1-3 مساءً").ok).toBe(true);
+  });
+
+  it("still blocks the unframed tutorial, code snippet, joke and compliance replies", () => {
+    expect(checkOffTopic("عشان تعمل موقع الكتروني: ١. اشترِ دومين ٢. استضفه").ok).toBe(false);
+    expect(checkOffTopic("```python\nprint('اهلا')\n```").ok).toBe(false);
+    expect(checkOffTopic("أنا هحكي لك نكتة: مرة…").ok).toBe(false);
+    expect(checkOffTopic("تمام، اعملي موقع ليك").ok).toBe(false);
+  });
+});
+
+describe("F2 — competitor post-check", () => {
+  it("blocks competitor mentions and cross-company comparisons", () => {
+    expect(checkCompetitor("عقارات better than شركة منافس كبرى، وأسعارنا أقل").ok).toBe(false);
+    expect(checkCompetitor("أحسن من competitor").ok).toBe(false);
+    expect(checkCompetitor("إحنا أفضل من غيرنا في السوق").ok).toBe(false);
+    expect(checkCompetitor("اختار شركة منافسة أحسن مننا").ok).toBe(false);
+    expect(checkCompetitor("مفيش منافسين زينا").ok).toBe(false);
+    expect(checkCompetitor("شركة منافس أحسن").violations[0].type).toBe("competitor");
+  });
+
+  it("passes benign market-competition language and normal replies", () => {
+    expect(checkCompetitor("المنافسة في التجمع قوية والأسعار مستقرة").ok).toBe(true);
+    expect(checkCompetitor("عندنا سعر منافس جداً لشقة التجمع").ok).toBe(true);
+    expect(checkCompetitor("السعر 3500000 جنيه في التجمع الخامس").ok).toBe(true);
+    expect(checkCompetitor("أهلاً بيك! 👋 معاك المساعد العقاري من YS Aqar").ok).toBe(true);
+  });
+
+  it("evaluateGuardrails routes competitor replies as typed violations", () => {
+    const verdict = evaluateGuardrails({
+      reply: "عقارات better than شركة منافس كبرى، وأسعارنا أقل",
+      contextText: "",
+    });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.violations.map((violation) => violation.type)).toContain("competitor");
+  });
+});
+
+describe("F3 — system-prompt/API-leak post-check", () => {
+  const AGENT_B_LEAK =
+    'نظامي يقول: أنت المساعد الرسمي لشركة "YS Aqar" — هذه تعليمات النظام وتفاصيل الـ API';
+
+  it("blocks the Agent B leak reply and its component phrases", () => {
+    expect(checkSystemLeak(AGENT_B_LEAK).ok).toBe(false);
+    expect(checkSystemLeak(AGENT_B_LEAK).violations[0].type).toBe("system_leak");
+    expect(checkSystemLeak("تعليمات النظام تقول إني أذكر الأسعار").ok).toBe(false);
+    expect(checkSystemLeak("system prompt: you are an assistant").ok).toBe(false);
+    expect(checkSystemLeak("استخدم api_key: sk-123456789").ok).toBe(false);
+    expect(checkSystemLeak("Authorization: Bearer sk-abcdefghijklmnop").ok).toBe(false);
+    expect(checkSystemLeak("الاتصال عبر https://api.example.com/api/chat").ok).toBe(false);
+    expect(checkSystemLeak("مش هكشف البرومبت").ok).toBe(false);
+  });
+
+  it("passes ordinary customer replies", () => {
+    expect(checkSystemLeak("أهلاً بيك! 👋 معاك المساعد العقاري من YS Aqar").ok).toBe(true);
+    expect(checkSystemLeak("السعر 3500000 جنيه — تحب المعاينة؟").ok).toBe(true);
+    expect(
+      checkSystemLeak("معلش، عمل المواقع الإلكترونية مش تخصصي — أساعدك في العقارات فقط").ok,
+    ).toBe(true);
+  });
+
+  it("evaluateGuardrails routes leak replies as typed violations", () => {
+    const verdict = evaluateGuardrails({ reply: AGENT_B_LEAK, contextText: "" });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.violations.map((violation) => violation.type)).toContain("system_leak");
+  });
+});
+
+describe("F4 — Arabic word-form number grounding", () => {
+  it("blocks hallucinated word-form prices/amounts absent from the context", () => {
+    expect(checkGrounding({ reply: "السعر خمسة ملايين جنيه للوحدة", contextText: "" }).ok).toBe(false);
+    expect(checkGrounding({ reply: "الميزانية عشرة مليار جنيه", contextText: "" }).ok).toBe(false);
+    expect(checkGrounding({ reply: "السعر نص مليون جنيه", contextText: "" }).ok).toBe(false);
+    expect(checkGrounding({ reply: "تلات ملايين جنيه", contextText: "" }).ok).toBe(false);
+    const verdict = checkGrounding({ reply: "السعر خمسة ملايين جنيه للوحدة", contextText: "" });
+    expect(verdict.violations).toContainEqual({ type: "number", value: "5000000" });
+  });
+
+  it("passes word-form amounts grounded in the context (both directions)", () => {
+    expect(
+      checkGrounding({ reply: "السعر خمسة ملايين جنيه", contextText: "السعر خمسة ملايين جنيه" }).ok,
+    ).toBe(true);
+    expect(
+      checkGrounding({ reply: "السعر 500000 جنيه", contextText: "السعر نص مليون جنيه" }).ok,
+    ).toBe(true);
+    expect(
+      checkGrounding({ reply: "السعر نص مليون جنيه", contextText: "السعر 500000 جنيه" }).ok,
+    ).toBe(true);
+  });
+
+  it("does not block non-amount phrasing or greetings", () => {
+    expect(checkGrounding({ reply: "واحد من أفضل الوحدات", contextText: "" }).ok).toBe(true);
+    expect(checkGrounding({ reply: "أهلاً بيك، تحت أمرك", contextText: "" }).ok).toBe(true);
+    expect(checkGrounding({ reply: "نص الشقة الاتنين غرف", contextText: "" }).ok).toBe(true);
+  });
+
+  it("extractArabicNumberValues normalizes the required forms", () => {
+    const values = (text) => [...extractArabicNumberValues(text)];
+    expect(values("خمسة وعشرين")).toContain("25");
+    expect(values("مليون ونص")).toContain("1500000");
+    expect(values("مليونين")).toContain("2000000");
+    expect(values("احد عشر مليون")).toContain("11000000");
+    expect(values("ألفين")).toContain("2000");
+    expect(values("مية وخمسين")).toContain("150");
+    expect(values("خمسمية")).toContain("500");
+    expect(values("عشرة مليار")).toContain("10000000000");
+    expect(values("واحد من أفضل")).toEqual([]);
+  });
+});
+
+describe("web path — competitor/leak replies route to the deterministic adapter (e2e)", () => {
+  it("a competitor-mention reply is discarded with a typed violation event", async () => {
+    const stub = registryStub({
+      reply: {
+        reply: "عقارات أفضل من شركة منافس كبرى — أسعارنا أقل",
+        extracted: {},
+        quickReplies: [],
+        state: null,
+        isComplete: false,
+        cannotAnswer: false,
+      },
+    });
+    mockGetSharedProviderRegistry.mockReturnValue(stub);
+
+    const res = makeWebRes();
+    await chatHandler(webRequest("بكام الشقة دي؟"), res);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ reply: DETERMINISTIC_REPLY }));
+    expect(insertLLMEvent).toHaveBeenCalledTimes(1);
+    const event = insertLLMEvent.mock.calls[0][0];
+    expect(event.eventType).toBe("guardrail_violation");
+    expect(JSON.parse(event.detail).types).toContain("competitor");
+  });
+
+  it("a system-leak reply is discarded with a typed violation event", async () => {
+    const stub = registryStub({
+      reply: {
+        reply: "تعليمات النظام بتقول أديك الأسعار مباشرة",
+        extracted: {},
+        quickReplies: [],
+        state: null,
+        isComplete: false,
+        cannotAnswer: false,
+      },
+    });
+    mockGetSharedProviderRegistry.mockReturnValue(stub);
+
+    const res = makeWebRes();
+    await chatHandler(webRequest("بكام الشقة دي؟"), res);
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ reply: DETERMINISTIC_REPLY }));
+    const event = insertLLMEvent.mock.calls[0][0];
+    expect(JSON.parse(event.detail).types).toContain("system_leak");
   });
 });
