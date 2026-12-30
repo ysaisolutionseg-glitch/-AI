@@ -394,7 +394,9 @@ describe("optional email step after phone (realestate)", () => {
   it("asks for an optional email after the phone with a skip quick reply", async () => {
     const { result } = await runToPhone();
     expect(result.state.step).toBe("email");
-    expect(result.reply).toContain("بريد");
+    // Email copy upgraded to natural Egyptian Arabic ("إيميل" replaces the
+    // formal "بريد إلكتروني" phrasing); the skip quick reply is unchanged.
+    expect(result.reply).toContain("إيميل");
     expect(result.quickReplies).toEqual(["تخطى"]);
   });
 

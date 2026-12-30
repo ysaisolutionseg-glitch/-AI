@@ -24,7 +24,9 @@ describe("lib/conversation/engine — qualification flow", () => {
     const result = await engine.process({ quickReply: "شقة", state: { step: "propertyType", data: {}, extractedData: {} } });
     expect(result.extracted.propertyType).toBe("شقة");
     expect(result.state.step).toBe("purpose");
-    expect(result.quickReplies).toBeNull();
+    // The purpose step now offers its own quick replies (chat UX upgrade):
+    // advancing from property type surfaces them instead of null.
+    expect(result.quickReplies).toEqual(["سكني", "استثماري", "تجاري", "إيجار"]);
   });
 
   it("runs the full qualification flow to done", async () => {
@@ -310,6 +312,325 @@ describe("lib/conversation/engine — location typo canonicalization", () => {
     });
     expect(result.extracted.location).toBe("الخمسه");
   });
+});
+
+describe("lib/conversation/engine — retry quick replies never borrow another step (Bug A)", () => {
+  const retries = [
+    // [step, state, junk input, expected non-property quick replies]
+    [
+      "name",
+      { step: "name", data: {}, extractedData: {}, retryCount: 0 },
+      "xxxx",
+      null,
+    ],
+    [
+      "budget",
+      { step: "budget", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" }, retryCount: 0 },
+      "اساليني تاني",
+      ["أقل من 3 مليون", "من 3 لـ 6 مليون", "من 6 لـ 10 مليون", "أكتر من 10 مليون", "تخطى"],
+    ],
+    [
+      "location",
+      { step: "location", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" }, retryCount: 0 },
+      "12345",
+      ["التجمع الخامس", "الشيخ زايد", "العاصمة الإدارية", "أكتوبر", "الساحل الشمالي"],
+    ],
+    [
+      "phone",
+      { step: "phone", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" }, retryCount: 0 },
+      "مش عارف",
+      null,
+    ],
+  ];
+
+  it.each(retries)("retry at the %s step never returns property-type chips", (step, state, message, expectedReplies) => {
+    const engine = createConversationEngine();
+    const result = engine.process({ message, state: structuredClone(state) });
+
+    expect(result.state.step).toBe(step);
+    expect(result.state.retryCount).toBe(1);
+    expect(Array.isArray(result.quickReplies)).toBe(true);
+    expect(result.quickReplies.length).toBeGreaterThan(0);
+    for (const chip of ["شقة", "فيلا", "مكتب"]) {
+      expect(result.quickReplies).not.toContain(chip);
+    }
+    if (expectedReplies) expect(result.quickReplies).toEqual(expectedReplies);
+  });
+
+  it("keeps the phone retry free of the skip option", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      message: "مش عارف",
+      state: { step: "phone", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" }, retryCount: 1 },
+    });
+    expect(result.state.retryCount).toBe(2);
+    expect(result.quickReplies).not.toContain("تخطى");
+    for (const chip of ["شقة", "فيلا", "مكتب"]) {
+      expect(result.quickReplies).not.toContain(chip);
+    }
+  });
+
+  it("offers a neutral meta quick reply that re-asks instead of being stored", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      quickReply: "اسألني تاني",
+      state: { step: "name", data: {}, extractedData: {} },
+    });
+    expect(result.extracted.name).toBeUndefined();
+    expect(result.state.step).toBe("name");
+    expect(result.state.retryCount).toBe(1);
+  });
+});
+
+describe("lib/conversation/engine — non-location phrases are rejected, not stored (Bug B)", () => {
+  it.each(["مفيش ايميل", "مش معايا ايميل", "بدون ايميل", "معنديش ايميل", "رقم", "موبايل", "بريد"])(
+    "rejects %s at the location step and re-asks",
+    (message) => {
+      const engine = createConversationEngine();
+      const result = engine.process({
+        message,
+        state: { step: "location", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+      });
+      expect(result.extracted.location).toBeUndefined();
+      expect(result.state.step).toBe("location");
+      expect(result.state.retryCount).toBe(1);
+    },
+  );
+
+  it("still accepts a real location answer after a rejected one", () => {
+    const engine = createConversationEngine();
+    const rejected = engine.process({
+      message: "مفيش ايميل",
+      state: { step: "location", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+    });
+    const accepted = engine.process({ message: "التجمع الخامس", state: rejected.state });
+    expect(accepted.extracted.location).toBe("التجمع الخامس");
+    expect(accepted.state.step).toBe("phone");
+  });
+});
+
+describe("lib/conversation/engine — confirmation and skip gaps (Bug C)", () => {
+  const summaryState = {
+    step: "summary",
+    data: { name: "Ahmed", propertyType: "شقة", phone: "01008920677" },
+    extractedData: { name: "Ahmed", propertyType: "شقة", phone: "01008920677" },
+  };
+
+  it.each(["أه صح", "اه تمام", "ماشي", "موافق", "اوك", "أه", "اه", "مضبوط"])(
+    "confirms the summary on %s",
+    (message) => {
+      const engine = createConversationEngine();
+      const result = engine.process({ message, state: structuredClone(summaryState) });
+      expect(result.state.step).toBe("done");
+      expect(result.isComplete).toBe(true);
+    },
+  );
+
+  it("does not confirm a greeting-like 'أهلا' at the summary", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({ message: "أهلا", state: structuredClone(summaryState) });
+    expect(result.state.step).toBe("summary");
+    expect(result.isComplete).toBe(false);
+  });
+
+  it.each(["مفيش ايميل", "مش معايا ايميل", "بدون ايميل", "معنديش ايميل", "مفيش بريد"])(
+    "skips the optional email step on %s",
+    (message) => {
+      const engine = createConversationEngine();
+      const result = engine.process({
+        message,
+        state: { step: "email", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+      });
+      expect(result.state.step).toBe("summary");
+      expect(result.extracted.email ?? null).toBeNull();
+    },
+  );
+
+  it.each(["مفيش", "معنديش", "لا يوجد", "مش عايز"])(
+    "accepts the generic skip %s at the purpose step",
+    (message) => {
+      const engine = createConversationEngine();
+      const result = engine.process({
+        message,
+        state: { step: "purpose", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+      });
+      expect(result.state.step).toBe("budget");
+      expect(result.extracted.purpose ?? null).toBeNull();
+    },
+  );
+});
+
+describe("lib/conversation/engine — rich opening message capture (Enhancement D)", () => {
+  const intro = { step: "intro", data: {}, extractedData: {} };
+
+  it("captures property type, location and budget from a rich greeting", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      message: "السلام عليكم، عايز شقة في التجمع الخامس بميزانية 6 مليون",
+      state: structuredClone(intro),
+    });
+
+    expect(result.state.step).toBe("name");
+    expect(result.state.greetingCount).toBe(1);
+    expect(result.extracted.propertyType).toBe("شقة");
+    expect(result.extracted.location).toBe("التجمع الخامس");
+    expect(result.extracted.budget).toMatchObject({ ready: true, amount: 6000000 });
+    expect(result.reply).toContain("YS Aqar");
+    expect(result.reply).toContain("سجلت طلبك");
+  });
+
+  it("captures a purpose stated in the opening message too", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      message: "مرحبا، عايز شقة استثمارية في الشيخ زايد بميزانية 3 مليون",
+      state: structuredClone(intro),
+    });
+    expect(result.extracted.propertyType).toBe("شقة");
+    expect(result.extracted.purpose).toBe("استثماري");
+    expect(result.extracted.location).toBe("الشيخ زايد");
+    expect(result.extracted.budget).toMatchObject({ ready: true, amount: 3000000 });
+  });
+
+  it("never captures a stray phone-number-like number as the budget", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      message: "السلام عليكم 01001234567",
+      state: structuredClone(intro),
+    });
+    expect(result.extracted.budget).toBeUndefined();
+    expect(result.extracted.propertyType).toBeUndefined();
+    expect(result.extracted.location).toBeUndefined();
+  });
+
+  it("captures nothing from a pure greeting (behaviour unchanged)", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({ message: "مرحبا", state: structuredClone(intro) });
+    expect(result.extracted).toEqual({});
+    expect(result.state.step).toBe("name");
+    expect(result.reply).toBe(REAL_ESTATE.greetings[0]);
+  });
+
+  it("does not capture slots from a question (questions are not declarations)", () => {
+    const engine = createConversationEngine();
+    // Mentions "شقة" but asks about it — the normal greeting flow (and the
+    // hybrid engine's LLM fallback for complex questions) must handle it.
+    const result = engine.process({
+      message: "هل الشقة قريبة من المترو؟",
+      state: structuredClone(intro),
+    });
+    expect(result.extracted).toEqual({});
+    expect(result.state.step).toBe("name");
+    expect(result.reply).not.toContain("سجلت طلبك");
+  });
+
+  it("does not capture slots from a question that omits the question mark", () => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      message: "هل الشقة في التجمع الخامس",
+      state: structuredClone(intro),
+    });
+    expect(result.extracted).toEqual({});
+    expect(result.state.step).toBe("name");
+  });
+
+  it("runs the rich opening flow to done, skipping the answered steps", () => {
+    const engine = createConversationEngine();
+    let state = structuredClone(intro);
+
+    let result = engine.process({ message: "السلام عليكم، عايز شقة في التجمع الخامس بميزانية 6 مليون", state });
+    state = result.state;
+    expect(state.step).toBe("name");
+
+    result = engine.process({ message: "أحمد عبد الرحمن", state });
+    state = result.state;
+    // propertyType, budget and location were stated up front — never re-asked.
+    expect(state.step).toBe("purpose");
+
+    result = engine.process({ message: "سكني", state });
+    state = result.state;
+    expect(state.step).toBe("phone");
+
+    // Mid-flow handoff request: marked, data kept, flow not lost.
+    const handoff = engine.process({ message: "عايز حد يكلمني ضروري", state });
+    expect(handoff.state.handoffRequested).toBe(true);
+    expect(handoff.state.step).toBe("phone");
+    expect(handoff.extracted.name).toBe("أحمد عبد الرحمن");
+
+    // Phone pasted from WhatsApp: hidden marks, no leading 0.
+    result = engine.process({ message: "\u200E1001234567\u200E", state });
+    state = result.state;
+    expect(result.extracted.phone).toBe("01001234567");
+    expect(state.step).toBe("email");
+
+    result = engine.process({ message: "مفيش ايميل", state });
+    state = result.state;
+    expect(state.step).toBe("summary");
+
+    result = engine.process({ message: "أه صح", state });
+    expect(result.state.step).toBe("done");
+    expect(result.isComplete).toBe(true);
+    expect(result.extracted).toMatchObject({
+      name: "أحمد عبد الرحمن",
+      propertyType: "شقة",
+      purpose: "سكني",
+      location: "التجمع الخامس",
+      phone: "01001234567",
+    });
+    expect(result.extracted.budget).toMatchObject({ ready: true, amount: 6000000 });
+  });
+});
+
+describe("lib/conversation/engine — per-step quick replies parse correctly", () => {
+  it.each([
+    ["أقل من 3 مليون", { ready: true, min: null, max: 3000000 }],
+    ["من 3 لـ 6 مليون", { ready: true, min: 3000000, max: 6000000 }],
+    ["من 6 لـ 10 مليون", { ready: true, min: 6000000, max: 10000000 }],
+    ["أكتر من 10 مليون", { ready: true, min: 10000000, max: null }],
+  ])("the budget quick reply %s parses as a budget", (message, expected) => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      message,
+      state: { step: "budget", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+    });
+    expect(result.extracted.budget).toMatchObject(expected);
+    expect(result.state.step).toBe("location");
+  });
+
+  it.each(["شقة", "فيلا", "دوبلكس", "تاون هاوس", "تجاري/إداري"])(
+    "the propertyType quick reply %s is accepted",
+    (quickReply) => {
+      const engine = createConversationEngine();
+      const result = engine.process({
+        quickReply,
+        state: { step: "propertyType", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+      });
+      expect(result.extracted.propertyType).toBe(quickReply);
+      expect(result.state.step).toBe("purpose");
+    },
+  );
+
+  it.each(["سكني", "استثماري", "تجاري", "إيجار"])("the purpose quick reply %s is accepted", (quickReply) => {
+    const engine = createConversationEngine();
+    const result = engine.process({
+      quickReply,
+      state: { step: "purpose", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+    });
+    expect(result.extracted.purpose).toBe(quickReply);
+    expect(result.state.step).toBe("budget");
+  });
+
+  it.each(["التجمع الخامس", "الشيخ زايد", "العاصمة الإدارية", "أكتوبر", "الساحل الشمالي"])(
+    "the location quick reply %s is accepted",
+    (quickReply) => {
+      const engine = createConversationEngine();
+      const result = engine.process({
+        quickReply,
+        state: { step: "location", data: { name: "Ahmed" }, extractedData: { name: "Ahmed" } },
+      });
+      expect(result.extracted.location).toBe(quickReply);
+      expect(result.state.step).toBe("phone");
+    },
+  );
 });
 
 describe("lib/conversation/engine — knowledge hijack guard", () => {
