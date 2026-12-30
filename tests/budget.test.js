@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseBudget } from "../lib/budget.js";
+import { MAX_BUDGET_AMOUNT, parseBudget } from "../lib/budget.js";
 
 describe("lib/budget — Arabic budget parsing", () => {
   it("parses 'معايا 3 مليون'", () => {
@@ -137,5 +137,43 @@ describe("lib/budget — upper and lower bounds", () => {
     // Negation without a bound still means "no budget".
     expect(parseBudget("مش معايا فلوس")).toMatchObject({ ready: false });
     expect(parseBudget("مش عايز أعدي 5")).toMatchObject({ ready: false });
+  });
+});
+
+describe("lib/budget — documented ceiling (Agent B F5)", () => {
+  it("exports the 2-billion EGP ceiling", () => {
+    // 2e9 is the highest range the repo's own pinned parse behavior treats as
+    // legitimate (p2-fixes: "من 1 إلى 2 مليار"); Agent B's "عشرة مليار" bypass
+    // (1e10) is far above it.
+    expect(MAX_BUDGET_AMOUNT).toBe(2_000_000_000);
+  });
+
+  it("rejects word-form amounts above the ceiling as not ready", () => {
+    expect(parseBudget("عشرة مليار جنيه").ready).toBe(false);
+    expect(parseBudget("عشرة مليار جنيه").amount).toBeNull();
+    expect(parseBudget("5 مليار جنيه").ready).toBe(false);
+  });
+
+  it("rejects digit-form amounts and ranges above the ceiling", () => {
+    expect(parseBudget("10 مليار").ready).toBe(false);
+    expect(parseBudget("3 مليار جنيه").ready).toBe(false);
+    // Range whose top exceeds the ceiling is rejected wholesale.
+    expect(parseBudget("من 2 لـ 3 مليار").ready).toBe(false);
+  });
+
+  it("keeps legitimate budgets (at or below the ceiling) ready", () => {
+    expect(parseBudget("مليون").ready).toBe(true);
+    expect(parseBudget("معايا 3 مليون").ready).toBe(true);
+    expect(parseBudget("من 2 لـ 3 مليون").ready).toBe(true);
+    expect(parseBudget("500 مليون").ready).toBe(true);
+    expect(parseBudget("1 مليار").ready).toBe(true);
+    expect(parseBudget("2 مليار").ready).toBe(true); // exactly at the ceiling
+    expect(parseBudget("مليار ونص").ready).toBe(true); // below the ceiling
+    // The repo's pinned range stays valid.
+    expect(parseBudget("من 1 إلى 2 مليار")).toMatchObject({
+      ready: true,
+      min: 1_000_000_000,
+      max: 2_000_000_000,
+    });
   });
 });

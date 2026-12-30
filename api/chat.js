@@ -18,20 +18,23 @@ import {
   executeKnowledgeTool,
   maybeAnswerKnowledge,
 } from "../lib/knowledge/answer.js";
-import { recordKnowledgeGap } from "../lib/knowledge/gaps.js";
+import { isGapWorthyQuestion, recordKnowledgeGap } from "../lib/knowledge/gaps.js";
 import {
   ASK_AND_LEARN_REPLY,
   buildGuardrailSystemPrompt,
+  describeQualificationSlots,
   evaluateGuardrails,
   injectTenantContext,
   recordGuardrailViolation,
 } from "../lib/llm/guardrails.js";
+import { selectChatPurpose } from "../lib/llm/purpose.js";
 import { logError } from "../lib/monitoring.js";
 import { isOriginAllowed, isTenantOriginAllowedForClient } from "../lib/security.js";
 import {
   countKnowledgeFilesCached,
   createNotification,
   getChannelSession,
+  getRecentConversations,
   insertLLMEvent,
   linkConversationsToLead,
   saveConversation,
@@ -40,6 +43,8 @@ import {
 } from "../lib/db-service.js";
 import { checkRateLimit } from "../lib/llm/cost-tracking.js";
 import { validatePhone } from "../lib/phones.js";
+import { MAX_BUDGET_AMOUNT, parseBudget } from "../lib/budget.js";
+import { NON_LOCATION_PATTERN } from "../lib/conversation/engine.js";
 import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
@@ -48,6 +53,11 @@ import { sendLeadWebhook } from "../lib/webhook.js";
 // Web chats are persisted under the "web" channel, keyed by the widget
 // visitor id when present and by the embed clientId otherwise (design §7.1).
 const WEB_CHANNEL = "web";
+
+// How many prior transcript turns (user + assistant rows) of the same
+// (tenant, web, visitor) key are fed to the provider as conversation history.
+// Bounded: enough for multi-turn memory, small enough to keep prompts cheap.
+const WEB_HISTORY_TURNS = 8;
 
 // The provider registry is the shared singleton (lib/ai/shared-registry.js):
 // one instance process-wide, wired with the health-event sink and usage hook.
@@ -172,6 +182,153 @@ async function checkOriginAuthorization(req, canonicalTenantId) {
 
 function initialWebState() {
   return { step: "intro", data: {}, extractedData: {} };
+}
+
+// ---------------------------------------------------------------------------
+// Safe merge of LLM-extracted qualification slots into the engine state.
+// The model is told to extract newly stated slots, but its raw JSON values
+// are NEVER trusted: every slot passes the same validated parsers the
+// deterministic engine uses (validatePhone, parseBudget, NON_LOCATION_PATTERN,
+// template option lists), so a hallucinated phone/budget/location can never
+// reach the lead row or the session state.
+// ---------------------------------------------------------------------------
+
+const LLM_SLOT_KEYS = ["name", "propertyType", "purpose", "budget", "location", "phone", "email"];
+const LLM_NAME_MIN = 2;
+const LLM_NAME_MAX = 60;
+const LLM_TEXT_MAX = 100;
+const LLM_EMAIL_MAX = 200;
+const LLM_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LLM_NAME_LETTER_PATTERN = /[\u0600-\u06FFa-zA-Z]/g;
+// Non-global twin for .test() — a /g regex carries lastIndex between calls.
+const LLM_HAS_LETTER_PATTERN = /[\u0600-\u06FFa-zA-Z]/;
+
+// A plausible name has at least two distinct letters (mirrors engine.js):
+// keyboard junk like "هههه" is rejected while normal names pass.
+function isPlausibleLlmName(value) {
+  const letters = String(value).toLowerCase().match(LLM_NAME_LETTER_PATTERN) || [];
+  return new Set(letters).size >= 2;
+}
+
+// Match a stated value against a template option list: an exact match, or the
+// stated value containing a full option ("شقة جديدة" contains "شقة"),
+// canonicalizes to the option; anything else does not match.
+function matchTemplateOption(text, options) {
+  if (!Array.isArray(options) || options.length === 0) return null;
+  for (const option of options) {
+    const value = String(option ?? "").trim();
+    if (!value) continue;
+    if (text === value || text.includes(value)) return value;
+  }
+  return null;
+}
+
+/**
+ * Validate one raw LLM-extracted slot value. Returns the sanitized value, or
+ * undefined when the value must be dropped (invalid phone/budget/email,
+ * non-location phrases, unknown keys, overlong text).
+ *
+ * @param {string} key - slot key (one of LLM_SLOT_KEYS)
+ * @param {*} value - raw value from the model JSON
+ * @param {object} [template] - resolved template (option lists for choices)
+ * @returns {*} sanitized value or undefined
+ */
+function validateLlmSlotValue(key, value, template) {
+  if (value === null || value === undefined || value === "") return undefined;
+  switch (key) {
+    case "name": {
+      const name = String(value).trim().slice(0, LLM_NAME_MAX);
+      if (name.length < LLM_NAME_MIN) return undefined;
+      if (!isPlausibleLlmName(name)) return undefined;
+      return name;
+    }
+    case "propertyType": {
+      const text = String(value).trim().slice(0, LLM_TEXT_MAX);
+      if (text.length < 2) return undefined;
+      const known = matchTemplateOption(text, template?.propertyTypes);
+      // With a template option list, only genuine options are accepted — a
+      // free-form guess never becomes the lead's property type.
+      if (Array.isArray(template?.propertyTypes) && template.propertyTypes.length > 0) {
+        return known || undefined;
+      }
+      return text;
+    }
+    case "purpose": {
+      const text = String(value).trim().slice(0, LLM_TEXT_MAX);
+      if (text.length < 2) return undefined;
+      const known = matchTemplateOption(text, template?.purposes);
+      if (Array.isArray(template?.purposes) && template.purposes.length > 0) {
+        return known || undefined;
+      }
+      return text;
+    }
+    case "budget": {
+      if (typeof value === "object") {
+        // The model may echo a parsed budget object; keep only real amounts,
+        // within the documented ceiling (F5 — same single source as the
+        // deterministic engine's parseBudget).
+        const amount = Number(value.amount ?? value.min ?? value.max);
+        if (value.skipped === true) return undefined;
+        if (!Number.isFinite(amount) || amount <= 0) return undefined;
+        if (amount > MAX_BUDGET_AMOUNT) return undefined;
+        return { ready: true, amount, min: Number(value.min) || amount, max: Number(value.max) || amount };
+      }
+      const budget = parseBudget(String(value));
+      return budget?.ready ? budget : undefined;
+    }
+    case "location": {
+      const text = String(value).trim().slice(0, LLM_TEXT_MAX);
+      if (text.length < 2) return undefined;
+      // Same filter as the deterministic engine: "مفيش ايميل" and friends are
+      // never a preferred location.
+      if (NON_LOCATION_PATTERN.test(text)) return undefined;
+      const known = matchTemplateOption(text, template?.locations);
+      if (known) return known;
+      // Accept the customer's own wording (engine extractLocation fallback)
+      // rather than silently dropping a real area the template doesn't list.
+      return LLM_HAS_LETTER_PATTERN.test(text) ? text : undefined;
+    }
+    case "phone": {
+      const result = validatePhone(value);
+      return result.valid ? result.normalized : undefined;
+    }
+    case "email": {
+      const text = String(value).trim();
+      if (!text || text.length > LLM_EMAIL_MAX) return undefined;
+      return LLM_EMAIL_PATTERN.test(text) ? text : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Merge LLM-extracted slots into the engine state with validated parsers.
+ * Returns a NEW state (the input is never mutated) plus the accumulated
+ * extractedData — the same shape the deterministic engine returns, so the
+ * widget and the lead creation see validated values only.
+ *
+ * @param {object} input
+ * @param {object} [input.state] - current engine state ({ step, data, extractedData })
+ * @param {object} [input.extracted] - raw `extracted` object from the model JSON
+ * @param {object} [input.template] - resolved template (option lists)
+ * @returns {{state: object, extracted: object}} merged state + accumulated extractedData
+ */
+export function mergeLlmExtracted({ state, extracted, template } = {}) {
+  const base = state && typeof state === "object" ? state : initialWebState();
+  const data = { ...(base.data && typeof base.data === "object" ? base.data : {}) };
+  const extractedData = {
+    ...(base.extractedData && typeof base.extractedData === "object" ? base.extractedData : {}),
+  };
+  const raw = extracted && typeof extracted === "object" ? extracted : {};
+  for (const key of LLM_SLOT_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+    const value = validateLlmSlotValue(key, raw[key], template);
+    if (value === undefined) continue;
+    data[key] = value;
+    extractedData[key] = value;
+  }
+  return { state: { ...base, data, extractedData }, extracted: extractedData };
 }
 
 /**
@@ -562,7 +719,9 @@ export async function chatHandler(req, res) {
     // Guardrail context for the provider path: the tenant's knowledge for
     // this turn, injected into the strict system prompt. Best-effort — a
     // failing search degrades to an empty context block (the prompt then says
-    // no context is available this turn), never breaks the chat.
+    // no reference sources are available this turn — which no longer forces
+    // cannotAnswer; the five-mode prompt contract handles greetings,
+    // discovery, off-topic and handoff without it), never breaks the chat.
     let context = { block: "", matched: false, results: [] };
     try {
       context = await injectTenantContext({ tenantId: canonicalTenantId, query: promptText });
@@ -570,19 +729,71 @@ export async function chatHandler(req, res) {
       logError(error);
     }
 
+    // Multi-turn memory: the last transcript turns of this (tenant, web,
+    // visitor) key, chronological, so the model sees the recent conversation.
+    // Best-effort — a failing load degrades to a stateless turn, never breaks
+    // the chat. The inbound row of THIS request was persisted just above, and
+    // the registry appends the current turn itself, so one trailing copy of it
+    // is dropped to avoid sending the message twice.
+    let history = [];
+    if (session) {
+      try {
+        const { conversations } = await getRecentConversations({
+          tenantId: canonicalTenantId,
+          channel: WEB_CHANNEL,
+          externalUserId,
+          limit: WEB_HISTORY_TURNS,
+        });
+        history = (Array.isArray(conversations) ? conversations : [])
+          .filter(
+            (row) =>
+              row &&
+              (row.role === "user" || row.role === "assistant") &&
+              String(row.message ?? "").trim(),
+          )
+          .map((row) => ({ role: row.role, content: String(row.message) }));
+        if (history.length > 0) {
+          const last = history[history.length - 1];
+          if (last.role === "user" && last.content === promptText) history.pop();
+        }
+      } catch (error) {
+        logError(error);
+        history = [];
+      }
+    }
+
     // Try configured providers first (purpose-matched, health-filtered chain).
     // The provider path runs the guardrail prompt contract (company identity +
-    // strict rules + the injected context); the deterministic adapter below
-    // keeps its own buildSystemPrompt behaviour.
+    // five-mode smart policy + the injected context + the known/missing
+    // qualification slots); the deterministic adapter below keeps its own
+    // buildSystemPrompt behaviour. The purpose is routed deterministically:
+    // chat-fast for greetings/slot answers, chat-strong for comparisons,
+    // financing, objections and multi-slot messages — the registry still falls
+    // back across the whole healthy chain, so routing never dead-ends.
     const registry = getSharedProviderRegistry();
+    const { collectedSlots, missingSlots } = describeQualificationSlots({
+      state: engineState,
+      template,
+    });
+    const purpose = selectChatPurpose({
+      message: promptText,
+      history,
+      context,
+      state: engineState,
+    });
     const aiArgs = {
       message,
       quickReply,
       state: engineState,
+      messages: history,
       systemPrompt: buildGuardrailSystemPrompt({
         companyName: config.companyName || config.name,
         industry: config.industry || template.industry,
         contextBlock: context.block,
+        state: engineState,
+        collectedSlots,
+        missingSlots,
+        template,
       }),
       tools,
       executeTool,
@@ -592,23 +803,43 @@ export async function chatHandler(req, res) {
       tenantId: canonicalTenantId,
       args: aiArgs,
       checkRateLimit: (provider) => checkProviderRateLimit(provider, canonicalTenantId),
+      purpose,
     });
 
     // Post-checks on the registry (LLM) result only — the deterministic
     // adapter path below is never gated.
     if (aiResult) {
       if (aiResult.cannotAnswer === true) {
-        // The model could not answer from the tenant's context: the customer
-        // gets the ask-and-learn reply and the question is recorded as a
-        // knowledge gap for the team (best-effort — a failing write never
-        // breaks the turn).
-        aiResult.reply = ASK_AND_LEARN_REPLY;
-        await recordKnowledgeGap({
-          tenantId: canonicalTenantId,
-          question: promptText,
-          channel: WEB_CHANNEL,
-          leadId: session?.leadId || null,
-        });
+        if (isGapWorthyQuestion({ question: promptText, intent: aiResult.intent })) {
+          // The model could not answer a REAL unanswered tenant/unit/business
+          // question from the tenant's context: the customer gets the
+          // ask-and-learn reply and the question is recorded as a knowledge
+          // gap for the team (best-effort — a failing write never breaks the
+          // turn).
+          aiResult.reply = ASK_AND_LEARN_REPLY;
+          await recordKnowledgeGap({
+            tenantId: canonicalTenantId,
+            question: promptText,
+            channel: WEB_CHANNEL,
+            leadId: session?.leadId || null,
+          });
+        } else {
+          // The model refused a turn that is not a real question (greeting,
+          // pure thanks, meaningless ack or off-topic request): never send an
+          // empty bubble and never log a knowledge gap — the deterministic
+          // adapter answers instead (same args as the no-provider fallback).
+          const adapter = createAiAdapter();
+          aiResult = await adapter.generateReply({
+            message,
+            quickReply,
+            state: engineState,
+            systemPrompt: buildSystemPrompt(template),
+            tenantConfig: config,
+            template,
+            tools,
+            executeTool,
+          });
+        }
       } else {
         const verdict = evaluateGuardrails({ reply: aiResult.reply, contextText: context.block });
         if (!verdict.ok) {
@@ -633,6 +864,18 @@ export async function chatHandler(req, res) {
             model: null,
             violations: verdict.violations,
           });
+        } else {
+          // Grounded LLM reply: merge the model's extracted slots into the
+          // engine state through the validated parsers, so qualification
+          // progress survives across turns and the lead is created from
+          // validated values only.
+          const merged = mergeLlmExtracted({
+            state: engineState,
+            extracted: aiResult.extracted,
+            template,
+          });
+          aiResult.state = merged.state;
+          aiResult.extracted = merged.extracted;
         }
       }
     }

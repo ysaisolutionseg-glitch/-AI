@@ -138,10 +138,21 @@ describe("buildGuardrailSystemPrompt", () => {
     expect(prompt).toContain("قلّد لهجته");
   });
 
-  it("says no context is available when the context block is empty", () => {
+  it("says no reference sources are available when the context block is empty — without mandating cannotAnswer", () => {
     const prompt = buildGuardrailSystemPrompt({ companyName: COMPANY, contextBlock: "" });
+    // The honest marker stays…
     expect(prompt).toContain("مفيش أي سياق");
+    // …the cannotAnswer contract still exists (scoped to specific unanswered
+    // factual questions), but the old catastrophic mandate — "the only
+    // possible and honest answer is cannotAnswer: true" for EVERY empty-context
+    // turn — is gone. That mandate made real models answer greetings,
+    // discovery and off-topic requests with the ask-and-learn gap reply.
     expect(prompt).toContain("cannotAnswer");
+    expect(prompt).not.toContain("الإجابة الوحيدة الممكنة والصادقة هي");
+    // The five-mode policy takes over instead: greetings and discovery are
+    // explicitly forbidden from returning cannotAnswer.
+    expect(prompt).toContain("ممنوع ترجع بـ cannotAnswer: true في التحية أبداً");
+    expect(prompt).toContain("ممنوع ترجع بـ cannotAnswer: true في الاكتشاف أبداً");
   });
 
   it("does not claim missing context when a block is supplied", () => {
