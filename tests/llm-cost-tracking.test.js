@@ -19,8 +19,9 @@ describe("estimateCost", () => {
   });
 
   it("calculates cost for paid providers", () => {
-    expect(estimateCost(1000, "openai")).toBe(0.03);
-    expect(estimateCost(2000, "openai")).toBe(0.06);
+    // gpt-4o-mini ≈ $0.15/1M input + $0.60/1M output ≈ $0.0003/1K blended.
+    expect(estimateCost(1000, "openai")).toBe(0.0003);
+    expect(estimateCost(2000, "openai")).toBe(0.0006);
   });
 
   it("returns 0 for unknown providers", () => {
@@ -53,7 +54,8 @@ describe("recordLLMUsage", () => {
     await recordLLMUsage({ tenantId: "demo", tokens: 10000, provider: "openai" });
     const stats = await getUsageStats("demo");
 
-    expect(stats.today.cost).toBeCloseTo(0.3, 1); // 10000/1000 * 0.03 = 0.3
+    // 10000/1000 * 0.0003 = 0.003 (gpt-4o-mini blended rate).
+    expect(stats.today.cost).toBeCloseTo(0.003, 6);
   });
 
   it("isolates usage by tenant", async () => {
@@ -151,7 +153,8 @@ describe("getCostBreakdown", () => {
 
     const openaiEntry = breakdown.byProvider.find((p) => p.provider === "openai");
     expect(openaiEntry.tokens).toBe(10000);
-    expect(openaiEntry.estimatedCost).toBeCloseTo(0.3, 1);
+    // 10000 tokens at the $0.0003/1K gpt-4o-mini blended rate.
+    expect(openaiEntry.estimatedCost).toBeCloseTo(0.003, 6);
   });
 });
 

@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 
 import { app } from "../src/server.js";
 import { createTenant } from "../lib/tenant.js";
-import { resetMemoryStore } from "../lib/memory-store.js";
+import { saveLead } from "../lib/db-service.js";
+import { resetMemoryStore, memoryStoreState } from "../lib/memory-store.js";
 
 let server;
 let baseUrl;
@@ -130,5 +131,44 @@ describe("api/lead — cross-tenant idempotency scoping", () => {
     const b2 = await r2.json();
 
     expect(b2.lead.id).toBe(b1.lead.id);
+  });
+});
+
+describe("api/lead — duplicate Idempotency-Key from a seeded lead (409, widget parity)", () => {
+  beforeEach(() => {
+    resetMemoryStore();
+  });
+
+  it("answers 409 DUPLICATE_LEAD without side effects or a cached fake 201", async () => {
+    // Seed an existing lead whose attributes carry the key we are about to
+    // replay. The replay cache has never seen this key, so the request
+    // reaches saveLead's duplicate path (widget parity: api/widget.js).
+    const seeded = await saveLead({
+      tenantId: "demo",
+      name: "Seeded Lead",
+      phone: "01099999999",
+      source: "chat",
+      attributes: { idempotency_key: "seeded-dup-key" },
+    });
+    expect(seeded.success).toBe(true);
+    const leadsAfterSeed = memoryStoreState.leads.length;
+
+    const r1 = await postLead(fullLead, { "Idempotency-Key": "seeded-dup-key" });
+    expect(r1.status).toBe(409);
+    expect(await r1.json()).toEqual({
+      error: { code: "DUPLICATE_LEAD", message: "الطلب اتسجل قبل كده." },
+    });
+
+    // No cached fake 201: an identical replay is STILL 409 (the duplicate
+    // path never writes the idempotency replay cache).
+    const r2 = await postLead(fullLead, { "Idempotency-Key": "seeded-dup-key" });
+    expect(r2.status).toBe(409);
+    expect(await r2.json()).toEqual({
+      error: { code: "DUPLICATE_LEAD", message: "الطلب اتسجل قبل كده." },
+    });
+
+    // The lead count did not grow and no follow-up side effects ran.
+    expect(memoryStoreState.leads.length).toBe(leadsAfterSeed);
+    expect(memoryStoreState.followup_jobs).toHaveLength(0);
   });
 });

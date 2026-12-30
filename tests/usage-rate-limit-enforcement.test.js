@@ -150,7 +150,7 @@ describe("delta persistence (double-count pin, Review Focus #3)", () => {
     expect(stats.today.messages).toBe(2);
   });
 
-  it("upserts add EXCLUDED to the stored row and merge by_provider with ||", async () => {
+  it("upserts add EXCLUDED to the stored row and merge by_provider with a safe accumulative expression", async () => {
     await recordLLMUsage({ tenantId: "tenant-sql", tokens: 100, provider: "groq" });
     await vi.waitFor(() => expect(h.upsertCalls).toHaveLength(1));
 
@@ -158,9 +158,43 @@ describe("delta persistence (double-count pin, Review Focus #3)", () => {
     expect(sql).toContain("tokens = llm_usage.tokens + EXCLUDED.tokens");
     expect(sql).toContain("messages = llm_usage.messages + EXCLUDED.messages");
     expect(sql).toContain("cost = llm_usage.cost + EXCLUDED.cost");
-    expect(sql).toContain("by_provider = llm_usage.by_provider || EXCLUDED.by_provider");
-    // The broken string-concat merge must be gone.
+    // The shallow JSONB || merge must be gone: it drops stored keys on key
+    // collision instead of summing per-provider deltas (500 + 500 must be
+    // 1000, not 500), and the broken string-concat merge must stay gone too.
+    expect(sql).not.toContain("llm_usage.by_provider || EXCLUDED.by_provider");
     expect(sql).not.toContain("'{}' ||");
+    // Safe accumulative merge shape:
+    // - object guard with an empty-object fallback for NULL/malformed values
+    expect(sql).toContain("jsonb_typeof(llm_usage.by_provider) = 'object'");
+    expect(sql).toContain("jsonb_typeof(EXCLUDED.by_provider) = 'object'");
+    expect(sql).toContain("'{}'::jsonb");
+    // - union of the keys of BOTH operands (stored + EXCLUDED)
+    expect(sql).toContain("UNION ALL");
+    expect(sql.match(/jsonb_each_text/g)).toHaveLength(2);
+    // - per-key numeric guard before any cast, GROUP BY key, jsonb_object_agg
+    expect(sql).toContain("GROUP BY");
+    expect(sql).toContain("jsonb_object_agg");
+    expect(sql).toContain("~ '^[0-9]+([.][0-9]+)?$'");
+  });
+
+  it("captured upsert params still carry per-call deltas for same and different providers", async () => {
+    await recordLLMUsage({ tenantId: "tenant-params", tokens: 500, provider: "groq" });
+    await recordLLMUsage({ tenantId: "tenant-params", tokens: 500, provider: "groq" });
+    await recordLLMUsage({ tenantId: "tenant-params", tokens: 200, provider: "openai" });
+
+    await vi.waitFor(() => expect(h.upsertCalls).toHaveLength(3));
+
+    // Same provider twice: each call carries its OWN 500-token delta (the SQL
+    // merge accumulates them server-side: 500 + 500 = 1000), never the
+    // cumulative cache entry.
+    expect(JSON.parse(h.upsertCalls[0].params[5])).toEqual({ groq: 500 });
+    expect(JSON.parse(h.upsertCalls[1].params[5])).toEqual({ groq: 500 });
+    // A different provider carries its own delta, never mixed in.
+    expect(JSON.parse(h.upsertCalls[2].params[5])).toEqual({ openai: 200 });
+    // The 6 params stay outside the merge expression.
+    for (const call of h.upsertCalls) {
+      expect(call.params).toHaveLength(6);
+    }
   });
 
   it("persists mixed-provider deltas per provider", async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { buildXlsx } from "./helpers/xlsx-fixture.js";
 import {
   MAX_UPLOAD_BYTES,
@@ -378,5 +378,51 @@ describe("computeChecksum", () => {
     expect(first).toMatch(/^[a-f0-9]{64}$/);
     expect(computeChecksum(Buffer.from("same bytes", "utf8"))).toBe(first);
     expect(computeChecksum(Buffer.from("other bytes", "utf8"))).not.toBe(first);
+  });
+});
+
+describe("MAX_UPLOAD_BYTES — env-resolved single source of truth", () => {
+  const originalEnv = process.env.MAX_UPLOAD_BYTES;
+
+  afterEach(() => {
+    // Restore the environment so no test leaks MAX_UPLOAD_BYTES pollution.
+    if (originalEnv === undefined) {
+      delete process.env.MAX_UPLOAD_BYTES;
+    } else {
+      process.env.MAX_UPLOAD_BYTES = originalEnv;
+    }
+    vi.resetModules();
+  });
+
+  async function loadParseModule() {
+    vi.resetModules();
+    return import("../lib/knowledge/parse.js");
+  }
+
+  it("defaults to 4 MiB when the env is unset", async () => {
+    delete process.env.MAX_UPLOAD_BYTES;
+    const mod = await loadParseModule();
+    expect(mod.MAX_UPLOAD_BYTES).toBe(4 * 1024 * 1024);
+    expect(mod.resolveMaxUploadBytes()).toBe(4 * 1024 * 1024);
+  });
+
+  it("uses a valid positive env override", async () => {
+    process.env.MAX_UPLOAD_BYTES = String(8 * 1024 * 1024);
+    const mod = await loadParseModule();
+    expect(mod.MAX_UPLOAD_BYTES).toBe(8 * 1024 * 1024);
+    expect(mod.resolveMaxUploadBytes()).toBe(8 * 1024 * 1024);
+  });
+
+  it("falls back to 4 MiB for invalid env values (abc / 0 / -1)", async () => {
+    for (const value of ["abc", "0", "-1"]) {
+      process.env.MAX_UPLOAD_BYTES = value;
+      const mod = await loadParseModule();
+      expect(mod.MAX_UPLOAD_BYTES).toBe(4 * 1024 * 1024);
+      expect(mod.resolveMaxUploadBytes()).toBe(4 * 1024 * 1024);
+    }
+  });
+
+  it("leaves no env pollution behind", () => {
+    expect(process.env.MAX_UPLOAD_BYTES).toBe(originalEnv);
   });
 });

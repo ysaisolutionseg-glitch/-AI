@@ -373,6 +373,41 @@ describe("rate-limit-store factory", () => {
     warnSpy.mockRestore();
   });
 
+  it("provider memory store bounds keys and evicts the oldest (dev/test)", async () => {
+    delete process.env.RATE_LIMIT_REDIS_URL;
+    delete process.env.RATE_LIMIT_REDIS_TOKEN;
+    process.env.NODE_ENV = "test";
+
+    const { createProviderRateLimitStore } = await import("../lib/rate-limit-store.js");
+    const store = createProviderRateLimitStore(60000);
+
+    expect(store.localKeys).toBe(true);
+    expect(store.maxKeys).toBe(10_000);
+    expect(store.size).toBe(0);
+
+    // Flood more than maxKeys distinct provider keys.
+    const total = store.maxKeys + 500;
+    for (let i = 0; i < total; i += 1) {
+      const result = await store.checkLimit(`tenant-${i}`, "prov", 10);
+      expect(result.totalHits).toBe(1);
+      expect(store.size).toBeLessThanOrEqual(store.maxKeys);
+    }
+    expect(store.size).toBe(store.maxKeys);
+
+    // The oldest key was evicted during the flood: revisiting it starts a
+    // fresh window (count 1) instead of growing the map past the bound.
+    const oldest = await store.checkLimit("tenant-0", "prov", 10);
+    expect(oldest.totalHits).toBe(1);
+    expect(store.size).toBe(store.maxKeys);
+
+    // The newest key is retained and increments in place (no eviction).
+    const newest = await store.checkLimit(`tenant-${total - 1}`, "prov", 10);
+    expect(newest.totalHits).toBe(2);
+
+    // The dev/test memory branch never touched Redis.
+    expect(sharedFakeRedis.eval).not.toHaveBeenCalled();
+  });
+
   it("MemoryRateLimitStore bounds keys and evicts the oldest", async () => {
     const { MemoryRateLimitStore } = await import("../lib/rate-limit-store.js");
     const store = new MemoryRateLimitStore("bounded", 60000);

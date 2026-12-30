@@ -8,13 +8,13 @@ import express from "express";
 import multer from "multer";
 import { getTenantById } from "../lib/db-service.js";
 import { DEFAULT_TENANT_ID } from "../lib/tenant-defaults.js";
-import { KnowledgeError, sanitizeFilename } from "../lib/knowledge/parse.js";
-
-// Effective upload cap: 4 MiB by default, overridable via MAX_UPLOAD_BYTES.
-// Multer enforces this before the handler runs (Vercel's body limit is ~4.5 MiB).
-// lib/knowledge/parse.js validates the same cap for the portal path and emits
-// the matching Arabic message; multer is the first enforcement point here.
-const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 4 * 1024 * 1024);
+// MAX_UPLOAD_BYTES is imported from lib/knowledge/parse.js — the single
+// source of truth (4 MiB default, env-overridable via MAX_UPLOAD_BYTES with a
+// safe fallback). Multer enforces it before the handler runs (Vercel's body
+// limit is ~4.5 MiB); parse.js validateUpload enforces the same cap for the
+// portal path with the matching Arabic message. The two enforcement points
+// cannot drift because they share one constant.
+import { KnowledgeError, sanitizeFilename, MAX_UPLOAD_BYTES } from "../lib/knowledge/parse.js";
 import {
   deleteKnowledgeFileForTenant,
   getKnowledgeFileForTenant,

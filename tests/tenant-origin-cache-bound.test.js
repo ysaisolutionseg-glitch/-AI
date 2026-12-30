@@ -37,12 +37,50 @@ describe("lib/security — tenant-origin cache bounding + Origin validation", ()
     expect(query).not.toHaveBeenCalled();
   });
 
-  it("an invalid origin is cached as invalid and still never hits the DB on replay", async () => {
+  it("an invalid origin is rejected without a cache write and never hits the DB on replay", async () => {
+    // Invalid origins are NOT cached (a flood of distinct malformed origins
+    // must not evict legitimate cached verdicts); they simply return false
+    // without any DB hit — on first sight and on replay alike.
     await isTenantOriginAllowed("http://evil.com");
     await isTenantOriginAllowed("http://evil.com");
     await isTenantOriginAllowedForClient("http://evil.com", "tenant-1");
     await isTenantOriginAllowedForClient("http://evil.com", "tenant-1");
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("invalid origins never enter the global cache: a flood cannot evict a valid verdict", async () => {
+    // One DB hit caches the valid origin as allowed.
+    query.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    expect(await isTenantOriginAllowed("https://good.example.com")).toBe(true);
+    expect(query).toHaveBeenCalledTimes(1);
+
+    // Flood >1,000 distinct INVALID origins through both functions. Before
+    // the fix each one wrote a cache entry, evicting the valid verdict
+    // (cache cap is 1,000) and forcing a re-query afterwards.
+    for (let i = 0; i < 1200; i += 1) {
+      expect(await isTenantOriginAllowed(`https://evil-${i}.example.com/path?x=${i}`)).toBe(false);
+      expect(await isTenantOriginAllowedForClient(`ftp://evil-${i}.example.com`, "tenant-1")).toBe(false);
+    }
+    expect(query).toHaveBeenCalledTimes(1); // invalid origins never hit the DB
+
+    // The valid verdict survived the flood: still allowed, NO extra DB query.
+    expect(await isTenantOriginAllowed("https://good.example.com")).toBe(true);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalid origins never enter the tenant-scoped cache: a flood cannot evict a valid verdict", async () => {
+    query.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    expect(await isTenantOriginAllowedForClient("https://good.example.com", "tenant-1")).toBe(true);
+    expect(query).toHaveBeenCalledTimes(1);
+
+    for (let i = 0; i < 1200; i += 1) {
+      expect(await isTenantOriginAllowedForClient(`not-a-url-${i}`, "tenant-1")).toBe(false);
+      expect(await isTenantOriginAllowedForClient(`https://evil-${i}.example.com#frag`, "tenant-1")).toBe(false);
+    }
+    expect(query).toHaveBeenCalledTimes(1);
+
+    expect(await isTenantOriginAllowedForClient("https://good.example.com", "tenant-1")).toBe(true);
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it("empty origin is allowed without validation or a database hit", async () => {
