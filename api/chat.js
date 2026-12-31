@@ -45,7 +45,10 @@ import {
 import { checkRateLimit } from "../lib/llm/cost-tracking.js";
 import { validatePhone } from "../lib/phones.js";
 import { MAX_BUDGET_AMOUNT, parseBudget } from "../lib/budget.js";
-import { NON_LOCATION_PATTERN } from "../lib/conversation/engine.js";
+import {
+  NON_LOCATION_PATTERN,
+  extractDeterministicStepSlots,
+} from "../lib/conversation/engine.js";
 import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
 import { runLeadHandoff, scheduleLeadFollowups } from "../lib/lead-automation.js";
@@ -343,7 +346,7 @@ export function isQualificationComplete({ data, template } = {}) {
  * @param {object} [input.template] - resolved template (option lists)
  * @returns {{state: object, extracted: object}} merged state + accumulated extractedData
  */
-export function mergeLlmExtracted({ state, extracted, template } = {}) {
+export function mergeLlmExtracted({ state, extracted, template, message, quickReply } = {}) {
   const base = state && typeof state === "object" ? state : initialWebState();
   const data = { ...(base.data && typeof base.data === "object" ? base.data : {}) };
   const extractedData = {
@@ -359,6 +362,28 @@ export function mergeLlmExtracted({ state, extracted, template } = {}) {
     extractedData[key] = value;
     changed = true;
   }
+
+  // Deterministic safety net for the step the customer is answering: a
+  // grounded LLM reply sometimes confirms the answer and asks the next
+  // question while returning `extracted: {}` (live regression: "سكني" moved
+  // the chat to the phone question but the lead lost its purpose). Fill only
+  // still-missing slots with the same validated parsers the rule engine uses;
+  // a valid value extracted by the model always wins.
+  const stepSlots = extractDeterministicStepSlots({
+    state: base,
+    message,
+    quickReply,
+    template,
+  });
+  for (const [key, rawValue] of Object.entries(stepSlots)) {
+    if (!LLM_SLOT_KEYS.includes(key) || hasMergedSlotValue(data[key])) continue;
+    const value = validateLlmSlotValue(key, rawValue, template);
+    if (value === undefined) continue;
+    data[key] = value;
+    extractedData[key] = value;
+    changed = true;
+  }
+
   let step = base.step;
   if (changed) {
     const steps = Array.isArray(template?.steps) ? template.steps : [];
@@ -921,6 +946,8 @@ export async function chatHandler(req, res) {
             state: engineState,
             extracted: aiResult.extracted,
             template,
+            message,
+            quickReply,
           });
           aiResult.state = merged.state;
           aiResult.extracted = merged.extracted;

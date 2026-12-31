@@ -921,6 +921,54 @@ describe("mergeLlmExtracted — validated parsers only", () => {
     expect(complete.state.step).toBe("summary");
   });
 
+  it("fills a missing current-step slot deterministically when the model extracted nothing", () => {
+    const baseState = {
+      step: "purpose",
+      data: {
+        name: "أحمد",
+        propertyType: "شقة",
+        budget: { ready: true, amount: 6000000 },
+        location: "التجمع الخامس",
+      },
+      extractedData: {
+        name: "أحمد",
+        propertyType: "شقة",
+        budget: { ready: true, amount: 6000000 },
+        location: "التجمع الخامس",
+      },
+    };
+    // Live regression: the model confirmed "سكني" and asked for the phone
+    // while returning extracted:{} — the lead lost its purpose.
+    const merged = mergeLlmExtracted({
+      state: baseState,
+      extracted: {},
+      template,
+      message: "سكني",
+    });
+    expect(merged.state.data.purpose).toBe("سكني");
+    expect(merged.extracted.purpose).toBe("سكني");
+    expect(merged.state.step).toBe("phone");
+
+    // A valid model-extracted value still wins over the deterministic parser.
+    const explicit = mergeLlmExtracted({
+      state: baseState,
+      extracted: { purpose: "استثماري" },
+      template,
+      message: "سكني",
+    });
+    expect(explicit.state.data.purpose).toBe("استثماري");
+
+    // The name step stays model-driven: a bare name reply is ambiguous.
+    const nameStep = mergeLlmExtracted({
+      state: { step: "name", data: {}, extractedData: {} },
+      extracted: {},
+      template,
+      message: "أحمد",
+    });
+    expect(nameStep.state.data.name).toBeUndefined();
+    expect(nameStep.state.step).toBe("name");
+  });
+
   it("isQualificationComplete requires the template's required lead fields to be real values", () => {
     expect(
       isQualificationComplete({
@@ -1057,6 +1105,51 @@ describe("web path — live LLM merge + completion safety net", () => {
     expect(payload.isComplete).toBe(true);
     expect(payload.leadId).toBeNull();
     expect(mockGenerateReply).not.toHaveBeenCalled();
+  });
+
+  it("captures the purpose answer when the grounded LLM reply omits extracted slots", async () => {
+    const reply = "تمام يا أحمد، إيه رقم موبايلك عشان فريق المبيعات يتواصل معاك؟";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: {
+          reply,
+          extracted: {},
+          quickReplies: [],
+          state: null,
+          isComplete: false,
+          cannotAnswer: false,
+        },
+      }),
+    );
+    const res = makeWebRes();
+    await chatHandler(
+      webRequest("سكني", {
+        state: {
+          step: "purpose",
+          data: {
+            name: "أحمد",
+            propertyType: "شقة",
+            budget: { ready: true, amount: 6000000 },
+            location: "التجمع الخامس",
+          },
+          extractedData: {
+            name: "أحمد",
+            propertyType: "شقة",
+            budget: { ready: true, amount: 6000000 },
+            location: "التجمع الخامس",
+          },
+        },
+      }),
+      res,
+    );
+
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.reply).toBe(reply);
+    expect(payload.extracted.purpose).toBe("سكني");
+    expect(payload.state.data.purpose).toBe("سكني");
+    expect(payload.state.step).toBe("phone");
+    expect(mockGenerateReply).not.toHaveBeenCalled();
+    expect(insertLLMEvent).not.toHaveBeenCalled();
   });
 
   it("serves an LLM reply that echoes a previously saved budget on the phone turn", async () => {
