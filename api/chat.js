@@ -26,6 +26,7 @@ import {
   evaluateGuardrails,
   injectTenantContext,
   recordGuardrailViolation,
+  renderKnownSlotsGrounding,
 } from "../lib/llm/guardrails.js";
 import { selectChatPurpose } from "../lib/llm/purpose.js";
 import { logError } from "../lib/monitoring.js";
@@ -885,6 +886,7 @@ export async function chatHandler(req, res) {
           reply: aiResult.reply,
           contextText: context.block,
           userText: promptText,
+          knownSlotsText: renderKnownSlotsGrounding({ collectedSlots }),
         });
         if (!verdict.ok) {
           // Ungrounded / off-topic / non-Arabic output never reaches the

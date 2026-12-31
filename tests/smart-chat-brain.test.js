@@ -114,6 +114,7 @@ import {
   describeQualificationSlots,
   evaluateGuardrails,
   extractArabicNumberValues,
+  renderKnownSlotsGrounding,
 } from "../lib/llm/guardrails.js";
 import { createConversationEngine } from "../lib/conversation/engine.js";
 import { getTemplate } from "../lib/templates/index.js";
@@ -1057,6 +1058,56 @@ describe("web path — live LLM merge + completion safety net", () => {
     expect(payload.leadId).toBeNull();
     expect(mockGenerateReply).not.toHaveBeenCalled();
   });
+
+  it("serves an LLM reply that echoes a previously saved budget on the phone turn", async () => {
+    // Live regression: the LLM confirmed the phone and repeated the budget
+    // captured on an earlier turn; grounding only knew context + userText and
+    // discarded the reply, dropping the keyed flow back to the deterministic
+    // email step without creating the lead.
+    const reply =
+      "تمام يا أحمد، سجلت رقمك 01001234567 وميزانيتك 6 مليون — فريق المبيعات هيتواصل معاك.";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: {
+          reply,
+          extracted: { phone: "01001234567" },
+          quickReplies: [],
+          state: null,
+          isComplete: false,
+          cannotAnswer: false,
+        },
+      }),
+    );
+    const savedState = {
+      step: "phone",
+      data: {
+        name: "أحمد",
+        propertyType: "شقة",
+        purpose: "سكني",
+        budget: { ready: true, amount: 6000000 },
+        location: "التجمع الخامس",
+      },
+      extractedData: {
+        name: "أحمد",
+        propertyType: "شقة",
+        purpose: "سكني",
+        budget: { ready: true, amount: 6000000 },
+        location: "التجمع الخامس",
+      },
+    };
+    const res = makeWebRes();
+    await chatHandler(webRequest("01001234567", { state: savedState }), res);
+
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.reply).toBe(reply);
+    expect(payload.extracted.phone).toBe("01001234567");
+    expect(payload.state.data.phone).toBe("01001234567");
+    expect(payload.state.step).toBe("summary");
+    expect(payload.isComplete).toBe(true);
+    expect(payload.leadId).toBeTruthy();
+    expect(mockGenerateReply).not.toHaveBeenCalled();
+    expect(insertLLMEvent).not.toHaveBeenCalled();
+  });
 });
 
 describe("isGapWorthyQuestion — only real questions become gaps", () => {
@@ -1175,6 +1226,37 @@ describe("channel path — mirrors the smart brain, no regressions", () => {
     const result = await getLLMResponse({
       message: "ميزانيتي 6 مليون",
       state: { step: "budget", data: {}, extractedData: {} },
+      template,
+      history: [],
+      tenantId: "demo",
+      companyName: "شركة التجريب",
+      industry: "real-estate",
+    });
+
+    expect(result.reply).toBe(reply);
+  });
+
+  it("the shared path grounds an echoed previously saved budget on a later turn", async () => {
+    const reply = "تمام يا أحمد، سجلت رقمك 01001234567 وميزانيتك 6 مليون.";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: { reply, extracted: { phone: "01001234567" }, isComplete: false },
+      }),
+    );
+
+    const result = await getLLMResponse({
+      message: "01001234567",
+      state: {
+        step: "phone",
+        data: {
+          name: "أحمد",
+          budget: { ready: true, amount: 6000000 },
+        },
+        extractedData: {
+          name: "أحمد",
+          budget: { ready: true, amount: 6000000 },
+        },
+      },
       template,
       history: [],
       tenantId: "demo",
@@ -1355,6 +1437,69 @@ describe("F4 — Arabic word-form number grounding", () => {
         reply: "السعر 5,500,000 جنيه",
         contextText: "",
         userText: "ميزانيتي 6 مليون",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("normalizes mixed digit + scale phrases against canonical state/context values", () => {
+    expect(
+      checkGrounding({
+        reply: "تمام، ميزانيتك 6 مليون جنيه",
+        contextText: "ميزانية: 6000000 جنيه",
+      }).ok,
+    ).toBe(true);
+    expect(
+      checkGrounding({
+        reply: "الميزانية 6000000 جنيه",
+        contextText: "ميزانية: 6 مليون جنيه",
+      }).ok,
+    ).toBe(true);
+    expect(
+      checkGrounding({
+        reply: "ميزانيتك ٦ مليون",
+        contextText: "ميزانية: 6000000 جنيه",
+      }).ok,
+    ).toBe(true);
+    expect(
+      checkGrounding({
+        reply: "ميزانيتك 7 مليون",
+        contextText: "ميزانية: 6000000 جنيه",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("accepts values already saved in known slots (echoing an earlier budget/phone)", () => {
+    const knownSlotsText = renderKnownSlotsGrounding({
+      state: {
+        data: { name: "أحمد", budget: { ready: true, amount: 6000000 } },
+        extractedData: {},
+      },
+      template,
+    });
+    expect(knownSlotsText).toContain("6000000");
+    expect(
+      checkGrounding({
+        reply: "تمام يا أحمد، ميزانيتك 6 مليون ورقمك 01001234567",
+        contextText: "",
+        userText: "01001234567",
+        knownSlotsText,
+      }).ok,
+    ).toBe(true);
+    // Without the saved-slot grounding the same echo is still blocked.
+    expect(
+      checkGrounding({
+        reply: "تمام يا أحمد، ميزانيتك 6 مليون ورقمك 01001234567",
+        contextText: "",
+        userText: "01001234567",
+      }).ok,
+    ).toBe(false);
+    // A number absent from both state and the current message stays blocked.
+    expect(
+      checkGrounding({
+        reply: "تمام يا أحمد، ميزانيتك 9 مليون",
+        contextText: "",
+        userText: "01001234567",
+        knownSlotsText,
       }).ok,
     ).toBe(false);
   });
