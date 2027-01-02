@@ -54,9 +54,10 @@ vi.mock("../lib/tenant.js", () => ({
   getTenantBySlug: vi.fn(),
 }));
 
-vi.mock("../lib/templates/index.js", () => ({
-  getTemplate: vi.fn(() => ({})),
-}));
+vi.mock("../lib/templates/index.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getTemplate: vi.fn(() => ({})) };
+});
 
 // Keep the real module (memory-store seeds tenants through it); only the
 // fallback tenant id is overridden.

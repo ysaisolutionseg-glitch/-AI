@@ -333,7 +333,10 @@ describe("handleChannelMessage", () => {
     const call = stub.generateReplyWithProviders.mock.calls[0][0];
     expect(call.tenantId).toBe(TENANT);
     expect(call.args.systemPrompt).toContain("المساعد الرسمي لشركة");
-    expect(call.args.systemPrompt).toContain("YS AI Solutions Demo");
+    // The demo tenant's placeholder name never brands the chat prompt: the
+    // real-estate assistant is introduced as YS Aqar.
+    expect(call.args.systemPrompt).toContain("YS Aqar");
+    expect(call.args.systemPrompt).not.toContain("YS AI Solutions Demo");
     expect(call.args.systemPrompt).toContain("3500000");
     // The env bootstrap prompt is not used on the shared path.
     expect(call.args.systemPrompt).not.toContain("YS AI Solutions في مجال");

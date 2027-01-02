@@ -11,7 +11,7 @@ import {
   getTenantById,
   getTenantBySlug,
 } from "../lib/tenant.js";
-import { getTemplate } from "../lib/templates/index.js";
+import { getTemplate, resolveChatBrandName } from "../lib/templates/index.js";
 import { DEFAULT_TENANT_ID } from "../lib/tenant-defaults.js";
 import {
   KNOWLEDGE_TOOL,
@@ -48,6 +48,7 @@ import { MAX_BUDGET_AMOUNT, parseBudget } from "../lib/budget.js";
 import {
   NON_LOCATION_PATTERN,
   extractDeterministicStepSlots,
+  isConfirmationReply,
 } from "../lib/conversation/engine.js";
 import { classifyScore, computeLeadScore } from "../lib/scoring.js";
 import { normalizeLead } from "../lib/lead-fields.js";
@@ -853,7 +854,10 @@ export async function chatHandler(req, res) {
       state: engineState,
       messages: history,
       systemPrompt: buildGuardrailSystemPrompt({
-        companyName: config.companyName || config.name,
+        // The tenant's real brand; the vendor placeholder (the demo tenant
+        // ships as "YS AI Solutions Demo") resolves to the template's product
+        // brand so buyers are never greeted with the vendor name (live defect).
+        companyName: resolveChatBrandName(config, template),
         industry: config.industry || template.industry,
         contextBlock: context.block,
         state: engineState,
@@ -951,11 +955,23 @@ export async function chatHandler(req, res) {
           });
           aiResult.state = merged.state;
           aiResult.extracted = merged.extracted;
-          if (
-            !aiResult.isComplete &&
-            isQualificationComplete({ data: merged.state.data, template })
-          ) {
+          // Summary-confirmation gate (live defect: leads were created with no
+          // summary shown and no confirmation asked). The flow completes only
+          // when the required data is known AND the customer just confirmed
+          // the summary — the same words the deterministic engine accepts. A
+          // premature model isComplete flag is demoted so no lead is ever
+          // created before the customer signs off.
+          const summaryConfirmed =
+            merged.state.step === "done" ||
+            (merged.state.step === "summary" && isConfirmationReply(promptText));
+          const qualificationComplete = isQualificationComplete({
+            data: merged.state.data,
+            template,
+          });
+          if (summaryConfirmed && qualificationComplete && !aiResult.isComplete) {
             aiResult.isComplete = true;
+          } else if (aiResult.isComplete && !summaryConfirmed) {
+            aiResult.isComplete = false;
           }
         }
       }

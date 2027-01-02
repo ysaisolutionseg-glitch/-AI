@@ -711,3 +711,34 @@ describe("public/chat-widget.js — paused sessions (human takeover)", () => {
     expect(messageTexts(api)).toContain("Ahmed");
   });
 });
+
+describe("public/chat-widget.js — state round-trip across page reloads", () => {
+  it("restores extractedData and greetingCount from the cookie, not just step+data", async () => {
+    const saved = {
+      step: "purpose",
+      data: { name: "يحي", propertyType: "شقة" },
+      extractedData: { name: "يحي", propertyType: "شقة" },
+      greetingCount: 2,
+    };
+    let captured = null;
+    const dom = createFakeDom({
+      fetch: async (url, opts) => {
+        captured = JSON.parse(opts.body);
+        return jsonResponse({ reply: "تمام", state: saved, isComplete: false });
+      },
+    });
+    dom.document.cookie =
+      "ys_ai_conversation=" +
+      encodeURIComponent(Buffer.from(JSON.stringify(saved), "utf8").toString("base64"));
+    const code = fs.readFileSync(path.join(rootDir, "public/chat-widget.js"), "utf8");
+    vm.runInNewContext(code, dom.sandbox, { filename: "public/chat-widget.js" });
+    await dom.sandbox.window.YS_AI_WIDGET_API.sendMessage("مرحبا");
+
+    // The restored state sent to the server must carry the full captured
+    // slots and the greeting counter — dropping them re-asks answered
+    // questions and repeats the same greeting line every reload.
+    expect(captured.state.step).toBe("purpose");
+    expect(captured.state.extractedData).toEqual({ name: "يحي", propertyType: "شقة" });
+    expect(captured.state.greetingCount).toBe(2);
+  });
+});

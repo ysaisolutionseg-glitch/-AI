@@ -1028,10 +1028,57 @@ describe("web path — live LLM merge + completion safety net", () => {
     expect(payload.reply).toBe(reply);
     expect(payload.extracted.phone).toBe("01001234567");
     expect(payload.state.data.phone).toBe("01001234567");
+    // The phone completes the DATA, not the flow: the summary must be shown
+    // and confirmed by the customer before the lead is created (live defect:
+    // leads were created with no summary/confirmation step at all).
     expect(payload.state.step).toBe("summary");
+    expect(payload.isComplete).toBe(false);
+    expect(payload.leadId).toBeNull();
+    // The live LLM reply was served, not swapped for the deterministic fallback.
+    expect(mockGenerateReply).not.toHaveBeenCalled();
+    expect(insertLLMEvent).not.toHaveBeenCalled();
+  });
+
+  it("creates the lead only after the customer confirms the summary (model forgot isComplete)", async () => {
+    const reply = "تمام يا أحمد، بياناتك اتسجلت وهيتواصل معاك فريق المبيعات في أقرب وقت.";
+    mockGetSharedProviderRegistry.mockReturnValue(
+      registryStub({
+        reply: {
+          reply,
+          extracted: {},
+          quickReplies: [],
+          state: null,
+          isComplete: false,
+          cannotAnswer: false,
+        },
+      }),
+    );
+    const summaryState = {
+      step: "summary",
+      data: {
+        name: "أحمد",
+        propertyType: "شقة",
+        purpose: "سكني",
+        budget: { ready: true, amount: 6000000 },
+        location: "التجمع الخامس",
+        phone: "01001234567",
+      },
+      extractedData: {
+        name: "أحمد",
+        propertyType: "شقة",
+        purpose: "سكني",
+        budget: { ready: true, amount: 6000000 },
+        location: "التجمع الخامس",
+        phone: "01001234567",
+      },
+    };
+    const res = makeWebRes();
+    await chatHandler(webRequest("أيوه", { state: summaryState }), res);
+
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.reply).toBe(reply);
     expect(payload.isComplete).toBe(true);
     expect(payload.leadId).toBeTruthy();
-    // The live LLM reply was served, not swapped for the deterministic fallback.
     expect(mockGenerateReply).not.toHaveBeenCalled();
     expect(insertLLMEvent).not.toHaveBeenCalled();
   });
@@ -1060,20 +1107,34 @@ describe("web path — live LLM merge + completion safety net", () => {
     expect(insertLLMEvent).not.toHaveBeenCalled();
   });
 
-  it("completes the stateless public page flow (no clientId) so the widget can submit the lead", async () => {
-    const reply = "تمام يا أحمد، سجلت رقمك 01001234567 — فريق المبيعات هيتواصل معاك.";
-    mockGetSharedProviderRegistry.mockReturnValue(
-      registryStub({
-        reply: {
-          reply,
-          extracted: { phone: "01001234567" },
-          quickReplies: [],
-          state: null,
-          isComplete: false,
-          cannotAnswer: false,
-        },
-      }),
-    );
+  it("completes the stateless public page flow (no clientId) only after the summary confirmation, so the widget can submit the lead", async () => {
+    const phoneReply = "تمام يا أحمد، سجلت رقمك 01001234567 — ده ملخص طلبك... صح؟";
+    const confirmReply = "تمام يا أحمد، بياناتك اتسجلت — فريق المبيعات هيتواصل معاك.";
+    mockGetSharedProviderRegistry
+      .mockReturnValueOnce(
+        registryStub({
+          reply: {
+            reply: phoneReply,
+            extracted: { phone: "01001234567" },
+            quickReplies: [],
+            state: null,
+            isComplete: false,
+            cannotAnswer: false,
+          },
+        }),
+      )
+      .mockReturnValueOnce(
+        registryStub({
+          reply: {
+            reply: confirmReply,
+            extracted: {},
+            quickReplies: [],
+            state: null,
+            isComplete: true,
+            cannotAnswer: false,
+          },
+        }),
+      );
     const req = webRequest("01001234567", {
       state: {
         step: "purpose",
@@ -1098,12 +1159,27 @@ describe("web path — live LLM merge + completion safety net", () => {
     const res = makeWebRes();
     await chatHandler(req, res);
 
-    const payload = res.json.mock.calls[0][0];
-    expect(payload.reply).toBe(reply);
-    expect(payload.state.data.phone).toBe("01001234567");
-    expect(payload.state.step).toBe("summary");
-    expect(payload.isComplete).toBe(true);
-    expect(payload.leadId).toBeNull();
+    // Turn 1 — the phone completes the data, the flow stays open for the
+    // summary confirmation.
+    const phonePayload = res.json.mock.calls[0][0];
+    expect(phonePayload.reply).toBe(phoneReply);
+    expect(phonePayload.state.data.phone).toBe("01001234567");
+    expect(phonePayload.state.step).toBe("summary");
+    expect(phonePayload.isComplete).toBe(false);
+    expect(phonePayload.leadId).toBeNull();
+
+    // Turn 2 — the customer confirms the summary; the widget then submits
+    // the lead itself (stateless flow).
+    const confirmReq = webRequest("أيوه", { state: phonePayload.state });
+    delete confirmReq.body.clientId;
+    delete confirmReq.body.visitorId;
+    const confirmRes = makeWebRes();
+    await chatHandler(confirmReq, confirmRes);
+
+    const confirmPayload = confirmRes.json.mock.calls[0][0];
+    expect(confirmPayload.reply).toBe(confirmReply);
+    expect(confirmPayload.isComplete).toBe(true);
+    expect(confirmPayload.leadId).toBeNull();
     expect(mockGenerateReply).not.toHaveBeenCalled();
   });
 
@@ -1195,9 +1271,11 @@ describe("web path — live LLM merge + completion safety net", () => {
     expect(payload.reply).toBe(reply);
     expect(payload.extracted.phone).toBe("01001234567");
     expect(payload.state.data.phone).toBe("01001234567");
+    // Echoing the saved budget no longer completes the flow: the summary
+    // confirmation gate holds (see the confirm-turn test above).
     expect(payload.state.step).toBe("summary");
-    expect(payload.isComplete).toBe(true);
-    expect(payload.leadId).toBeTruthy();
+    expect(payload.isComplete).toBe(false);
+    expect(payload.leadId).toBeNull();
     expect(mockGenerateReply).not.toHaveBeenCalled();
     expect(insertLLMEvent).not.toHaveBeenCalled();
   });

@@ -159,6 +159,14 @@ describe("YS Aqar product page", () => {
       expect(body.indexOf('src="/platform-i18n.js"')).toBeLessThan(body.indexOf('src="/aqar/aqar-preview.js"'));
       expect(body).toContain('<div id="ys-ai-widget-root">');
     });
+
+    it("keys the chat widget to the demo client so conversations persist per visitor", async () => {
+      // Without data-client-id the widget posts stateless turns: the server
+      // keeps no session, history is lost on reload and the bot re-greets
+      // and re-asks every answered question (live demo defect).
+      const { body } = await page();
+      expect(body).toMatch(/<script[^>]*src="\/chat-widget\.js"[^>]*data-client-id="demo"/);
+    });
   });
 
   describe("Primary CTA (WhatsApp)", () => {

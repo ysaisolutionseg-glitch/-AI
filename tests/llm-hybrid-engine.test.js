@@ -249,7 +249,9 @@ describe("buildLLMSystemPrompt", () => {
   it("includes industry scope", () => {
     const prompt = buildLLMSystemPrompt(template);
     expect(prompt).toContain("العقارات");
-    expect(prompt).toContain("YS AI Solutions");
+    // The bootstrap prompt carries the product brand, never the vendor name.
+    expect(prompt).toContain("YS Aqar");
+    expect(prompt).not.toContain("YS AI Solutions");
   });
 
   it("includes JSON format instruction", () => {

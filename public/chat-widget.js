@@ -118,13 +118,22 @@
           break;
         }
       }
-      if (!found) return { step: "intro", data: {} };
+      if (!found) return { step: "intro", data: {}, extractedData: {}, greetingCount: 0 };
       var b64 = decodeURIComponent(found.split("=").slice(1).join("="));
       var json = decodeURIComponent(escape(atob(b64)));
       var parsed = JSON.parse(json);
-      return { step: parsed.step || "intro", data: parsed.data || {} };
+      // Restore the FULL state: dropping extractedData re-asked already
+      // answered questions after a reload, and dropping greetingCount made
+      // the same greeting line repeat every visit (live /aqar/ defect).
+      return {
+        step: parsed.step || "intro",
+        data: parsed.data && typeof parsed.data === "object" ? parsed.data : {},
+        extractedData:
+          parsed.extractedData && typeof parsed.extractedData === "object" ? parsed.extractedData : {},
+        greetingCount: Number.isFinite(Number(parsed.greetingCount)) ? Number(parsed.greetingCount) : 0,
+      };
     } catch (e) {
-      return { step: "intro", data: {} };
+      return { step: "intro", data: {}, extractedData: {}, greetingCount: 0 };
     }
   }
 

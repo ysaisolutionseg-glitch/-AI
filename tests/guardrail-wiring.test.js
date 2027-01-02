@@ -458,7 +458,9 @@ describe("channel path — hybrid engine + handler guardrail wiring", () => {
     expect(result.reply).toBe("رد من مزود البيئة");
     // The env path keeps the old prompt inline in messages, untouched.
     expect(provider.lastChatArgs.messages[0]).toMatchObject({ role: "system" });
-    expect(provider.lastChatArgs.messages[0].content).toContain("YS AI Solutions");
+    // The bootstrap prompt carries the product brand, never the vendor name.
+    expect(provider.lastChatArgs.messages[0].content).toContain("YS Aqar");
+    expect(provider.lastChatArgs.messages[0].content).not.toContain("YS AI Solutions");
     expect(provider.lastChatArgs.messages[0].content).not.toContain("المساعد الرسمي لشركة");
     // The env path is post-checked like the shared path — this reply is
     // fully grounded (no digits/dates/unit-ids, Arabic, on-topic), so it is
